@@ -1,0 +1,180 @@
+export type UserRole =
+  | 'CANH_KHUNG_LEAD'   // Tổ trưởng phòng canh khung bản
+  | 'SX_LEAD'           // Tổ trưởng sản xuất (tổ in - kiêm kiểm kho & gỡ bản thu hồi khung)
+  | 'PLANNER'           // Kế hoạch (duy nhất sửa KHSX, duyệt hủy OK)
+  | 'SAMPLE_TEAM'       // Phòng mẫu / phát triển mẫu
+  | 'MANAGER';          // Quản lý xưởng / BGĐ
+
+export interface RoleMeta {
+  id: UserRole;
+  label: string;
+  shortLabel: string;
+  userName: string;
+  department: string;
+  permissionsSummary: string;
+}
+
+export type WorkOrderType = 'SAN_XUAT' | 'MAU' | 'AD_HOC';
+
+export type InspectionStatus = 'CHUA_KIEM' | 'DU_KHUNG' | 'CAN_CANH';
+
+export type PrepStatus = 'CHO_XEP' | 'DA_XEP' | 'DA_XONG';
+
+export type ShiftType = 'CA_1' | 'CA_2';
+
+export interface GroupSizeDemand {
+  id: string;
+  groupSize: string;       // e.g. "GS1 (XS-M)", "GS2 (L-XL)", "GS3 (2XL-3XL)"
+  framesRequired: number;  // Lấy từ TLKT (số màu + lót/phủ)
+  colorLayers: string[];   // e.g. ["Màu 1 (Đen)", "Màu 2 (Đỏ)", "Màu 3 (Trắng lót)", "Màu 4 (Phủ bóng)"]
+  inspectionStatus: InspectionStatus;
+  framesToPrep: number;    // Số khung cần canh thực tế (nhu cầu thuần do tổ trưởng SX nhập)
+  inspectedAt?: string;
+  inspectedBy?: string;
+  inspectionNote?: string;
+  frameInUseAtMachine?: string; // EC-KB-04: Khung đang ở máy A
+  expectedReturnTime?: string;  // EC-KB-04: Giờ dự kiến có khung
+  awaitingFinalConfirm?: boolean; // Tổ canh đã báo xong, chờ Tổ trưởng SX kiểm lại & xác nhận Đủ khung
+}
+
+export interface DemandOrder {
+  id: string;
+  styleCode: string;       // Mã hàng, vd DC8812
+  poNumber: string;        // PO, vd PO-2612-018
+  customer: string;        // Decathlon, Arena, Adidas...
+  artworkCode: string;     // Hình in, vd FR01 (Mặt trước - 4 màu)
+  artworkVersion: string;  // Phiên bản rập/artwork, vd v2.1
+  artworkLocked: boolean;  // BR-KB-03: Đã chốt rập/bản/artwork chưa?
+  artworkLockDate: string; // Ngày chốt rập/artwork (YYYY-MM-DD)
+  artworkChangedWarning?: boolean; // EC-KB-02: Rập đổi phiên bản sau khi đã canh
+  machine: string;         // Máy in, vd Máy 02
+  parallelMachines: boolean; // EC-KB-03: Chạy song song 2 máy (nhân đôi bộ khung)
+  productionDate: string;  // Ngày lên máy theo KHSX (YYYY-MM-DD)
+  productionTime: string;  // Giờ lên máy, vd 08:00
+  neededDate: string;      // Ngày cần khung = productionDate - bufferDays (D-1)
+  quantity: number;        // Số lượng áo
+  type: 'SAN_XUAT' | 'MAU';
+  orderCancelled?: boolean; // EC-KB-09: Đơn hàng bị hủy
+  owner?: string;          // Người phụ trách (cho hàng Mẫu)
+  priority?: 'THAP' | 'TRUNG_BINH' | 'CAO';
+  groupSizes: GroupSizeDemand[];
+}
+
+export interface PrepRequest {
+  id: string;
+  demandOrderId?: string;
+  groupSizeId?: string;
+  styleCode: string;
+  poNumber: string;
+  customer: string;
+  artworkCode: string;
+  machine: string;
+  type: WorkOrderType;
+  groupSize: string;
+  selectedLayers: string[]; // Màu / lớp in cần canh
+  framesCount: number;      // Số khung cần canh
+  productionDate: string;
+  neededDate: string;       // Ngày cần khung
+  neededTime?: string;      // Giờ cần (cho ad-hoc)
+  urgent: boolean;          // Đánh dấu Khẩn - Máy đang chờ (F-KB-05)
+  adHocReason?: string;
+  note?: string;
+  status: PrepStatus;
+  plannedDate?: string;     // YYYY-MM-DD
+  plannedShift?: ShiftType;
+  createdBy: string;
+  createdAt: string;
+  completedFrameIndices?: number[]; // Vị trí các khung đã chụp xong (xác nhận tạm khi bị gián đoạn)
+  partialNote?: string;             // Lý do tạm dừng / ghi chú xác nhận tạm
+  partialUpdatedAt?: string;        // Thời điểm lưu xác nhận tạm gần nhất
+  completedAt?: string;
+  completedBy?: string;
+  artworkLocked: boolean;
+  artworkChangedWarning?: boolean;
+  orderCancelled?: boolean; // EC-KB-09: giữ dòng đã canh để xem xét
+}
+
+export interface DayCapacityConfig {
+  date: string;             // YYYY-MM-DD
+  label: string;            // "Hôm nay (08/12)", "Ngày mai (09/12)"...
+  baseCapacity: number;     // Mặc định 50 khung/ngày (BR-KB-04)
+  overtimeApproved: boolean;
+  overtimeCapacity: number; // +10 -> 60 nếu được duyệt tăng ca
+  note?: string;
+}
+
+export type FrameCondition = 'NG' | 'OK';
+
+export type DisposalStatus =
+  | 'CHO_DUYET_NG'        // Chờ Tổ trưởng canh khung duyệt
+  | 'CHO_DUYET_OK'        // Chờ Kế hoạch xác nhận reorder 3 tháng
+  | 'DA_DUYET_CHO_HUY'    // Đã duyệt, chờ gỡ bản thu hồi khung nhôm
+  | 'DA_HUY'              // Đã gỡ bản, thu hồi khung nhôm
+  | 'TU_CHOI_GIU_KHUNG';  // Kế hoạch báo có reorder / quá hạn 24h mặc định giữ
+
+export type OkReorderDecision =
+  | 'KHONG_REORDER_HUY'
+  | 'CO_REORDER_GIU'
+  | 'CHUA_CHAC_GIU_DEN_NGAY';
+
+export interface DisposalRequest {
+  id: string;
+  styleCode: string;
+  customer: string;
+  artworkCode: string;
+  groupSize: string;
+  colorLayer: string;
+  condition: FrameCondition;
+  reason: string;
+  requestedBy: string;
+  requestedRole: UserRole;
+  requestedAt: string;
+  status: DisposalStatus;
+  // Thông tin hệ thống tự hiển thị cho Kế hoạch khi duyệt khung OK (F-KB-06)
+  lastRunDate: string;
+  openPOs: string[];
+  reorderForecast3M: string;
+  hoursWaiting?: number; // Để kiểm tra quá hạn 24h (BR-KB-07)
+  autoSuggested?: boolean; // Hệ thống tự quét 3 tháng không có lịch chạy -> gợi ý hủy OK
+  monthsInactive?: number; // Số tháng chưa phát sinh đơn/lịch chạy
+  // Quyết định duyệt
+  approvedBy?: string;
+  approvedAt?: string;
+  okDecision?: OkReorderDecision;
+  keepUntilDate?: string;
+  approvalNote?: string;
+  // Thực hiện hủy (Tổ trưởng SX / Tổ canh khung)
+  executedBy?: string;
+  executedAt?: string;
+  executionNote?: string;
+}
+
+export type NotificationSeverity = 'INFO' | 'WARNING' | 'CRITICAL' | 'SUCCESS';
+
+export interface AppNotification {
+  id: string;
+  title: string;
+  message: string;
+  severity: NotificationSeverity;
+  targetRoles: UserRole[];
+  createdAt: string;
+  read: boolean;
+  category: 'D3_REMINDER' | 'D1_ALERT' | 'OVERLOAD' | 'AD_HOC' | 'DISPOSAL' | 'KHSX_CHANGE' | 'PROGRESS';
+}
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  actor: string;
+  role: UserRole;
+  action: string;
+  entity: string;
+  detail: string;
+}
+
+export interface SystemSettings {
+  defaultDailyCapacity: number; // 50 khung/ngày (BR-KB-04)
+  sampleMaxPercent: number;     // Giới hạn năng lực cho mẫu (BR-KB-12), vd 20% = 10 khung
+  bufferDays: number;           // D-1 (cấu hình được)
+  reorderWindowMonths: number;  // 3 tháng (BR-KB-14)
+}
