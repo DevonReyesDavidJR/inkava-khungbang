@@ -9,17 +9,61 @@ import {
   SystemSettings,
   UserRole,
 } from '../types/khungban';
+import { getVietnamDate } from '../utils/prepSchedule';
 
-export const TODAY = '2026-12-08';
+const WEEKDAY_LABELS = [
+  'Chủ Nhật',
+  'Thứ Hai',
+  'Thứ Ba',
+  'Thứ Tư',
+  'Thứ Năm',
+  'Thứ Sáu',
+  'Thứ Bảy',
+];
+
+function addIsoDays(isoDate: string, offset: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + offset));
+  return dt.toISOString().slice(0, 10);
+}
+
+export function formatVnDateShort(isoDate: string): string {
+  const [, m, d] = isoDate.split('-');
+  return `${d}/${m}`;
+}
+
+export function formatVnDateFull(isoDate: string): string {
+  const [y, m, d] = isoDate.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+export function buildRollingDays(startIso: string, count = 5): DayCapacityConfig[] {
+  return Array.from({ length: count }, (_, idx) => {
+    const date = addIsoDays(startIso, idx);
+    const short = formatVnDateShort(date);
+    const [y, m, d] = date.split('-').map(Number);
+    const weekday = WEEKDAY_LABELS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+    const prefix = idx === 0 ? 'Hôm nay' : idx === 1 ? 'Ngày mai' : weekday;
+    return {
+      date,
+      label: `${prefix} (${short})`,
+      baseCapacity: 50,
+      overtimeApproved: false,
+      overtimeCapacity: 60,
+    };
+  });
+}
+
+export const TODAY = getVietnamDate();
 
 export const ROLES: Record<UserRole, RoleMeta> = {
   CANH_KHUNG_LEAD: {
     id: 'CANH_KHUNG_LEAD',
-    label: 'Tổ trưởng phòng canh khung',
-    shortLabel: 'TT Canh khung',
-    userName: 'Tổ trưởng canh khung (Ca 1)',
-    department: 'Phòng canh khung bản',
-    permissionsSummary: 'Xếp & chốt kế hoạch canh, xử lý đột xuất, duyệt hủy khung NG',
+    label: 'Tổ trưởng phòng căng khung',
+    shortLabel: 'TT Căng khung',
+    userName: 'Tổ trưởng căng khung (Ca 1)',
+    department: 'Phòng căng khung bản',
+    permissionsSummary: 'Xếp & chốt kế hoạch căng, xử lý đột xuất, duyệt hủy khung NG',
   },
   SX_LEAD: {
     id: 'SX_LEAD',
@@ -27,7 +71,7 @@ export const ROLES: Record<UserRole, RoleMeta> = {
     shortLabel: 'TT Sản xuất',
     userName: 'Tổ trưởng SX (Line 3 · OVAL)',
     department: 'Xưởng in lụa',
-    permissionsSummary: 'Kiểm tra sẵn sàng tại kho, gửi yêu cầu canh, báo đột xuất (ưu tiên ngay), đề nghị & xác nhận gỡ bản hủy khung',
+    permissionsSummary: 'Kiểm tra sẵn sàng tại kho, gửi yêu cầu căng, báo đột xuất (ưu tiên ngay), đề nghị & xác nhận gỡ bản hủy khung',
   },
   PLANNER: {
     id: 'PLANNER',
@@ -35,7 +79,7 @@ export const ROLES: Record<UserRole, RoleMeta> = {
     shortLabel: 'Kế hoạch',
     userName: 'Kế hoạch',
     department: 'Phòng Kế hoạch SX',
-    permissionsSummary: 'Người duy nhất sửa KHSX, duyệt hủy khung OK (xét reorder 3 tháng), duyệt ưu tiên quá tải',
+    permissionsSummary: 'Sửa KHSX, duyệt hủy khung OK (xét reorder 3 tháng), duyệt ưu tiên quá tải',
   },
   SAMPLE_TEAM: {
     id: 'SAMPLE_TEAM',
@@ -43,7 +87,7 @@ export const ROLES: Record<UserRole, RoleMeta> = {
     shortLabel: 'Phòng mẫu',
     userName: 'Phòng mẫu',
     department: 'Phòng Mẫu',
-    permissionsSummary: 'Tải lên Excel kế hoạch mẫu, theo dõi tiến độ khung mẫu',
+    permissionsSummary: 'Theo dõi tiến độ khung mẫu và báo yêu cầu đột xuất',
   },
   MANAGER: {
     id: 'MANAGER',
@@ -51,7 +95,15 @@ export const ROLES: Record<UserRole, RoleMeta> = {
     shortLabel: 'Quản lý xưởng',
     userName: 'Quản lý xưởng',
     department: 'Ban Giám đốc',
-    permissionsSummary: 'Xem báo cáo tải, tồn đọng, tỷ lệ hủy; duyệt tăng ca nâng năng lực',
+    permissionsSummary: 'Xem báo cáo vận hành, duyệt tăng ca và chỉnh giới hạn năng lực mẫu',
+  },
+  ADMIN: {
+    id: 'ADMIN',
+    label: 'Admin',
+    shortLabel: 'Admin',
+    userName: 'Admin',
+    department: 'Quản trị hệ thống',
+    permissionsSummary: 'Toàn quyền vận hành và quản lý nguồn API, dữ liệu nhập',
   },
 };
 
@@ -62,13 +114,7 @@ export const INITIAL_SETTINGS: SystemSettings = {
   reorderWindowMonths: 3,
 };
 
-export const INITIAL_DAYS: DayCapacityConfig[] = [
-  { date: '2026-12-08', label: 'Hôm nay (08/12)', baseCapacity: 50, overtimeApproved: false, overtimeCapacity: 60 },
-  { date: '2026-12-09', label: 'Ngày mai (09/12)', baseCapacity: 50, overtimeApproved: false, overtimeCapacity: 60 },
-  { date: '2026-12-10', label: 'Thứ Năm (10/12)', baseCapacity: 50, overtimeApproved: false, overtimeCapacity: 60 },
-  { date: '2026-12-11', label: 'Thứ Sáu (11/12)', baseCapacity: 50, overtimeApproved: false, overtimeCapacity: 60 },
-  { date: '2026-12-12', label: 'Thứ Bảy (12/12)', baseCapacity: 50, overtimeApproved: false, overtimeCapacity: 60 },
-];
+export const INITIAL_DAYS: DayCapacityConfig[] = buildRollingDays(TODAY, 5);
 
 // Dữ liệu thật: bắt đầu trống, nạp từ API Kế hoạch (kehoach.inkava.com.vn), file SharePoint Phòng Mẫu
 // hoặc do người dùng thao tác trực tiếp trên hệ thống.

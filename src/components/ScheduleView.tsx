@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   FileXls,
   Lightning,
@@ -15,10 +15,14 @@ import {
   PauseCircle,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
+import { TODAY } from '../data/seedData';
 import { PrepRequest, ShiftType, WorkOrderType } from '../types/khungban';
 import { exportScheduleToExcel } from '../utils/excelUtils';
+import { FeatureIcon } from './FeatureIcon';
+import { EmptyFrameIllustration } from './ScreenMotif';
 import { getPermissions } from '../auth/permissions';
 import { useFocusTrap } from '../motion/motionTokens';
+import { getPrepPriority, getVietnamDate, suggestPrepSchedule } from '../utils/prepSchedule';
 
 interface ItemizedFrame {
   globalIndex: number;
@@ -120,14 +124,48 @@ export const ScheduleView: React.FC = () => {
     days,
     dayLoadSummaries,
     scheduleRequest,
+    applySuggestedSchedule,
     unscheduleRequest,
     savePartialProgress,
     markRequestDone,
   } = useKhungBan();
 
-  const [viewMode, setViewMode] = useState<'WAITING' | 'BY_DAY'>('WAITING');
-  const [selectedDay, setSelectedDay] = useState<string>(days[0]?.date ?? '2026-12-08');
-  const [typeFilter, setTypeFilter] = useState<'ALL' | WorkOrderType>('ALL');
+  const [viewMode, setViewMode] = useState<'WAITING' | 'BY_DAY'>(() => {
+    const tab = new URLSearchParams(window.location.search).get('tab');
+    return tab === 'day' ? 'BY_DAY' : 'WAITING';
+  });
+  const [showSuggestion, setShowSuggestion] = useState(false);
+  const [suggestedShift, setSuggestedShift] = useState<ShiftType>('CA_1');
+  const [selectedDay, setSelectedDay] = useState<string>(() => {
+    const paramDay = new URLSearchParams(window.location.search).get('day');
+    if (paramDay && days.some((d) => d.date === paramDay)) return paramDay;
+    return days[0]?.date ?? TODAY;
+  });
+  const [typeFilter, setTypeFilter] = useState<'ALL' | WorkOrderType>(() => {
+    const t = new URLSearchParams(window.location.search).get('type');
+    return t === 'SAN_XUAT' || t === 'MAU' || t === 'AD_HOC' ? t : 'ALL';
+  });
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (viewMode === 'BY_DAY') {
+      params.set('tab', 'day');
+      params.set('day', selectedDay);
+    } else {
+      params.delete('tab');
+      params.delete('day');
+    }
+    if (typeFilter !== 'ALL') {
+      params.set('type', typeFilter);
+    } else {
+      params.delete('type');
+    }
+    const qs = params.toString();
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+    if (nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+      window.history.replaceState(null, '', nextUrl);
+    }
+  }, [viewMode, selectedDay, typeFilter]);
   const [search, setSearch] = useState('');
   const [draftDateByReq, setDraftDateByReq] = useState<Record<string, string>>({});
   const [draftShiftByReq, setDraftShiftByReq] = useState<Record<string, ShiftType>>({});
@@ -222,25 +260,37 @@ export const ScheduleView: React.FC = () => {
     );
   };
 
-  const priorityRank = (r: PrepRequest) => {
-    if (r.type === 'AD_HOC' || r.urgent) return 0;
-    if (r.type === 'SAN_XUAT') return 1;
-    return 2; // MAU (Ưu tiên 2)
-  };
-
   const waitingList = requests
     .filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled && matchesFilters(r))
-    .sort((a, b) => priorityRank(a) - priorityRank(b) || a.neededDate.localeCompare(b.neededDate));
+    .sort((a, b) => getPrepPriority(a) - getPrepPriority(b) || a.neededDate.localeCompare(b.neededDate));
+
+  const waitingCount = requests.filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled).length;
+  const suggestion = showSuggestion && canManageSchedule
+    ? suggestPrepSchedule(requests, dayLoadSummaries, getVietnamDate())
+    : null;
+  const requestsById = new Map(suggestion ? requests.map((request) => [request.id, request]) : []);
 
   const dayList = requests
     .filter((r) => (r.status === 'DA_XEP' || r.status === 'DA_XONG') && r.plannedDate === selectedDay && matchesFilters(r))
     .sort(
       (a, b) =>
         (a.plannedShift ?? 'CA_1').localeCompare(b.plannedShift ?? 'CA_1') ||
-        priorityRank(a) - priorityRank(b)
+        getPrepPriority(a) - getPrepPriority(b)
     );
 
   const currentDaySummary = dayLoadSummaries.find((d) => d.date === selectedDay);
+
+  const handleApplySuggestion = () => {
+    if (!suggestion?.assignments.length) return;
+    if (!applySuggestedSchedule(suggestion.assignments, suggestedShift)) {
+      setAlertMsg({ type: 'error', text: 'Lịch đã thay đổi. Kiểm tra lại đề xuất trước khi áp dụng.' });
+      return;
+    }
+    setAlertMsg({ type: 'success', text: `Đã xếp lịch cho ${suggestion.assignments.length} phiếu căng khung.` });
+    setSelectedDay(suggestion.assignments[0].date);
+    setViewMode('BY_DAY');
+    setShowSuggestion(false);
+  };
 
   const handleAssign = (reqId: string, defaultDate: string) => {
     const targetDate = draftDateByReq[reqId] || defaultDate;
@@ -271,13 +321,16 @@ export const ScheduleView: React.FC = () => {
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink-charcoal">
-            Bảng kế hoạch canh khung
-          </h1>
-          <p className="mt-0.5 text-sm text-ink-muted">
-            Thứ tự ưu tiên: <strong>Đột xuất (ưu tiên ngay, không cần duyệt)</strong> → <strong>Sản xuất (Ưu tiên 1)</strong> → <strong>Mẫu (Ưu tiên 2)</strong>.
-          </p>
+        <div className="flex min-w-0 items-center gap-3">
+          <FeatureIcon name="schedule" />
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink-charcoal">
+              Bảng kế hoạch căng khung
+            </h1>
+            <p className="mt-0.5 text-sm text-ink-muted">
+              Thứ tự ưu tiên: <strong>Đột xuất (ưu tiên ngay, không cần duyệt)</strong> → <strong>Sản xuất (Ưu tiên 1)</strong> → <strong>Mẫu (Ưu tiên 2)</strong>.
+            </p>
+          </div>
         </div>
         {perms.canExportSchedule && (
           <button
@@ -320,7 +373,7 @@ export const ScheduleView: React.FC = () => {
               viewMode === 'WAITING' ? 'bg-white text-ink-cobalt shadow-2xs' : 'text-zinc-700 hover:text-ink-charcoal'
             }`}
           >
-            Việc cần xếp ({requests.filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled).length})
+            Việc cần xếp ({waitingCount})
           </button>
           <button
             type="button"
@@ -334,6 +387,17 @@ export const ScheduleView: React.FC = () => {
         </div>
 
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          {canManageSchedule && waitingCount > 0 && (
+            <button
+              type="button"
+              aria-expanded={showSuggestion}
+              aria-controls="schedule-suggestion"
+              onClick={() => setShowSuggestion((visible) => !visible)}
+              className="min-h-10 rounded-[2px] bg-ink-cobalt px-3 text-xs font-semibold text-white hover:bg-ink-cobalt-hover"
+            >
+              {showSuggestion ? 'Đóng đề xuất' : 'Đề xuất lịch cho toàn bộ phiếu'}
+            </button>
+          )}
           <div className="relative flex-1 sm:flex-initial">
             <label htmlFor="schedule-search" className="sr-only">
               Lọc theo mã hàng, PO hoặc khách hàng
@@ -371,13 +435,96 @@ export const ScheduleView: React.FC = () => {
         </div>
       </div>
 
+      {suggestion && (
+        <section id="schedule-suggestion" aria-labelledby="schedule-suggestion-title" className="space-y-3 rounded-[2px] border border-ink-border bg-white p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 id="schedule-suggestion-title" className="flex items-center gap-2 text-base font-bold text-ink-charcoal">
+                <FeatureIcon name="schedule" size="section" />
+                Đề xuất lịch căng khung
+              </h2>
+              <p className="text-sm text-ink-muted">
+                {suggestion.assignments.length} phiếu có ngày đề xuất · {suggestion.unassigned.length} phiếu cần xử lý
+              </p>
+            </div>
+            {suggestion.assignments.length > 0 && (
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="grid gap-1 text-xs font-semibold text-ink-charcoal">
+                  Ca áp dụng
+                  <select
+                    value={suggestedShift}
+                    onChange={(event) => setSuggestedShift(event.target.value as ShiftType)}
+                    className="h-10 rounded-[2px] border border-ink-border bg-white px-2 text-sm"
+                  >
+                    <option value="CA_1">Ca 1</option>
+                    <option value="CA_2">Ca 2</option>
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  onClick={handleApplySuggestion}
+                  className="min-h-10 rounded-[2px] bg-emerald-700 px-3 text-sm font-semibold text-white hover:bg-emerald-800"
+                >
+                  Áp dụng lịch đề xuất
+                </button>
+              </div>
+            )}
+          </div>
+          {suggestion.days.length === 0 && (
+            <p className="text-sm text-amber-900">Chưa có ngày năng lực nào từ hôm nay trong bảng kế hoạch.</p>
+          )}
+          {suggestion.assignments.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-ink-well text-xs text-ink-charcoal">
+                  <tr>
+                    <th scope="col" className="px-2.5 py-2">Ngày đề xuất</th>
+                    <th scope="col" className="px-2.5 py-2">Mã hàng / Phiếu</th>
+                    <th scope="col" className="px-2.5 py-2">Hạn cần khung</th>
+                    <th scope="col" className="px-2.5 py-2 text-right">Số khung</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-ink-border">
+                  {suggestion.assignments.map(({ requestId, date }) => {
+                    const request = requestsById.get(requestId);
+                    if (!request) return null;
+                    return (
+                      <tr key={requestId}>
+                        <td className="whitespace-nowrap px-2.5 py-2 font-mono">{date}</td>
+                        <td className="px-2.5 py-2"><strong>{request.styleCode}</strong> · {requestId}</td>
+                        <td className="whitespace-nowrap px-2.5 py-2 font-mono">{request.neededDate} {request.neededTime}</td>
+                        <td className="px-2.5 py-2 text-right tabular-nums">{request.framesCount}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-ink-border pt-2 text-xs text-ink-muted">
+                {suggestion.days.map((day) => <span key={day.date}>{day.date} · {day.total}/{day.capacity} khung</span>)}
+              </div>
+            </div>
+          )}
+          {suggestion.unassigned.length > 0 && (
+            <details>
+              <summary className="cursor-pointer text-sm font-semibold text-amber-900">Xem phiếu chưa có lịch</summary>
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-charcoal">
+                {suggestion.unassigned.map(({ requestId, styleCode, reason }, index) => (
+                  <li key={`${requestId}-${index}`}><strong>{styleCode} · {requestId}</strong> · {reason}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </section>
+      )}
+
       {/* VIEW 1: WAITING QUEUE */}
       {viewMode === 'WAITING' && (
-        <section className="rounded-[2px] border border-ink-border bg-white">
+        <section key={`waiting-${typeFilter}`} className="ink-panel-in rounded-[2px] border border-ink-border bg-white">
           {/* Mobile Cards (< md) */}
           <div className="divide-y divide-ink-border md:hidden">
             {waitingList.length === 0 ? (
               <div className="p-6 text-center text-sm text-ink-muted">
+                <EmptyFrameIllustration compact />
                 Không có yêu cầu nào đang chờ xếp theo bộ lọc hiện tại.
               </div>
             ) : (
@@ -454,7 +601,7 @@ export const ScheduleView: React.FC = () => {
                     {canManageSchedule && (
                       <div className="grid grid-cols-2 gap-2 pt-1">
                         <select
-                          aria-label={`Chọn ngày canh cho ${r.styleCode}`}
+                          aria-label={`Chọn ngày căng cho ${r.styleCode}`}
                           value={draftDateByReq[r.id] || defaultDate}
                           onChange={(e) => setDraftDateByReq((p) => ({ ...p, [r.id]: e.target.value }))}
                           className="min-h-[42px] rounded-[2px] border border-ink-border bg-white px-2 font-mono text-xs"
@@ -466,7 +613,7 @@ export const ScheduleView: React.FC = () => {
                           ))}
                         </select>
                         <select
-                          aria-label={`Chọn ca canh cho ${r.styleCode}`}
+                          aria-label={`Chọn ca căng cho ${r.styleCode}`}
                           value={draftShiftByReq[r.id] || 'CA_1'}
                           onChange={(e) => setDraftShiftByReq((p) => ({ ...p, [r.id]: e.target.value as ShiftType }))}
                           className="min-h-[42px] rounded-[2px] border border-ink-border bg-white px-2 text-xs"
@@ -505,6 +652,7 @@ export const ScheduleView: React.FC = () => {
                 {waitingList.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="px-4 py-8 text-center text-sm text-ink-muted">
+                      <EmptyFrameIllustration compact />
                       Không có yêu cầu nào đang chờ xếp theo bộ lọc hiện tại.
                     </td>
                   </tr>
@@ -587,7 +735,7 @@ export const ScheduleView: React.FC = () => {
                           {canManageSchedule ? (
                             <div className="inline-flex items-center gap-1.5">
                               <select
-                                aria-label={`Chọn ngày canh cho ${r.styleCode}`}
+                                aria-label={`Chọn ngày căng cho ${r.styleCode}`}
                                 value={draftDateByReq[r.id] || defaultDate}
                                 onChange={(e) => setDraftDateByReq((p) => ({ ...p, [r.id]: e.target.value }))}
                                 className="h-9 rounded-[2px] border border-ink-border bg-white px-2 font-mono text-xs"
@@ -599,7 +747,7 @@ export const ScheduleView: React.FC = () => {
                                 ))}
                               </select>
                               <select
-                                aria-label={`Chọn ca canh cho ${r.styleCode}`}
+                                aria-label={`Chọn ca căng cho ${r.styleCode}`}
                                 value={draftShiftByReq[r.id] || 'CA_1'}
                                 onChange={(e) => setDraftShiftByReq((p) => ({ ...p, [r.id]: e.target.value as ShiftType }))}
                                 className="h-9 rounded-[2px] border border-ink-border bg-white px-2 text-xs"
@@ -616,7 +764,7 @@ export const ScheduleView: React.FC = () => {
                               </button>
                             </div>
                           ) : (
-                            <span className="text-xs text-ink-muted">Chờ Tổ trưởng canh khung xếp</span>
+                            <span className="text-xs text-ink-muted">Chờ Tổ trưởng căng khung xếp</span>
                           )}
                         </td>
                       </tr>
@@ -677,11 +825,12 @@ export const ScheduleView: React.FC = () => {
             </div>
           )}
 
-          <section className="rounded-[2px] border border-ink-border bg-white">
+          <section key={`day-${selectedDay}-${typeFilter}`} className="ink-panel-in rounded-[2px] border border-ink-border bg-white">
             {/* Mobile Stacked Cards (< md) */}
             <div className="divide-y divide-ink-border md:hidden">
               {dayList.length === 0 ? (
                 <div className="p-6 text-center text-sm text-ink-muted">
+                  <EmptyFrameIllustration compact />
                   Chưa có phiếu nào được xếp vào ngày {selectedDay}.
                 </div>
               ) : (
@@ -839,7 +988,7 @@ export const ScheduleView: React.FC = () => {
                             }`}
                           >
                             <ListChecks size={15} weight="bold" aria-hidden="true" />
-                            {isPartial ? `Chụp tiếp (${partialDoneCount}/${r.framesCount})` : 'Kiểm & xong'}
+                            {isPartial ? `Kiểm tiếp (${partialDoneCount}/${r.framesCount})` : 'Kiểm & xác nhận'}
                           </button>
                           <button
                             type="button"
@@ -874,6 +1023,7 @@ export const ScheduleView: React.FC = () => {
                   {dayList.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="px-4 py-8 text-center text-sm text-ink-muted">
+                        <EmptyFrameIllustration compact />
                         Chưa có phiếu nào được xếp vào ngày {selectedDay}.
                       </td>
                     </tr>
@@ -1072,18 +1222,19 @@ export const ScheduleView: React.FC = () => {
       {/* Frame Checklist Confirmation Modal for Screen Room Lead */}
       {confirmingReq && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 p-0 sm:p-4"
+          className="ink-backdrop-in fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="confirm-frames-title"
         >
           <div
             ref={confirmModalRef}
-            className="w-full max-w-lg overflow-hidden rounded-t-[2px] sm:rounded-[2px] border border-ink-border bg-white shadow-2xl"
+            className="ink-modal-in w-full max-w-lg overflow-hidden rounded-t-[2px] sm:rounded-[2px] border border-ink-border bg-white shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-ink-border bg-tech-bar px-4 py-3.5 text-white">
               <div>
-                <h2 id="confirm-frames-title" className="text-sm font-bold">
+                <h2 id="confirm-frames-title" className="flex items-center gap-2 text-sm font-bold">
+                  <FeatureIcon name="inspection" size="section" />
                   Kiểm & xác nhận từng khung ({confirmingReq.styleCode})
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-300">

@@ -28,11 +28,11 @@ export const ViewStage: React.FC<ViewStageProps> = ({ viewKey, children }) => {
       }
       gsap.fromTo(
         el,
-        { opacity: 0, y: 8 },
+        { opacity: 0, y: 12 },
         {
           opacity: 1,
           y: 0,
-          duration: MOTION.DURATION_VIEW,
+          duration: 0.28,
           ease: MOTION.EASE_OUT,
           clearProps: 'transform',
         }

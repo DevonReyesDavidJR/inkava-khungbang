@@ -9,5 +9,5 @@ services:
         VITE_SYNC_INTERVAL_SEC: ${VITE_SYNC_INTERVAL_SEC:-10}
     container_name: inkava-screen-ops
     ports:
-      - "${APP_PORT:-8080}:80"
+      - "${APP_PORT:-8080}:8080"
     restart: unless-stopped

@@ -12,6 +12,25 @@ export interface DataSourceInfo {
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
+export function normalizeImportUrl(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+
+  try {
+    if (trimmed.startsWith('/')) {
+      if (/^\/[\\/]/.test(trimmed)) return null;
+      const base = 'https://same-origin.invalid';
+      const url = new URL(trimmed, base);
+      return url.origin === base ? `${url.pathname}${url.search}${url.hash}` : null;
+    }
+    const url = new URL(trimmed);
+    if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password) return url.href;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function sanitizeBaseUrl(url: string): string {
   const trimmed = url.trim().replace(/\/+$/, '');
   // Allow same-origin relative paths (/api/...) or explicit https/http origins; reject protocol-relative //
@@ -36,7 +55,7 @@ export function getDataSourceInfo(): DataSourceInfo {
     apiBaseUrl,
     sharePointSampleUrl,
     syncIntervalSec,
-    statusLabel: mode === 'api' ? 'Kết nối server: trực tuyến' : 'Chế độ bản nháp · Lưu cục bộ',
+    statusLabel: mode === 'api' ? 'Trực tuyến · Đồng bộ server' : 'Hệ thống sẵn sàng',
   };
 }
 

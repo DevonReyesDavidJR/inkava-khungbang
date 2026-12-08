@@ -1,32 +1,76 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { AuthProvider, useAuth } from './auth/authStore';
 import { KhungBanProvider, useKhungBan } from './store/useKhungBanStore';
 import { Layout, NavTab } from './components/Layout';
 import { DashboardView } from './components/DashboardView';
-import { InspectionView } from './components/InspectionView';
-import { ScheduleView } from './components/ScheduleView';
-import { DisposalView } from './components/DisposalView';
-import { SamplePlanView } from './components/SamplePlanView';
-import { ReportsView } from './components/ReportsView';
 import { AdHocModal } from './components/AdHocModal';
 import { ViewStage } from './components/ViewStage';
-import { getPermissions } from './auth/permissions';
+import { LoginView } from './components/LoginView';
+import { getPermissions, NAV_TABS } from './auth/permissions';
 
-const VALID_TABS: NavTab[] = ['dashboard', 'inspection', 'schedule', 'disposal', 'sample', 'reports'];
+const InspectionView = lazy(() =>
+  import('./components/InspectionView').then((m) => ({ default: m.InspectionView }))
+);
+const ScheduleView = lazy(() =>
+  import('./components/ScheduleView').then((m) => ({ default: m.ScheduleView }))
+);
+const DisposalView = lazy(() =>
+  import('./components/DisposalView').then((m) => ({ default: m.DisposalView }))
+);
+const ReportsView = lazy(() =>
+  import('./components/ReportsView').then((m) => ({ default: m.ReportsView }))
+);
+const ApiImportsView = lazy(() =>
+  import('./components/ApiImportsView').then((m) => ({ default: m.ApiImportsView }))
+);
+const AccountsView = lazy(() =>
+  import('./components/AccountsView').then((m) => ({ default: m.AccountsView }))
+);
 
 function getTabFromHash(): NavTab {
   const hash = window.location.hash.replace('#', '') as NavTab;
-  return VALID_TABS.includes(hash) ? hash : 'dashboard';
+  return NAV_TABS.includes(hash) ? hash : 'dashboard';
 }
 
+const ViewLoadingFallback: React.FC = () => (
+  <div className="rounded-[2px] border border-ink-border bg-white p-6 text-sm text-ink-muted">
+    Đang tải màn hình...
+  </div>
+);
+
 const AppContent: React.FC = () => {
-  const { currentRole } = useKhungBan();
-  const perms = getPermissions(currentRole);
+  const { currentUser, isAdmin } = useAuth();
+  const { currentRole, setCurrentRole } = useKhungBan();
+
+  // Keep operational role synced to authenticated user (non-admins are strictly locked to their assigned role)
+  useEffect(() => {
+    if (!currentUser) return;
+    if (!isAdmin && currentRole !== currentUser.role) {
+      setCurrentRole(currentUser.role);
+    }
+  }, [currentUser, isAdmin, currentRole, setCurrentRole]);
+
+  // Reset role to authenticated user's role on new login
+  const prevUserIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (currentUser && prevUserIdRef.current !== currentUser.id) {
+      prevUserIdRef.current = currentUser.id;
+      setCurrentRole(currentUser.role);
+    }
+    if (!currentUser) {
+      prevUserIdRef.current = null;
+    }
+  }, [currentUser, setCurrentRole]);
+
+  const effectiveRole = isAdmin ? currentRole : currentUser?.role ?? currentRole;
+  const perms = getPermissions(effectiveRole);
+
   const [activeTab, setActiveTab] = useState<NavTab>(() => {
     const initial = getTabFromHash();
     return perms.allowedTabs.includes(initial) ? initial : perms.defaultTab;
   });
   const [adHocOpen, setAdHocOpen] = useState(false);
-  const prevRoleRef = useRef(currentRole);
+  const prevRoleRef = useRef(effectiveRole);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -37,10 +81,10 @@ const AppContent: React.FC = () => {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, [perms.allowedTabs]);
 
-  // When user switches role, automatically jump to that role's primary screen
+  // When role or account changes, jump to that role's primary screen
   useEffect(() => {
-    if (prevRoleRef.current !== currentRole) {
-      prevRoleRef.current = currentRole;
+    if (prevRoleRef.current !== effectiveRole || !perms.allowedTabs.includes(activeTab)) {
+      prevRoleRef.current = effectiveRole;
       const target = perms.defaultTab;
       setActiveTab(target);
       setAdHocOpen(false);
@@ -48,7 +92,11 @@ const AppContent: React.FC = () => {
         window.history.replaceState(null, '', `#${target}`);
       }
     }
-  }, [currentRole, perms.defaultTab]);
+  }, [effectiveRole, perms.defaultTab, perms.allowedTabs, activeTab]);
+
+  if (!currentUser) {
+    return <LoginView />;
+  }
 
   const handleNavigate = (tab: NavTab) => {
     if (!perms.allowedTabs.includes(tab)) return;
@@ -67,20 +115,23 @@ const AppContent: React.FC = () => {
           if (perms.canCreateAdHoc) setAdHocOpen(true);
         }}
       >
-        <ViewStage viewKey={`${currentRole}-${activeTab}`}>
-          {activeTab === 'dashboard' && (
-            <DashboardView
-              onNavigate={(tab) => handleNavigate(tab as NavTab)}
-              onOpenAdHoc={() => {
-                if (perms.canCreateAdHoc) setAdHocOpen(true);
-              }}
-            />
-          )}
-          {activeTab === 'inspection' && <InspectionView />}
-          {activeTab === 'schedule' && <ScheduleView />}
-          {activeTab === 'disposal' && <DisposalView />}
-          {activeTab === 'sample' && <SamplePlanView />}
-          {activeTab === 'reports' && <ReportsView />}
+        <ViewStage viewKey={`${currentUser.id}-${effectiveRole}-${activeTab}`}>
+          <Suspense fallback={<ViewLoadingFallback />}>
+            {activeTab === 'dashboard' && (
+              <DashboardView
+                onNavigate={(tab) => handleNavigate(tab as NavTab)}
+                onOpenAdHoc={() => {
+                  if (perms.canCreateAdHoc) setAdHocOpen(true);
+                }}
+              />
+            )}
+            {activeTab === 'inspection' && perms.allowedTabs.includes('inspection') && <InspectionView />}
+            {activeTab === 'schedule' && perms.allowedTabs.includes('schedule') && <ScheduleView />}
+            {activeTab === 'disposal' && perms.allowedTabs.includes('disposal') && <DisposalView />}
+            {activeTab === 'reports' && perms.allowedTabs.includes('reports') && <ReportsView />}
+            {activeTab === 'api' && perms.allowedTabs.includes('api') && <ApiImportsView />}
+            {activeTab === 'accounts' && isAdmin && <AccountsView />}
+          </Suspense>
         </ViewStage>
       </Layout>
 
@@ -93,9 +144,11 @@ const AppContent: React.FC = () => {
 
 export const App: React.FC = () => {
   return (
-    <KhungBanProvider>
-      <AppContent />
-    </KhungBanProvider>
+    <AuthProvider>
+      <KhungBanProvider>
+        <AppContent />
+      </KhungBanProvider>
+    </AuthProvider>
   );
 };
 

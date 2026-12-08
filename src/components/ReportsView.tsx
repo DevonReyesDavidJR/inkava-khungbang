@@ -9,6 +9,7 @@ import {
 import { useKhungBan } from '../store/useKhungBanStore';
 import { ROLES } from '../data/seedData';
 import { TechLoadBar } from './TechLoadBar';
+import { FeatureIcon } from './FeatureIcon';
 
 export const ReportsView: React.FC = () => {
   const { dayLoadSummaries, requests, disposals, auditLogs } = useKhungBan();
@@ -37,13 +38,16 @@ export const ReportsView: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-ink-charcoal">
-          Báo cáo & lịch sử thay đổi
-        </h1>
-        <p className="mt-0.5 text-sm text-ink-muted">
-          Theo dõi tỷ lệ sử dụng năng lực (mục tiêu 85-95%), yêu cầu đột xuất, hủy khung OK và nhật ký lưu trữ tối thiểu 24 tháng.
-        </p>
+      <div className="flex min-w-0 items-center gap-3">
+        <FeatureIcon name="reports" />
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight text-ink-charcoal">
+            Báo cáo & lịch sử thay đổi
+          </h1>
+          <p className="mt-0.5 text-sm text-ink-muted">
+            Theo dõi tỷ lệ sử dụng năng lực (mục tiêu 85-95%), yêu cầu đột xuất, hủy khung OK và nhật ký lưu trữ tối thiểu 24 tháng.
+          </p>
+        </div>
       </div>
 
       {/* Unified Summary Strip — equal height & top accent alignment */}

@@ -1,5 +1,4 @@
 import { DemandOrder, GroupSizeDemand } from '../types/khungban';
-import { TODAY } from '../data/seedData';
 
 export interface KehoachKhungMachineMap {
   k3: string | null;
@@ -14,6 +13,10 @@ export interface KehoachKhungRow {
   rowId: number;
   khung: KehoachKhungMachineMap;
   note: string | null;
+}
+
+interface KehoachAdditionalFrame extends KehoachKhungRow {
+  groupSizeId?: number | null;
 }
 
 export interface KehoachSizeGroup {
@@ -33,8 +36,8 @@ export interface KehoachKhungItem {
   print: string;
   than: string;
   sizeGroups: KehoachSizeGroup[];
-  khungChung: unknown[];
-  khungNhomKhac: unknown[];
+  khungChung: KehoachAdditionalFrame[];
+  khungNhomKhac: KehoachAdditionalFrame[];
 }
 
 export interface KehoachKhungResponse {
@@ -54,39 +57,53 @@ export interface KehoachDemandImport {
   season: string;
 }
 
-interface CacheEntry {
-  fetchedAt: number;
-  data: KehoachKhungResponse;
+const KEHOACH_KHUNG_URL = 'https://kehoach.inkava.com.vn/api/public/khung';
+const KEHOACH_PROXY_PATH = '/api/kehoach/public/khung';
+
+export function getKehoachApiLink(ref: string, season: string): string {
+  const url = new URL(KEHOACH_KHUNG_URL);
+  url.search = new URLSearchParams({ ref, season }).toString();
+  return url.href;
 }
 
-const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes to respect 30 req/min rate limit
-const responseCache = new Map<string, CacheEntry>();
+export function parseKehoachLookup(value: string): { ref: string; season?: string } {
+  const input = value.trim();
+  if (!input.includes('://') && !input.startsWith('/')) return { ref: input };
+
+  const proxyUrl = input === KEHOACH_PROXY_PATH || input.startsWith(`${KEHOACH_PROXY_PATH}?`);
+  const url = proxyUrl ? new URL(input, KEHOACH_KHUNG_URL) : new URL(input);
+  if (!proxyUrl && `${url.origin}${url.pathname}` !== KEHOACH_KHUNG_URL) {
+    throw new Error('Dùng URL tra cứu bộ khung tại kehoach.inkava.com.vn.');
+  }
+  return {
+    ref: url.searchParams.get('ref')?.trim() ?? '',
+    season: url.searchParams.get('season')?.trim() || undefined,
+  };
+}
 
 export async function fetchKhungByRef(
   ref: string,
   season?: string,
-  bypassCache = false
-): Promise<{ data: KehoachKhungResponse; fromCache: boolean }> {
+  signal?: AbortSignal
+): Promise<KehoachKhungResponse> {
   const cleanRef = ref.trim();
   const cleanSeason = (season ?? '').trim();
   if (!cleanRef) {
     throw new Error('Vui lòng nhập mã hàng (REF).');
   }
 
-  const cacheKey = `${cleanRef.toUpperCase()}__${cleanSeason.toUpperCase()}`;
-  const cached = responseCache.get(cacheKey);
-  if (!bypassCache && cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
-    return { data: cached.data, fromCache: true };
-  }
-
   const params = new URLSearchParams({ ref: cleanRef });
   if (cleanSeason) params.set('season', cleanSeason);
 
   const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal?.throwIfAborted();
+  signal?.addEventListener('abort', abort, { once: true });
   const timer = window.setTimeout(() => controller.abort(), 12_000);
   try {
-    const res = await fetch(`/api/kehoach/public/khung?${params.toString()}`, {
+    const res = await fetch(`${KEHOACH_PROXY_PATH}?${params.toString()}`, {
       headers: { Accept: 'application/json' },
+      cache: 'no-store',
       signal: controller.signal,
     });
     if (res.status === 429) {
@@ -95,11 +112,10 @@ export async function fetchKhungByRef(
     if (!res.ok) {
       throw new Error(`API trả về mã lỗi HTTP ${res.status}.`);
     }
-    const data = (await res.json()) as KehoachKhungResponse;
-    responseCache.set(cacheKey, { fetchedAt: Date.now(), data });
-    return { data, fromCache: false };
+    return await res.json() as KehoachKhungResponse;
   } finally {
     window.clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
   }
 }
 
@@ -118,7 +134,6 @@ export function extractMachineFrameEntries(
 }
 
 export function mapKehoachResponseToDemandOrders(resp: KehoachKhungResponse): KehoachDemandImport[] {
-  const tomorrow = '2026-12-09';
   return resp.items.map((item) => {
     const machineNames = new Set<string>();
     const groupSizes: GroupSizeDemand[] = item.sizeGroups.map((sg) => {
@@ -140,7 +155,7 @@ export function mapKehoachResponseToDemandOrders(resp: KehoachKhungResponse): Ke
       return {
         id: `API-GS-${sg.groupSizeId}`,
         groupSize: `GS (${sg.groupSize})`,
-        framesRequired: finalLayers.length,
+        framesRequired: layers.length,
         colorLayers: finalLayers,
         inspectionStatus: 'CHUA_KIEM',
         framesToPrep: 0,
@@ -162,14 +177,13 @@ export function mapKehoachResponseToDemandOrders(resp: KehoachKhungResponse): Ke
         customer: `${item.customer} · ${item.season}`,
         artworkCode: `${item.print} (${item.than})`,
         artworkVersion: `${item.season} · API #${resp.syncRun}`,
-        artworkLocked: true,
-        artworkLockDate: TODAY,
+        artworkLocked: false,
+        artworkLockDate: '',
         machine: machineSummary,
         parallelMachines: false,
-        productionDate: tomorrow,
-        productionTime: '06:00',
-        neededDate: TODAY,
-        quantity: 1000,
+        productionDate: '',
+        productionTime: '',
+        neededDate: '',
         type: 'SAN_XUAT',
         groupSizes,
       },

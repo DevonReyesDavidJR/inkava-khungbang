@@ -105,7 +105,7 @@ export const TechLoadBar: React.FC<TechLoadBarProps> = ({
       >
         {fillRatio > 0 && (
           <span
-            className="capacity-bar-fill absolute inset-y-0 left-0 flex flex-col"
+            className={`capacity-bar-fill absolute inset-y-0 left-0 flex flex-col ${isOverloadZone ? 'ink-overload-pulse' : ''}`}
             style={{ width: `${Math.round(fillRatio * 100)}%` }}
           >
             <span className={`h-1/2 w-full ${topClass}`} />

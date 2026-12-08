@@ -16,10 +16,10 @@ ENV VITE_SYNC_INTERVAL_SEC=$VITE_SYNC_INTERVAL_SEC
 
 RUN npm run build
 
-# Stage 2: Serve via lightweight Nginx
-FROM nginx:1.27-alpine
+# Stage 2: Serve via non-root lightweight Nginx
+FROM nginxinc/nginx-unprivileged:1.27-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/dist /usr/share/nginx/html
 
-EXPOSE 80
+EXPOSE 8080
 CMD ["nginx", "-g", "daemon off;"]

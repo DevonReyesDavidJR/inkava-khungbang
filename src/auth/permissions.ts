@@ -1,27 +1,31 @@
-import { UserRole } from '../types/khungban';
-import { NavTab } from '../components/Layout';
+import type { AccountPermissionOverrides, UserRole } from '../types/khungban';
+import type { NavTab } from '../components/Layout';
+
+export const NAV_TABS: NavTab[] = ['dashboard', 'inspection', 'schedule', 'disposal', 'reports', 'api', 'accounts'];
 
 export interface RolePermissions {
   defaultTab: NavTab;
   allowedTabs: NavTab[];
-  canCreateAdHoc: boolean;       // Đề nghị canh đột xuất (Tổ trưởng SX, Phòng mẫu)
+  canCreateAdHoc: boolean;       // Đề nghị căng đột xuất (Tổ trưởng SX, Phòng mẫu)
   canInspectWarehouse: boolean;  // Kiểm tra sẵn sàng tại kho (Tổ trưởng SX)
   canEditKhsx: boolean;          // Sửa KHSX: dời lịch, đổi artwork, song song, chốt rập, hủy đơn (Kế hoạch)
-  canSchedulePrep: boolean;      // Xếp ngày/ca & báo Đã xong (Tổ trưởng phòng canh khung)
+  canSchedulePrep: boolean;      // Xếp ngày/ca & báo Đã xong (Tổ trưởng phòng căng khung)
   canApproveOvertime: boolean;   // Duyệt tăng ca nâng năng lực 50 -> 60 (Kế hoạch, Quản lý xưởng)
-  canCreateDisposal: boolean;    // Lập đề nghị hủy khung (Tổ trưởng SX, TT Canh khung)
-  canApproveNgDisposal: boolean; // Duyệt hủy khung NG (Tổ trưởng phòng canh khung)
+  canCreateDisposal: boolean;    // Lập đề nghị hủy khung (Tổ trưởng SX, TT Căng khung)
+  canApproveNgDisposal: boolean; // Duyệt hủy khung NG (Tổ trưởng phòng căng khung)
   canApproveOkDisposal: boolean; // Duyệt hủy khung OK - xét reorder 3T (Kế hoạch)
-  canExecuteDisposal: boolean;   // Thực hiện gỡ bản & thu hồi khung nhôm (Tổ trưởng SX, TT Canh khung)
-  canUploadSample: boolean;      // Upload file Excel kế hoạch mẫu (Phòng mẫu)
+  canExecuteDisposal: boolean;   // Thực hiện gỡ bản & thu hồi khung nhôm (Tổ trưởng SX, TT Căng khung)
+  canUploadSample: boolean;      // Nhập file kế hoạch mẫu
   canConfigSampleCap: boolean;   // Chỉnh giới hạn % năng lực mẫu (Kế hoạch, Quản lý xưởng)
-  canExportSchedule: boolean;    // Xuất Excel kế hoạch canh khung
+  canExportSchedule: boolean;    // Xuất Excel kế hoạch căng khung
+  canViewAllNotifications: boolean;
+  canManageAccounts: boolean;    // Quản lý tài khoản & phân quyền (chỉ Admin)
 }
 
 export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
   CANH_KHUNG_LEAD: {
     defaultTab: 'dashboard',
-    allowedTabs: ['dashboard', 'schedule', 'disposal', 'sample', 'reports'],
+    allowedTabs: ['dashboard', 'schedule', 'disposal', 'reports'],
     canCreateAdHoc: false,
     canInspectWarehouse: false,
     canEditKhsx: false,
@@ -34,6 +38,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canUploadSample: false,
     canConfigSampleCap: false,
     canExportSchedule: true,
+    canViewAllNotifications: false,
+    canManageAccounts: false,
   },
   SX_LEAD: {
     defaultTab: 'inspection',
@@ -50,10 +56,12 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canUploadSample: false,
     canConfigSampleCap: false,
     canExportSchedule: false,
+    canViewAllNotifications: false,
+    canManageAccounts: false,
   },
   PLANNER: {
     defaultTab: 'dashboard',
-    allowedTabs: ['dashboard', 'inspection', 'schedule', 'disposal', 'sample', 'reports'],
+    allowedTabs: ['dashboard', 'inspection', 'schedule', 'disposal', 'reports'],
     canCreateAdHoc: false,
     canInspectWarehouse: false,
     canEditKhsx: true,
@@ -66,10 +74,12 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canUploadSample: false,
     canConfigSampleCap: true,
     canExportSchedule: true,
+    canViewAllNotifications: false,
+    canManageAccounts: false,
   },
   SAMPLE_TEAM: {
-    defaultTab: 'sample',
-    allowedTabs: ['sample', 'schedule', 'dashboard'],
+    defaultTab: 'schedule',
+    allowedTabs: ['schedule', 'dashboard'],
     canCreateAdHoc: true,
     canInspectWarehouse: false,
     canEditKhsx: false,
@@ -82,6 +92,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canUploadSample: true,
     canConfigSampleCap: false,
     canExportSchedule: false,
+    canViewAllNotifications: false,
+    canManageAccounts: false,
   },
   MANAGER: {
     defaultTab: 'reports',
@@ -98,9 +110,62 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canUploadSample: false,
     canConfigSampleCap: true,
     canExportSchedule: true,
+    canViewAllNotifications: false,
+    canManageAccounts: false,
+  },
+  ADMIN: {
+    defaultTab: 'dashboard',
+    allowedTabs: NAV_TABS,
+    canCreateAdHoc: true,
+    canInspectWarehouse: true,
+    canEditKhsx: true,
+    canSchedulePrep: true,
+    canApproveOvertime: true,
+    canCreateDisposal: true,
+    canApproveNgDisposal: true,
+    canApproveOkDisposal: true,
+    canExecuteDisposal: true,
+    canUploadSample: true,
+    canConfigSampleCap: true,
+    canExportSchedule: true,
+    canViewAllNotifications: true,
+    canManageAccounts: true,
   },
 };
 
+let activePermissionOverrides: AccountPermissionOverrides | undefined;
+
+export function setActivePermissionOverrides(overrides?: AccountPermissionOverrides): void {
+  activePermissionOverrides = overrides;
+}
+
+export function resolvePermissions(
+  role: UserRole,
+  overrides?: AccountPermissionOverrides
+): RolePermissions {
+  const base = ROLE_PERMISSIONS[role];
+  if (role === 'ADMIN' || !overrides) {
+    return base;
+  }
+
+  const validTabs = overrides.allowedTabs
+    ? (overrides.allowedTabs.filter((t): t is NavTab =>
+        NAV_TABS.includes(t as NavTab) && t !== 'accounts'
+      ) as NavTab[])
+    : base.allowedTabs;
+
+  const allowedTabs: NavTab[] = validTabs.length > 0 ? validTabs : ['dashboard'];
+  const defaultTab = allowedTabs.includes(base.defaultTab) ? base.defaultTab : allowedTabs[0];
+
+  return {
+    ...base,
+    ...overrides,
+    allowedTabs,
+    defaultTab,
+    canManageAccounts: false,
+  };
+}
+
 export function getPermissions(role: UserRole): RolePermissions {
-  return ROLE_PERMISSIONS[role];
+  return resolvePermissions(role, activePermissionOverrides);
 }

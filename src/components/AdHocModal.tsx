@@ -117,24 +117,24 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/50 p-4"
+      className="ink-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/50 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="adhoc-modal-title"
     >
       <div
         ref={dialogRef}
-        className="w-full max-w-2xl overflow-hidden rounded-[2px] border border-ink-border bg-white shadow-2xl"
+        className="ink-modal-in w-full max-w-2xl overflow-hidden rounded-[2px] border border-ink-border bg-white shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-ink-border bg-ink-paper px-5 py-4">
           <div className="flex items-center gap-2.5">
             <Siren size={22} weight="fill" className="shrink-0 text-red-700" aria-hidden="true" />
             <div>
               <h2 id="adhoc-modal-title" className="text-base font-bold text-ink-charcoal">
-                Đề nghị canh khung đột xuất
+                Đề nghị căng khung đột xuất
               </h2>
               <p className="text-xs text-ink-muted">
-                Ưu tiên cao nhất ngay lập tức (không cần chờ duyệt) - chuyển thẳng tới Tổ trưởng canh khung trực ca
+                Ưu tiên cao nhất ngay lập tức (không cần chờ duyệt) - chuyển thẳng tới Tổ trưởng căng khung trực ca
               </p>
             </div>
           </div>
@@ -268,7 +268,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label htmlFor="adhoc-count" className="mb-1 block text-xs font-semibold text-zinc-700">
-                Số khung cần canh *
+                Số khung cần căng *
               </label>
               <input
                 id="adhoc-count"
@@ -311,7 +311,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
 
           <div>
             <span className="mb-1.5 block text-xs font-semibold text-zinc-700">
-              Chọn nhanh màu / lớp in cần canh
+              Chọn nhanh màu / lớp in cần căng
             </span>
             <div className="flex flex-wrap gap-1.5">
               {QUICK_LAYERS.map((layer) => {
@@ -364,7 +364,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
               }`}
             >
               <CheckCircle size={18} weight="bold" aria-hidden="true" />
-              {urgent ? 'Gửi yêu cầu khẩn ngay' : 'Gửi yêu cầu canh khung'}
+              {urgent ? 'Gửi yêu cầu khẩn ngay' : 'Gửi yêu cầu căng khung'}
             </button>
           </div>
         </form>

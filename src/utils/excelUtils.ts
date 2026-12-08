@@ -26,7 +26,6 @@ export interface SampleParseMeta {
   sheetName: string;
   totalRows: number;
   skippedCompleted: number;
-  usedHistoricalPreview?: boolean;
 }
 
 export interface SampleParseResult {
@@ -74,7 +73,7 @@ function sanitizeExcelCell(value: string): string {
   return trimmed;
 }
 
-export async function exportScheduleToExcel(requests: PrepRequest[], filename = 'Inkava_ScreenOps_KeHoachCanhKhung.xlsx') {
+export async function exportScheduleToExcel(requests: PrepRequest[], filename = 'Inkava_ScreenOps_KeHoachCangKhung.xlsx') {
   const XLSX = await import('xlsx');
   const statusMap: Record<PrepRequest['status'], string> = {
     CHO_XEP: 'Chờ xếp',
@@ -104,11 +103,11 @@ export async function exportScheduleToExcel(requests: PrepRequest[], filename = 
     'Hình in': sanitizeExcelCell(r.artworkCode),
     'Máy in': sanitizeExcelCell(r.machine),
     'Group size': sanitizeExcelCell(r.groupSize),
-    'Màu / Lớp in cần canh': sanitizeExcelCell(r.selectedLayers.join(', ')),
+    'Màu / Lớp in cần căng': sanitizeExcelCell(r.selectedLayers.join(', ')),
     'Số khung': r.framesCount,
     'Ngày lên máy': r.productionDate,
     'Ngày cần khung': r.neededDate,
-    'Ngày canh dự kiến': r.plannedDate ?? 'Chưa xếp',
+    'Ngày căng dự kiến': r.plannedDate ?? 'Chưa xếp',
     'Ca dự kiến': r.plannedShift ? shiftMap[r.plannedShift] : '-',
     'Trạng thái': statusMap[r.status],
     'Ghi chú': sanitizeExcelCell(r.note ?? ''),
@@ -117,39 +116,8 @@ export async function exportScheduleToExcel(requests: PrepRequest[], filename = 
 
   const worksheet = XLSX.utils.json_to_sheet(data);
   const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, 'KeHoachCanhKhung');
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'KeHoachCangKhung');
   XLSX.writeFile(workbook, filename);
-}
-
-export async function downloadSampleTemplateExcel() {
-  const XLSX = await import('xlsx');
-  const templateRows = [
-    {
-      'Mã mẫu': 'SM-2612-10',
-      'Khách hàng': 'Decathlon',
-      'Hình in': 'FR01 (Mặt trước)',
-      'Group size': 'GS2 (L)',
-      'Số màu': 4,
-      'Ngày cần mẫu': '2026-12-10',
-      'Người phụ trách': 'Phòng mẫu',
-      'Mức ưu tiên': 'CAO',
-    },
-    {
-      'Mã mẫu': 'SM-2612-11',
-      'Khách hàng': 'Arena',
-      'Hình in': 'BK02 (Lưng)',
-      'Group size': 'GS1 (M)',
-      'Số màu': 3,
-      'Ngày cần mẫu': '2026-12-11',
-      'Người phụ trách': 'Phòng mẫu',
-      'Mức ưu tiên': 'TRUNG_BINH',
-    },
-  ];
-
-  const ws = XLSX.utils.json_to_sheet(templateRows);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'KeHoachMau');
-  XLSX.writeFile(wb, 'Mau_Upload_KeHoachMau_INK-P2.xlsx');
 }
 
 function normalizeHeaderKey(key: string): string {
@@ -164,7 +132,12 @@ function normalizeHeaderKey(key: string): string {
     .toUpperCase();
 }
 
-function parseFlexibleDate(val: unknown, fallbackDate = '2026-12-09'): { date: string; isUrgentSupport: boolean } {
+function isCalendarDate(date: string): boolean {
+  const timestamp = Date.parse(date);
+  return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === date;
+}
+
+function parseFlexibleDate(val: unknown): string {
   if (typeof val === 'number' && Number.isFinite(val) && val > 20000 && val < 90000) {
     // Excel serial date
     const utcDays = Math.floor(val - 25569);
@@ -173,35 +146,27 @@ function parseFlexibleDate(val: unknown, fallbackDate = '2026-12-09'): { date: s
       const yyyy = d.getUTCFullYear();
       const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
       const dd = String(d.getUTCDate()).padStart(2, '0');
-      return { date: `${yyyy}-${mm}-${dd}`, isUrgentSupport: false };
+      return `${yyyy}-${mm}-${dd}`;
     }
   }
-  const s = String(val ?? '').trim();
-  if (!s) return { date: fallbackDate, isUrgentSupport: false };
-  const norm = normalizeHeaderKey(s);
-  if (norm.includes('HO TRO') || norm.includes('GAP') || norm.includes('KHAN')) {
-    return { date: fallbackDate, isUrgentSupport: true };
-  }
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
-    return { date: s, isUrgentSupport: false };
-  }
+  const s = String(val ?? '').trim()
+    .replace(/^(\d{1,2}\/)(1)\/([012])(\/\d{4})$/, '$1$2$3$4')
+    .replace(/^(\d{1,2}\/)(\d{2})(\d{4})$/, '$1$2/$3');
+  if (isCalendarDate(s)) return s;
   const dmy = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/);
   if (dmy) {
     const first = parseInt(dmy[1], 10);
     const second = parseInt(dmy[2], 10);
     let year = parseInt(dmy[3], 10);
     if (year < 100) year += 2000;
-    if (year < 2020 || year > 2035) year = 2026;
     const day = first > 12 ? first : second > 12 ? second : first;
     const month = first > 12 ? second : second > 12 ? first : second;
     if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      return {
-        date: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
-        isUrgentSupport: false,
-      };
+      const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      if (isCalendarDate(date)) return date;
     }
   }
-  return { date: fallbackDate, isUrgentSupport: false };
+  return '';
 }
 
 function parseInkavaMauRows(
@@ -246,9 +211,8 @@ function parseInkavaMauRows(
     };
   };
 
-  type ParsedLine = ReturnType<typeof buildRowEntry>;
-  const allValidLines: ParsedLine[] = [];
-  const pendingLines: ParsedLine[] = [];
+  const errors: SampleValidationError[] = [];
+  let totalRows = 0;
   let skippedCompleted = 0;
 
   let lastRef = '';
@@ -256,64 +220,42 @@ function parseInkavaMauRows(
   let lastDateRaw: unknown = '';
   let lastTech = '';
 
-  for (const raw of safeRows) {
+  // Group lines into Sample Orders by (REF + KHÁCH HÀNG + NGÀY CẦN + CÔNG NGHỆ)
+  const grouped = new Map<string, SampleExcelRow>();
+  for (const [index, raw] of safeRows.entries()) {
     const line = buildRowEntry(raw);
     if (!line.ref && !line.khachHang && !line.film && !line.soKhungRaw) continue;
 
     // Fill down merged cells if needed
-    const ref = line.ref || lastRef;
-    const khachHang = line.khachHang || lastCustomer;
-    const ngayCanRaw = line.ngayCanRaw || lastDateRaw;
-    const congNghe = line.congNghe || lastTech || 'BÀN';
-
     if (line.ref) lastRef = line.ref;
     if (line.khachHang) lastCustomer = line.khachHang;
     if (line.ngayCanRaw) lastDateRaw = line.ngayCanRaw;
     if (line.congNghe) lastTech = line.congNghe;
 
-    const numFrames = Number(String(line.soKhungRaw ?? '').trim());
-    const validFrames = Number.isFinite(numFrames) && numFrames > 0 ? Math.max(1, Math.round(numFrames)) : 1;
-
-    const normalizedLine: ParsedLine = {
-      ...line,
-      ref,
-      khachHang: khachHang || 'Khách mẫu',
-      ngayCanRaw,
-      congNghe,
-      soKhungRaw: validFrames,
-    };
-
-    if (!normalizedLine.ref) continue;
-    allValidLines.push(normalizedLine);
-
-    if (normalizedLine.daHoanThanh === 'X') {
+    if (!lastRef) continue;
+    totalRows += 1;
+    if (line.daHoanThanh === 'X') {
       skippedCompleted += 1;
-    } else {
-      pendingLines.push(normalizedLine);
+      continue;
     }
-  }
+    const date = parseFlexibleDate(lastDateRaw);
+    const count = Number(line.soKhungRaw);
+    const validCount = Number.isSafeInteger(count) && count > 0;
+    // SheetJS giữ số dòng gốc ở __rowNum__ kể cả khi bỏ qua dòng trắng.
+    const sheetRow = Number(raw.__rowNum__ ?? index + 1) + 1;
+    if (!date) errors.push({ row: sheetRow, column: 'NGÀY CẦN KHUNG', message: 'Cần có ngày hợp lệ trong file.' });
+    if (!validCount) errors.push({ row: sheetRow, column: 'SỐ KHUNG', message: 'Số khung phải là số nguyên dương.' });
+    if (!date || !validCount) continue;
 
-  let usedHistoricalPreview = false;
-  let linesToGroup = pendingLines;
-  if (linesToGroup.length === 0 && allValidLines.length > 0) {
-    // All rows in file are historical completed (X) -> preview the most recent 25 lines
-    linesToGroup = allValidLines.slice(-25);
-    usedHistoricalPreview = true;
-  }
-
-  // Group lines into Sample Orders by (REF + KHÁCH HÀNG + NGÀY CẦN + CÔNG NGHỆ)
-  const grouped = new Map<string, SampleExcelRow>();
-  for (const line of linesToGroup) {
-    const { date, isUrgentSupport } = parseFlexibleDate(line.ngayCanRaw);
     const urgentByHour =
-      isUrgentSupport ||
       normalizeHeaderKey(line.khungGio).includes('HO TRO') ||
       normalizeHeaderKey(line.khungGio).includes('KHAN') ||
       normalizeHeaderKey(line.note).includes('GAP') ||
       normalizeHeaderKey(line.note).includes('KHAN');
 
-    const groupKey = `${line.ref}__${line.khachHang}__${date}__${line.congNghe}`;
-    const count = Number(line.soKhungRaw) || 1;
+    const customer = lastCustomer || 'Khách mẫu';
+    const technology = lastTech || 'BÀN';
+    const groupKey = JSON.stringify([lastRef, customer, date, technology]);
     const specParts = [
       line.film ? `Film ${line.film}` : '',
       line.kichThuocKhung ? `Khung ${line.kichThuocKhung}` : '',
@@ -344,14 +286,14 @@ function parseInkavaMauRows(
         .filter(Boolean)
         .join(' | ');
       grouped.set(groupKey, {
-        maMau: line.ref,
-        khachHang: line.khachHang,
+        maMau: lastRef,
+        khachHang: customer,
         hinhIn: line.chiTiet || line.film || 'Hình in mẫu',
-        groupSize: line.chiTiet ? line.chiTiet.slice(0, 36) : 'Mẫu chuẩn',
+        groupSize: line.chiTiet ? line.chiTiet.slice(0, 36) : 'Mẫu PTM',
         soMau: count,
         ngayCanMau: date,
         khungGio: line.khungGio || undefined,
-        congNghe: line.congNghe || 'BÀN',
+        congNghe: technology,
         frameDetails: expandedFrames,
         nguoiPhuTrach: line.nguoiDeNghi || 'Phòng Mẫu',
         mucUuTien: urgentByHour ? 'CAO' : 'TRUNG_BINH',
@@ -360,8 +302,8 @@ function parseInkavaMauRows(
     }
   }
 
-  const rows = Array.from(grouped.values());
-  if (rows.length === 0) {
+  if (errors.length > 0) return { valid: false, rows: [], errors };
+  if (totalRows === 0) {
     return {
       valid: false,
       rows: [],
@@ -371,14 +313,13 @@ function parseInkavaMauRows(
 
   return {
     valid: true,
-    rows,
+    rows: Array.from(grouped.values()),
     errors: [],
     meta: {
       format: 'INKAVA_MAU',
       sheetName,
-      totalRows: allValidLines.length,
+      totalRows,
       skippedCompleted,
-      usedHistoricalPreview,
     },
   };
 }
@@ -459,6 +400,7 @@ export async function parseSampleExcelFile(file: File): Promise<SampleParseResul
         clean[k] = v;
       }
     }
+    clean.__rowNum__ = row.__rowNum__;
     return clean;
   });
 

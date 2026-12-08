@@ -12,17 +12,14 @@ import {
   Prohibit,
   CheckFat,
   Siren,
-  CloudArrowDown,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { DemandOrder, GroupSizeDemand } from '../types/khungban';
 import { getPermissions } from '../auth/permissions';
-import {
-  extractMachineFrameEntries,
-  fetchKhungByRef,
-  KehoachKhungResponse,
-  mapKehoachResponseToDemandOrders,
-} from '../services/kehoachApi';
+import { KehoachImportPanel } from './KehoachImportPanel';
+import { FeatureIcon } from './FeatureIcon';
+import { EmptyFrameIllustration } from './ScreenMotif';
+import { ConfirmDialog } from './ConfirmDialog';
 
 export const InspectionView: React.FC = () => {
   const {
@@ -32,18 +29,12 @@ export const InspectionView: React.FC = () => {
     markGroupSizeReady,
     submitInspectionNeedPrep,
     confirmFinalReadyAfterPrep,
-    importDemandOrdersFromApi,
-    simulateKhsxChange,
+      simulateKhsxChange,
   } = useKhungBan();
-
-  const [apiRefInput, setApiRefInput] = useState('');
-  const [apiSeasonInput, setApiSeasonInput] = useState('');
-  const [apiLoading, setApiLoading] = useState(false);
-  const [apiError, setApiError] = useState<string | null>(null);
-  const [apiResult, setApiResult] = useState<{ data: KehoachKhungResponse; fromCache: boolean } | null>(null);
 
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'ALL' | 'UNCHECKED' | 'NEED_PREP' | 'AWAITING_CONFIRM'>('ALL');
+  const [cancelTarget, setCancelTarget] = useState<DemandOrder | null>(null);
   const [activeEditGs, setActiveEditGs] = useState<{ demandId: string; gsId: string } | null>(null);
   const [framesCount, setFramesCount] = useState(1);
   const [selectedLayers, setSelectedLayers] = useState<string[]>([]);
@@ -57,44 +48,6 @@ export const InspectionView: React.FC = () => {
   const perms = getPermissions(currentRole);
   const canInspect = perms.canInspectWarehouse;
   const isPlanner = perms.canEditKhsx;
-
-  const handleFetchKhungApi = async (overrideSeason?: string) => {
-    if (apiLoading) return;
-    const targetRef = apiRefInput.trim();
-    const targetSeason = (overrideSeason ?? apiSeasonInput).trim();
-    setApiResult(null);
-    if (!targetRef) {
-      setApiError('Vui lòng nhập mã hàng (REF), ví dụ 349874.');
-      return;
-    }
-    setApiLoading(true);
-    setApiError(null);
-    try {
-      const res = await fetchKhungByRef(targetRef, targetSeason);
-      setApiResult(res);
-    } catch (err) {
-      setApiError(err instanceof Error ? err.message : 'Không kết nối được API kehoach.inkava.com.vn.');
-    } finally {
-      setApiLoading(false);
-    }
-  };
-
-  const handleImportApiResult = () => {
-    if (apiLoading || !apiResult || apiResult.data.items.length === 0) return;
-    const mapped = mapKehoachResponseToDemandOrders(apiResult.data);
-    const count = importDemandOrdersFromApi(
-      mapped,
-      `API kehoach.inkava.com.vn (${apiResult.data.ref} · ${apiResult.data.season})`
-    );
-    setFeedbackBanner({
-      type: 'success',
-      text: count > 0
-        ? `Đã thêm ${count} mục mới của REF ${apiResult.data.ref} (${apiResult.data.season}) vào Kiểm kho.`
-        : `Các mục của REF ${apiResult.data.ref} (${apiResult.data.season}) đã có trong Kiểm kho.`,
-    });
-    setSearch(apiResult.data.ref);
-    setFilterMode('ALL');
-  };
 
   const openPrepPanel = (demand: DemandOrder, gs: GroupSizeDemand) => {
     setActiveEditGs({ demandId: demand.id, gsId: gs.id });
@@ -117,6 +70,7 @@ export const InspectionView: React.FC = () => {
   };
 
   const handleSendPrepRequest = (demand: DemandOrder, gs: GroupSizeDemand) => {
+    if (!neededDate) return;
     const res = submitInspectionNeedPrep({
       demandId: demand.id,
       gsId: gs.id,
@@ -132,12 +86,12 @@ export const InspectionView: React.FC = () => {
     if (res.duplicateWarning) {
       setFeedbackBanner({
         type: 'warning',
-        text: `Đã gửi phiếu ${res.requestId} cho Tổ trưởng canh khung. ${res.duplicateWarning}`,
+        text: `Đã gửi phiếu ${res.requestId} cho Tổ trưởng căng khung. ${res.duplicateWarning}`,
       });
     } else {
       setFeedbackBanner({
         type: 'success',
-        text: `Đã gửi yêu cầu canh ${framesCount} khung (${demand.styleCode} - ${gs.groupSize}) tới Tổ trưởng canh khung (${res.requestId}).`,
+        text: `Đã gửi yêu cầu căng ${framesCount} khung (${demand.styleCode} - ${gs.groupSize}) tới Tổ trưởng căng khung (${res.requestId}).`,
       });
     }
   };
@@ -159,8 +113,9 @@ export const InspectionView: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-4 rounded-[2px] border border-ink-border bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-1.5">
+      <div className="flex items-start gap-3 rounded-[2px] border border-ink-border bg-white p-4">
+        <FeatureIcon name="inspection" />
+        <div className="min-w-0 space-y-1.5">
           <h1 className="text-2xl font-bold tracking-tight text-ink-charcoal">
             Kiểm tra sẵn sàng khung tại kho
           </h1>
@@ -174,11 +129,6 @@ export const InspectionView: React.FC = () => {
             <span>• Khung nhôm phẳng, dấu canh rõ</span>
           </div>
         </div>
-        <img
-          src="/assets/frame-inspection.webp"
-          alt="Minh họa khung in lụa và đồng hồ đo độ căng lưới"
-          className="hidden h-24 w-32 shrink-0 rounded-[2px] border border-ink-border bg-ink-paper object-contain sm:block"
-        />
       </div>
 
       {feedbackBanner && (
@@ -202,174 +152,13 @@ export const InspectionView: React.FC = () => {
         </div>
       )}
 
-      {/* Live API Sync Panel (kehoach.inkava.com.vn) */}
-      <section className="rounded-[2px] border border-ink-border bg-white p-4 space-y-3">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
-            <CloudArrowDown size={20} weight="fill" className="shrink-0 text-ink-cobalt" aria-hidden="true" />
-            <div>
-              <h2 className="text-sm font-bold text-ink-charcoal">
-                Tra cứu & nạp bộ khung thật từ API Kế hoạch (kehoach.inkava.com.vn)
-              </h2>
-              <p className="text-xs text-ink-muted">
-                Kết nối trực tiếp qua proxy chống CORS + cache 5 phút (tuân thủ giới hạn 30 lượt/phút).
-              </p>
-            </div>
-          </div>
-          {apiResult && (
-            <span className="shrink-0 rounded-[2px] bg-emerald-100 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-900">
-              Sync #{apiResult.data.syncRun} · {apiResult.data.asOf}
-              {apiResult.fromCache ? ' (cache)' : ''}
-            </span>
-          )}
-        </div>
-
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void handleFetchKhungApi();
-          }}
-          className="flex flex-col gap-2 sm:flex-row sm:items-end"
-        >
-          <div className="flex-1 max-w-xs">
-            <label htmlFor="api-ref-input" className="mb-1 block text-xs font-semibold text-zinc-700">
-              Mã hàng (REF)
-            </label>
-            <input
-              id="api-ref-input"
-              type="text"
-              value={apiRefInput}
-              disabled={apiLoading}
-              onChange={(e) => {
-                setApiRefInput(e.target.value);
-                setApiResult(null);
-                setApiError(null);
-              }}
-              placeholder="Vd: 349874"
-              className="h-10 w-full rounded-[2px] border border-ink-border bg-ink-paper/50 px-3 font-mono text-sm"
-            />
-          </div>
-          <div className="w-full sm:w-36">
-            <label htmlFor="api-season-input" className="mb-1 block text-xs font-semibold text-zinc-700">
-              Mùa (Season)
-            </label>
-            <input
-              id="api-season-input"
-              type="text"
-              value={apiSeasonInput}
-              disabled={apiLoading}
-              onChange={(e) => {
-                setApiSeasonInput(e.target.value);
-                setApiResult(null);
-                setApiError(null);
-              }}
-              placeholder="Tự chọn nếu bỏ trống"
-              className="h-10 w-full rounded-[2px] border border-ink-border bg-ink-paper/50 px-3 font-mono text-sm uppercase"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={apiLoading}
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-[2px] bg-ink-cobalt px-4 text-xs font-bold text-white transition-colors hover:bg-ink-cobalt-hover disabled:opacity-50"
-          >
-            <ArrowsClockwise size={15} weight="bold" aria-hidden="true" />
-            {apiLoading ? 'Đang gọi API...' : 'Tra cứu API'}
-          </button>
-          {apiResult && apiResult.data.items.length > 0 && (
-            <button
-              type="button"
-              onClick={handleImportApiResult}
-              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-[2px] bg-emerald-700 px-4 text-xs font-bold text-white transition-colors hover:bg-emerald-800"
-            >
-              <CheckCircle size={15} weight="fill" aria-hidden="true" />
-              Nạp vào Kiểm kho ({apiResult.data.items.length} mã/màu)
-            </button>
-          )}
-        </form>
-
-        {apiError && (
-          <div role="alert" className="flex items-center gap-2 rounded-[2px] border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
-            <Warning size={16} weight="fill" className="shrink-0" aria-hidden="true" />
-            {apiError}
-          </div>
-        )}
-
-        {apiResult && (
-          <div className="space-y-2.5 border-t border-ink-border pt-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-semibold text-zinc-700">Mùa có dữ liệu cho {apiResult.data.ref}:</span>
-                {apiResult.data.seasonsForRef.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => {
-                      setApiSeasonInput(s);
-                      void handleFetchKhungApi(s);
-                    }}
-                    className={`rounded-[2px] border px-2 py-0.5 font-mono text-[11px] font-bold transition-colors ${
-                      s === apiResult.data.season
-                        ? 'border-ink-cobalt bg-ink-cobalt text-white'
-                        : 'border-ink-border bg-ink-paper text-ink-charcoal hover:bg-ink-well'
-                    }`}
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
-              <span className="font-mono text-xs text-ink-muted">
-                Tìm thấy <strong>{apiResult.data.count}</strong> mã/màu
-              </span>
-            </div>
-
-            {apiResult.data.items.length === 0 ? (
-              <div className="rounded-[2px] bg-ink-paper px-3 py-2 text-xs text-ink-muted">
-                Không có dữ liệu khung nào cho REF {apiResult.data.ref} mùa {apiResult.data.season}.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
-                {apiResult.data.items.map((item) => (
-                  <div
-                    key={`${item.sku}-${item.printId}`}
-                    className="rounded-[2px] border border-ink-border bg-ink-paper/60 p-3 space-y-1.5 text-xs"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono font-bold text-ink-charcoal">
-                        {item.ref} · {item.color}
-                      </span>
-                      <span className="rounded-[2px] bg-white border border-ink-border px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-cobalt">
-                        {item.customer}
-                      </span>
-                    </div>
-                    <div className="text-ink-muted">
-                      <strong>{item.print}</strong> ({item.than})
-                    </div>
-                    {item.sizeGroups.map((sg) => (
-                      <div key={sg.groupSizeId} className="rounded-[2px] bg-white border border-ink-border/70 p-2 space-y-1">
-                        <div className="font-mono text-[11px] font-bold text-ink-charcoal">
-                          Size: {sg.groupSize} ({sg.sizes.length} size)
-                        </div>
-                        {sg.khung.map((kr) => (
-                          <div key={kr.rowId} className="flex flex-wrap gap-1">
-                            {extractMachineFrameEntries(kr, apiResult.data.machines).map((entry) => (
-                              <span
-                                key={entry}
-                                className="rounded-[2px] bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-cobalt"
-                              >
-                                {entry}
-                              </span>
-                            ))}
-                          </div>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </section>
+      <KehoachImportPanel
+        onImport={(ref, message) => {
+          setFeedbackBanner({ type: 'success', text: message });
+          setSearch(ref);
+          setFilterMode('ALL');
+        }}
+      />
 
       {/* Search & Filter bar */}
       <div className="flex flex-col gap-3 rounded-[2px] border border-ink-border bg-white p-3.5 md:flex-row md:items-center md:justify-between">
@@ -395,7 +184,7 @@ export const InspectionView: React.FC = () => {
           {[
             { id: 'ALL', label: 'Tất cả mã' },
             { id: 'UNCHECKED', label: 'Chưa kiểm kho' },
-            { id: 'NEED_PREP', label: 'Cần canh khung' },
+            { id: 'NEED_PREP', label: 'Cần căng khung' },
             { id: 'AWAITING_CONFIRM', label: 'Chờ xác nhận đủ khung' },
           ].map((f) => (
             <button
@@ -418,11 +207,12 @@ export const InspectionView: React.FC = () => {
       <div className="space-y-4">
         {filteredDemands.length === 0 && demands.length === 0 && (
           <div className="rounded-[2px] border border-dashed border-ink-border bg-white p-8 text-center space-y-1.5">
+            <EmptyFrameIllustration />
             <div className="text-sm font-semibold text-ink-charcoal">
               Chưa có mã hàng nào trong danh sách kiểm kho.
             </div>
             <p className="text-xs text-ink-muted">
-              Nhập mã hàng (REF) và mùa ở khung tra cứu API phía trên, bấm <strong>Tra cứu API</strong> rồi <strong>Nạp vào Kiểm kho</strong>.
+              Admin nạp mã hàng từ mục <strong>API &amp; nhập dữ liệu</strong> để bắt đầu kiểm kho.
             </p>
           </div>
         )}
@@ -495,14 +285,16 @@ export const InspectionView: React.FC = () => {
                       Hình in: <strong className="text-ink-charcoal">{demand.artworkCode}</strong> ({demand.artworkVersion})
                     </span>
                     <span>
-                      Lên máy: <strong className="font-mono text-ink-charcoal">{demand.productionDate} {demand.productionTime}</strong>
+                      Lên máy: <strong className="font-mono text-ink-charcoal">{demand.productionDate || 'Chưa có lịch'} {demand.productionTime}</strong>
                     </span>
                     <span>
-                      Ngày cần khung: <strong className="font-mono text-ink-cobalt">{demand.neededDate}</strong>
+                      Ngày cần khung: <strong className="font-mono text-ink-cobalt">{demand.neededDate || 'Chưa xác định'}</strong>
                     </span>
-                    <span>
-                      Số lượng: <strong className="font-mono text-ink-charcoal">{demand.quantity.toLocaleString('vi-VN')} áo</strong>
-                    </span>
+                    {demand.quantity !== undefined && (
+                      <span>
+                        Số lượng: <strong className="font-mono text-ink-charcoal">{demand.quantity.toLocaleString('vi-VN')} áo</strong>
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -511,7 +303,7 @@ export const InspectionView: React.FC = () => {
                   <div className="font-mono text-sm font-bold text-ink-charcoal tabular-nums">
                     {totalReq} khung{' '}
                     {totalNeedPrep > 0 && (
-                      <span className="text-amber-800">({totalNeedPrep} cần canh)</span>
+                      <span className="text-amber-800">({totalNeedPrep} cần căng)</span>
                     )}
                   </div>
                 </div>
@@ -524,7 +316,8 @@ export const InspectionView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => simulateKhsxChange(demand.id, 'SHIFT_DATE')}
-                    className="inline-flex items-center gap-1 rounded-[2px] border border-ink-border bg-white px-2.5 py-1 font-semibold text-ink-charcoal transition-colors hover:bg-ink-well"
+                    disabled={!demand.productionDate}
+                    className="inline-flex items-center gap-1 rounded-[2px] border border-ink-border bg-white px-2.5 py-1 font-semibold text-ink-charcoal transition-colors hover:bg-ink-well disabled:opacity-50"
                   >
                     <CalendarPlus size={14} aria-hidden="true" /> Dời lịch +2 ngày
                   </button>
@@ -553,11 +346,7 @@ export const InspectionView: React.FC = () => {
                   )}
                   <button
                     type="button"
-                    onClick={() => {
-                      if (window.confirm(`Xác nhận hủy đơn hàng ${demand.styleCode} (${demand.poNumber})? Các yêu cầu chưa canh sẽ được gỡ bỏ, khung đã canh giữ lại chờ duyệt hủy.`)) {
-                        simulateKhsxChange(demand.id, 'CANCEL_ORDER');
-                      }
-                    }}
+                    onClick={() => setCancelTarget(demand)}
                     className="inline-flex items-center gap-1 rounded-[2px] border border-red-300 bg-white px-2.5 py-1 font-semibold text-red-700 transition-colors hover:bg-red-50"
                   >
                     <Prohibit size={14} aria-hidden="true" /> Hủy đơn hàng
@@ -605,7 +394,7 @@ export const InspectionView: React.FC = () => {
                             )}
                             {gs.inspectionStatus === 'CAN_CANH' && (
                               <span className="inline-flex items-center gap-1 rounded-[2px] bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">
-                                <Wrench size={14} weight="fill" aria-hidden="true" /> Cần canh {gs.framesToPrep} khung
+                                <Wrench size={14} weight="fill" aria-hidden="true" /> Cần căng {gs.framesToPrep} khung
                               </span>
                             )}
                             {partialReq && (
@@ -616,7 +405,7 @@ export const InspectionView: React.FC = () => {
                             )}
                             {gs.awaitingFinalConfirm && (
                               <span className="rounded-[2px] bg-ink-cobalt px-2 py-0.5 text-xs font-bold text-white">
-                                Đã canh xong - chờ kiểm lại
+                                Đã căng xong - chờ kiểm lại
                               </span>
                             )}
                           </div>
@@ -682,7 +471,7 @@ export const InspectionView: React.FC = () => {
                                   }`}
                                 >
                                   <Wrench size={18} weight="bold" aria-hidden="true" />
-                                  Cần canh khung
+                                  Cần căng khung
                                 </button>
                               </>
                             )}
@@ -695,7 +484,7 @@ export const InspectionView: React.FC = () => {
                         <div className="mt-3.5 rounded-[2px] border-2 border-ink-cobalt/40 bg-ink-cobalt-soft/45 p-4 space-y-3.5">
                           <div className="flex items-center justify-between">
                             <h4 className="text-sm font-bold text-ink-charcoal">
-                              Báo thiếu / khung không đạt - gửi thẳng Tổ canh khung
+                              Báo thiếu / khung không đạt - gửi thẳng Tổ căng khung
                             </h4>
                             <button
                               type="button"
@@ -735,7 +524,7 @@ export const InspectionView: React.FC = () => {
                           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                             <div>
                               <label htmlFor={countInputId} className="mb-1 block text-xs font-semibold text-zinc-700">
-                                Số khung cần canh *
+                                Số khung cần căng *
                               </label>
                               <div className="flex items-center gap-2">
                                 <button
@@ -768,7 +557,7 @@ export const InspectionView: React.FC = () => {
 
                             <div>
                               <label htmlFor={dateInputId} className="mb-1 block text-xs font-semibold text-zinc-700">
-                                Ngày cần khung (gợi ý D-1) *
+                                Ngày cần khung *
                               </label>
                               <input
                                 id={dateInputId}
@@ -850,9 +639,10 @@ export const InspectionView: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => handleSendPrepRequest(demand, gs)}
-                              className="min-h-[44px] rounded-[2px] bg-ink-cobalt px-5 py-2 text-sm font-bold text-white transition-colors hover:bg-ink-cobalt-hover"
+                              disabled={!neededDate}
+                              className="min-h-[44px] rounded-[2px] bg-ink-cobalt px-5 py-2 text-sm font-bold text-white transition-colors hover:bg-ink-cobalt-hover disabled:opacity-50"
                             >
-                              Gửi yêu cầu canh ({framesCount} khung)
+                              Gửi yêu cầu căng ({framesCount} khung)
                             </button>
                           </div>
                         </div>
@@ -865,6 +655,23 @@ export const InspectionView: React.FC = () => {
           );
         })}
       </div>
+      <ConfirmDialog
+        open={Boolean(cancelTarget)}
+        title={cancelTarget ? `Hủy đơn hàng ${cancelTarget.styleCode}?` : 'Hủy đơn hàng?'}
+        description={
+          cancelTarget
+            ? `Xác nhận hủy đơn ${cancelTarget.styleCode} (${cancelTarget.poNumber})? Các yêu cầu chưa căng sẽ được gỡ bỏ, khung đã căng giữ lại chờ duyệt hủy.`
+            : ''
+        }
+        confirmLabel="Xác nhận hủy đơn"
+        onConfirm={() => {
+          if (cancelTarget) {
+            simulateKhsxChange(cancelTarget.id, 'CANCEL_ORDER');
+            setCancelTarget(null);
+          }
+        }}
+        onCancel={() => setCancelTarget(null)}
+      />
     </div>
   );
 };

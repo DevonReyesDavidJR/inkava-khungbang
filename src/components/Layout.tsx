@@ -2,16 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import {
-  SquaresFour,
-  ClipboardText,
-  CalendarCheck,
-  Trash,
-  FileXls,
-  ChartBar,
   Bell,
   Siren,
   UserCircle,
-  ArrowCounterClockwise,
   List,
   X,
   Check,
@@ -19,17 +12,20 @@ import {
   Lightning,
   WarningOctagon,
   CaretDown,
+  SignOut,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
-import { ROLES, TODAY } from '../data/seedData';
+import { useAuth } from '../auth/authStore';
+import { formatVnDateFull, ROLES, TODAY } from '../data/seedData';
 import { UserRole } from '../types/khungban';
 import { MOTION, useFocusTrap, useReducedMotion } from '../motion/motionTokens';
 import { getPermissions } from '../auth/permissions';
 import { getDataSourceInfo } from '../services/dataAdapter';
+import { FeatureIcon } from './FeatureIcon';
 
 gsap.registerPlugin(useGSAP);
 
-export type NavTab = 'dashboard' | 'inspection' | 'schedule' | 'disposal' | 'sample' | 'reports';
+export type NavTab = 'dashboard' | 'inspection' | 'schedule' | 'disposal' | 'reports' | 'api' | 'accounts';
 
 interface LayoutProps {
   activeTab: NavTab;
@@ -44,10 +40,10 @@ export const Layout: React.FC<LayoutProps> = ({
   onOpenAdHoc,
   children,
 }) => {
+  const { currentUser, isAdmin, logout } = useAuth();
   const {
     currentRole,
     setCurrentRole,
-    resetDemoData,
     requests,
     disposals,
     demands,
@@ -60,8 +56,24 @@ export const Layout: React.FC<LayoutProps> = ({
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
   const mobileDrawerRef = useRef<HTMLElement | null>(null);
+  const bellButtonRef = useRef<HTMLButtonElement | null>(null);
+  const notifContainerRef = useRef<HTMLDivElement | null>(null);
   const reducedMotion = useReducedMotion();
+
+  useEffect(() => {
+    const onOnline = () => setIsOffline(false);
+    const onOffline = () => setIsOffline(true);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
 
   useFocusTrap(mobileNavOpen, mobileDrawerRef, () => setMobileNavOpen(false));
 
@@ -82,14 +94,25 @@ export const Layout: React.FC<LayoutProps> = ({
   );
 
   useEffect(() => {
+    if (!notifOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        setNotifOpen(false);
+        bellButtonRef.current?.focus();
+      }
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (notifContainerRef.current && !notifContainerRef.current.contains(e.target as Node)) {
         setNotifOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+    window.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [notifOpen]);
 
   const waitingCount = requests.filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled).length;
   const urgentCount = requests.filter((r) => r.status === 'CHO_XEP' && r.urgent && !r.orderCancelled).length;
@@ -103,14 +126,16 @@ export const Layout: React.FC<LayoutProps> = ({
   const todaySummary = dayLoadSummaries.find((d) => d.date === TODAY) ?? dayLoadSummaries[0];
   const overloadCount = dayLoadSummaries.filter((d) => d.over > 0).length;
 
-  const roleNotifications = notifications.filter((n) => n.targetRoles.includes(currentRole));
+  const perms = getPermissions(currentRole);
+  const roleNotifications = perms.canViewAllNotifications
+    ? notifications
+    : notifications.filter((n) => n.targetRoles.includes(currentRole));
   const unreadCount = roleNotifications.filter((n) => !n.read).length;
 
   const navItems: Array<{
     id: NavTab;
     label: string;
     mobileLabel: string;
-    icon: React.ReactNode;
     badge?: number;
     badgeAlert?: boolean;
   }> = [
@@ -118,20 +143,17 @@ export const Layout: React.FC<LayoutProps> = ({
       id: 'dashboard',
       label: 'Tổng quan & tải 5 ngày',
       mobileLabel: 'Tổng quan',
-      icon: <SquaresFour size={20} weight={activeTab === 'dashboard' ? 'fill' : 'regular'} aria-hidden="true" />,
     },
     {
       id: 'inspection',
       label: 'Kiểm tra khung tại kho',
       mobileLabel: 'Kiểm kho',
-      icon: <ClipboardText size={20} weight={activeTab === 'inspection' ? 'fill' : 'regular'} aria-hidden="true" />,
       badge: uncheckedCount || undefined,
     },
     {
       id: 'schedule',
-      label: 'Kế hoạch canh khung',
+      label: 'Kế hoạch căng khung',
       mobileLabel: 'Kế hoạch',
-      icon: <CalendarCheck size={20} weight={activeTab === 'schedule' ? 'fill' : 'regular'} aria-hidden="true" />,
       badge: waitingCount || undefined,
       badgeAlert: urgentCount > 0,
     },
@@ -139,24 +161,25 @@ export const Layout: React.FC<LayoutProps> = ({
       id: 'disposal',
       label: 'Đề nghị & duyệt hủy',
       mobileLabel: 'Hủy khung',
-      icon: <Trash size={20} weight={activeTab === 'disposal' ? 'fill' : 'regular'} aria-hidden="true" />,
       badge: pendingDisposalCount || undefined,
-    },
-    {
-      id: 'sample',
-      label: 'Kế hoạch mẫu (Excel)',
-      mobileLabel: 'Mẫu',
-      icon: <FileXls size={20} weight={activeTab === 'sample' ? 'fill' : 'regular'} aria-hidden="true" />,
     },
     {
       id: 'reports',
       label: 'Báo cáo & lịch sử',
       mobileLabel: 'Báo cáo',
-      icon: <ChartBar size={20} weight={activeTab === 'reports' ? 'fill' : 'regular'} aria-hidden="true" />,
+    },
+    {
+      id: 'api',
+      label: 'API & nhập dữ liệu',
+      mobileLabel: 'API',
+    },
+    {
+      id: 'accounts',
+      label: 'Tài khoản & phân quyền',
+      mobileLabel: 'Tài khoản',
     },
   ];
 
-  const perms = getPermissions(currentRole);
   const visibleNavItems = navItems.filter((item) => perms.allowedTabs.includes(item.id));
   const activeNav = visibleNavItems.find((i) => i.id === activeTab) ?? visibleNavItems[0];
   const roleMeta = ROLES[currentRole];
@@ -172,7 +195,6 @@ export const Layout: React.FC<LayoutProps> = ({
   const todayPct = todaySummary?.utilizationPct ?? 0;
   const filledSegments = Math.min(10, Math.round(todayPct / 10));
 
-  // On mobile bottom bar: show up to 3 tabs + optional Ad-hoc CTA (for SX / Sample) + More if needed
   const mobilePrimaryLimit = perms.canCreateAdHoc ? 3 : 4;
   const mobileBottomTabs = visibleNavItems.slice(0, mobilePrimaryLimit);
   const hasMoreMobileTabs = visibleNavItems.length > mobilePrimaryLimit;
@@ -255,7 +277,7 @@ export const Layout: React.FC<LayoutProps> = ({
               <span className="text-slate-400">Chờ xếp</span>
               <span className="font-mono font-bold text-white tabular-nums">{waitingCount}</span>
               {urgentCount > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-[2px] bg-red-600 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                <span className="ink-urgent-pulse inline-flex items-center gap-1 rounded-[2px] bg-red-600 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
                   <Lightning size={10} weight="fill" aria-hidden="true" />
                   {urgentCount} khẩn
                 </span>
@@ -270,6 +292,7 @@ export const Layout: React.FC<LayoutProps> = ({
             >
               {overloadCount > 0 ? (
                 <>
+                  <span className="ink-live-beacon text-amber-400" aria-hidden="true" />
                   <WarningOctagon size={14} weight="fill" className="text-amber-400" aria-hidden="true" />
                   <span className="font-mono font-bold text-amber-400 tabular-nums">
                     Quá tải {overloadCount} ngày
@@ -281,38 +304,56 @@ export const Layout: React.FC<LayoutProps> = ({
             </button>
           </div>
 
-          {/* Col 3 (Right): Fixed-width Role Selector + Notif + Reset + Optional Ad-hoc */}
+          {/* Col 3 (Right): Authenticated User / Admin Preview Switcher + Notif + Logout */}
           <div className="flex items-center justify-end gap-1.5 sm:gap-2">
-            {/* Fixed width across all roles so nothing shifts when changing department */}
-            <div className="relative flex h-9 w-[168px] items-center sm:w-[220px]">
-              <UserCircle
-                size={16}
-                weight="fill"
-                className="pointer-events-none absolute left-2.5 hidden text-sky-400 sm:block"
-                aria-hidden="true"
-              />
-              <label htmlFor="role-switcher" className="sr-only">
-                Chuyển vai trò người dùng
-              </label>
-              <select
-                id="role-switcher"
-                value={currentRole}
-                onChange={(e) => setCurrentRole(e.target.value as UserRole)}
-                className="h-9 w-full appearance-none truncate rounded-[2px] border border-tech-border bg-tech-surface pl-2.5 pr-7 text-xs font-semibold text-slate-100 transition-colors hover:border-slate-500 sm:pl-8 sm:pr-8 sm:text-[13px] [&>option]:bg-slate-900 [&>option]:text-white"
+            {/* Fixed width across all roles so nothing shifts */}
+            {isAdmin ? (
+              <div className="relative flex h-9 w-[160px] items-center sm:w-[205px]">
+                <UserCircle
+                  size={16}
+                  weight="fill"
+                  className="pointer-events-none absolute left-2.5 hidden text-sky-400 sm:block"
+                  aria-hidden="true"
+                />
+                <label htmlFor="role-switcher" className="sr-only">
+                  Xem thử góc nhìn vai trò (chỉ Admin)
+                </label>
+                <select
+                  id="role-switcher"
+                  value={currentRole}
+                  onChange={(e) => setCurrentRole(e.target.value as UserRole)}
+                  title="Admin có thể xem thử giao diện các bộ phận"
+                  className="h-9 w-full appearance-none truncate rounded-[2px] border border-tech-border bg-tech-surface pl-2.5 pr-7 text-xs font-semibold text-slate-100 transition-colors hover:border-slate-500 sm:pl-8 sm:pr-8 sm:text-[13px] [&>option]:bg-slate-900 [&>option]:text-white"
+                >
+                  {(Object.keys(ROLES) as UserRole[]).map((roleKey) => (
+                    <option key={roleKey} value={roleKey}>
+                      {ROLES[roleKey].label}
+                    </option>
+                  ))}
+                </select>
+                <CaretDown
+                  size={13}
+                  weight="bold"
+                  className="pointer-events-none absolute right-2.5 text-slate-400"
+                  aria-hidden="true"
+                />
+              </div>
+            ) : (
+              <div
+                title={`${currentUser?.displayName ?? roleMeta.label} (${currentUser?.username ?? ''})`}
+                className="flex h-9 w-[160px] items-center gap-2 rounded-[2px] border border-tech-border bg-tech-surface px-2.5 text-xs sm:w-[205px]"
               >
-                {(Object.keys(ROLES) as UserRole[]).map((roleKey) => (
-                  <option key={roleKey} value={roleKey}>
-                    {ROLES[roleKey].label}
-                  </option>
-                ))}
-              </select>
-              <CaretDown
-                size={13}
-                weight="bold"
-                className="pointer-events-none absolute right-2.5 text-slate-400"
-                aria-hidden="true"
-              />
-            </div>
+                <UserCircle size={16} weight="fill" className="hidden shrink-0 text-sky-400 sm:block" aria-hidden="true" />
+                <div className="min-w-0 truncate">
+                  <span className="font-semibold text-slate-100">{roleMeta.shortLabel}</span>
+                  {currentUser && (
+                    <span className="ml-1.5 hidden font-mono text-[10px] text-slate-400 sm:inline">
+                      @{currentUser.username}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
 
             {perms.canCreateAdHoc && (
               <button
@@ -326,12 +367,14 @@ export const Layout: React.FC<LayoutProps> = ({
             )}
 
             {/* Notifications */}
-            <div className="relative">
+            <div ref={notifContainerRef} className="relative">
               <button
+                ref={bellButtonRef}
                 type="button"
                 onClick={() => setNotifOpen((v) => !v)}
                 aria-label="Thông báo và cảnh báo"
                 aria-expanded={notifOpen}
+                aria-controls="notif-popover"
                 className="relative inline-flex h-9 min-w-[36px] items-center justify-center rounded-[2px] border border-tech-border bg-tech-surface px-2 text-slate-200 transition-colors hover:border-slate-500 hover:text-white"
               >
                 <Bell size={18} weight={unreadCount > 0 ? 'fill' : 'regular'} aria-hidden="true" />
@@ -344,9 +387,10 @@ export const Layout: React.FC<LayoutProps> = ({
 
               {notifOpen && (
                 <div
+                  id="notif-popover"
                   role="region"
                   aria-label="Danh sách thông báo"
-                  className="absolute right-0 mt-2 w-[calc(100vw-1.5rem)] max-w-sm overflow-hidden rounded-[2px] border border-ink-border bg-white text-ink-charcoal shadow-2xl z-50"
+                  className="ink-panel-in absolute right-0 mt-2 w-[calc(100vw-1.5rem)] max-w-sm overflow-hidden rounded-[2px] border border-ink-border bg-white text-ink-charcoal shadow-2xl z-50"
                 >
                   <div className="flex items-center justify-between border-b border-ink-border bg-ink-paper px-3.5 py-2.5">
                     <span className="text-xs font-bold text-ink-charcoal">
@@ -400,16 +444,13 @@ export const Layout: React.FC<LayoutProps> = ({
 
             <button
               type="button"
-              onClick={() => {
-                if (window.confirm('Xóa toàn bộ dữ liệu đang lưu trên trình duyệt này để bắt đầu lại từ đầu?')) {
-                  resetDemoData();
-                }
-              }}
-              title="Xóa dữ liệu cục bộ, bắt đầu lại"
-              aria-label="Xóa dữ liệu cục bộ, bắt đầu lại"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[2px] border border-tech-border bg-tech-surface text-slate-300 transition-colors hover:border-slate-500 hover:text-white"
+              onClick={logout}
+              title="Đăng xuất tài khoản"
+              aria-label="Đăng xuất tài khoản"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[2px] border border-tech-border bg-tech-surface px-2.5 text-xs font-semibold text-slate-300 transition-colors hover:border-slate-500 hover:text-white"
             >
-              <ArrowCounterClockwise size={17} aria-hidden="true" />
+              <SignOut size={16} aria-hidden="true" />
+              <span className="hidden xl:inline">Đăng xuất</span>
             </button>
           </div>
         </div>
@@ -466,7 +507,17 @@ export const Layout: React.FC<LayoutProps> = ({
         </div>
       </header>
 
-      {/* Main Shell — exact top offset for fixed header (mobile 90px / desktop 58px) */}
+      {isOffline && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-[90px] lg:top-[58px] inset-x-0 z-30 border-b border-amber-300 bg-amber-50 px-4 py-2 text-center text-xs font-semibold text-amber-950"
+        >
+          Mất kết nối mạng - Dữ liệu cục bộ vẫn được giữ, thao tác gọi API sẽ hoạt động lại khi có mạng.
+        </div>
+      )}
+
+      {/* Main Shell - exact top offset for fixed header (mobile 90px / desktop 58px) */}
       <div className="mx-auto flex w-full max-w-[1600px] flex-1 px-3.5 sm:px-6 lg:px-8 pt-[102px] lg:pt-[76px] pb-24 lg:pb-14 gap-7">
         {/* Desktop Sidebar */}
         <aside className="hidden lg:flex lg:w-56 lg:shrink-0 lg:flex-col lg:gap-5">
@@ -480,14 +531,14 @@ export const Layout: React.FC<LayoutProps> = ({
                     href={`#${item.id}`}
                     aria-current={active ? 'page' : undefined}
                     onClick={(e) => handleNavClick(e, item.id)}
-                    className={`flex w-full items-center justify-between border-l-2 px-3 py-2.5 text-[13px] transition-colors ${
+                    className={`flex w-full items-center justify-between border-l-2 px-3 py-2.5 text-[13px] transition-[transform,background-color,border-color,color] duration-150 ${
                       active
-                        ? 'border-sky-500 bg-white font-bold text-ink-charcoal shadow-2xs'
-                        : 'border-transparent font-medium text-slate-600 hover:border-slate-400 hover:bg-white/80 hover:text-ink-charcoal'
+                        ? 'ink-nav-active border-transparent bg-white font-bold text-ink-charcoal shadow-2xs'
+                        : 'border-transparent font-medium text-slate-600 hover:translate-x-[2px] hover:border-slate-400 hover:bg-white/80 hover:text-ink-charcoal'
                     }`}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
-                      <span className={active ? 'text-ink-cobalt' : 'text-slate-500'}>{item.icon}</span>
+                      <FeatureIcon name={item.id} size="navigation" />
                       <span className="truncate">{item.label}</span>
                     </span>
                     {item.badge !== undefined && (
@@ -564,7 +615,7 @@ export const Layout: React.FC<LayoutProps> = ({
                     }`}
                   >
                     <span className="flex items-center gap-2.5">
-                      {item.icon}
+                      <FeatureIcon name={item.id} size="navigation" />
                       <span>{item.label}</span>
                     </span>
                     {item.badge !== undefined && (
@@ -609,11 +660,11 @@ export const Layout: React.FC<LayoutProps> = ({
           </div>
 
           <div className="flex items-center divide-x divide-tech-border font-mono tabular-nums">
-            <span className={`px-3 ${dataSource.mode === 'api' ? 'text-emerald-400' : 'text-sky-300'}`}>
+            <span className="px-3 text-emerald-400">
               {dataSource.statusLabel}
             </span>
             <span className="px-3">Lưu lịch sử: 24 tháng</span>
-            <span className="pl-3 text-slate-200">Ca 1 · 08/12/2026</span>
+            <span className="pl-3 text-slate-200">Ca 1 · {formatVnDateFull(TODAY)}</span>
           </div>
         </div>
       </footer>
@@ -638,7 +689,7 @@ export const Layout: React.FC<LayoutProps> = ({
               }`}
             >
               <span className="relative">
-                {item.icon}
+                <FeatureIcon name={item.id} size="navigation" />
                 {item.badge !== undefined && (
                   <span
                     className={`absolute -right-2.5 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-[2px] px-1 font-mono text-[9px] font-bold text-white ${

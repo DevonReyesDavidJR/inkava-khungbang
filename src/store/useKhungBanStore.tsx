@@ -6,6 +6,7 @@ import {
   DemandOrder,
   DisposalRequest,
   FrameCondition,
+  ImportSource,
   OkReorderDecision,
   PrepRequest,
   ShiftType,
@@ -22,8 +23,10 @@ import {
   INITIAL_SETTINGS,
   ROLES,
 } from '../data/seedData';
-import { SampleExcelRow } from '../utils/excelUtils';
+import type { SampleExcelRow, SampleParseMeta } from '../utils/excelUtils';
 import { getNewKehoachDemandOrders, type KehoachDemandImport } from '../services/kehoachApi';
+import { getPermissions } from '../auth/permissions';
+import { getVietnamDate, suggestPrepSchedule, type PrepAssignment } from '../utils/prepSchedule';
 
 const STORAGE_KEY = 'ink_p2_khung_ban_v08_live_data';
 
@@ -36,6 +39,7 @@ export interface KhungBanState {
   disposals: DisposalRequest[];
   notifications: AppNotification[];
   auditLogs: AuditLogEntry[];
+  importSourceUrls?: Partial<Record<ImportSource, string>>;
 }
 
 interface DayLoadSummary {
@@ -74,6 +78,7 @@ interface KhungBanContextValue extends KhungBanState {
   confirmFinalReadyAfterPrep: (demandId: string, gsId: string) => void;
   // F-KB-03 & F-KB-04: Scheduling & Capacity
   scheduleRequest: (requestId: string, plannedDate: string, plannedShift: ShiftType) => { ok: boolean; error?: string; warning?: string };
+  applySuggestedSchedule: (assignments: PrepAssignment[], plannedShift: ShiftType) => boolean;
   unscheduleRequest: (requestId: string) => void;
   savePartialProgress: (requestId: string, completedFrameIndices: number[], partialNote?: string) => void;
   markRequestDone: (requestId: string) => void;
@@ -109,8 +114,9 @@ interface KhungBanContextValue extends KhungBanState {
   decideOkDisposal: (disposalId: string, decision: OkReorderDecision, keepUntilDate?: string, note?: string) => void;
   executeDisposalByWarehouse: (disposalId: string, note?: string) => void;
   // F-KB-01 Sample upload & live API sync
-  importSampleRows: (rows: SampleExcelRow[]) => number;
+  importSampleRows: (rows: SampleExcelRow[], format: SampleParseMeta['format'], viaApi: boolean) => { count: number; frames: number };
   importDemandOrdersFromApi: (imports: KehoachDemandImport[], sourceLabel?: string) => number;
+  saveImportSourceUrl: (source: ImportSource, url: string) => void;
   // KHSX exception simulators (EC-KB-01, EC-KB-02, EC-KB-03, EC-KB-09)
   simulateKhsxChange: (demandId: string, action: 'SHIFT_DATE' | 'CHANGE_ARTWORK' | 'TOGGLE_PARALLEL' | 'CANCEL_ORDER' | 'LOCK_ARTWORK') => void;
   // Notifications
@@ -120,25 +126,37 @@ interface KhungBanContextValue extends KhungBanState {
 
 const KhungBanContext = createContext<KhungBanContextValue | null>(null);
 
-function nowStr(): string {
+function getVnClockParts(): { dd: string; mm: string; yyyy: string; hh: string; min: string } {
+  const iso = getVietnamDate();
+  const [yyyy, mm, dd] = iso.split('-');
   const d = new Date();
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `08/12 ${hh}:${mm}`;
+  const timeParts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(d);
+  const [hh, min] = timeParts.split(':');
+  return { dd, mm, yyyy, hh, min };
+}
+
+function nowStr(): string {
+  const { dd, mm, hh, min } = getVnClockParts();
+  return `${dd}/${mm} ${hh}:${min}`;
 }
 
 function nowFullStr(): string {
-  const d = new Date();
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `08/12/2026 ${hh}:${mm}`;
+  const { dd, mm, yyyy, hh, min } = getVnClockParts();
+  return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
 }
 
 function loadInitialState(): KhungBanState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      return JSON.parse(raw) as KhungBanState;
+      const savedState = JSON.parse(raw) as KhungBanState & { productionWorkbook?: unknown };
+      delete savedState.productionWorkbook;
+      return savedState;
     }
   } catch {
     // ignore storage errors
@@ -153,6 +171,54 @@ function loadInitialState(): KhungBanState {
     notifications: INITIAL_NOTIFICATIONS,
     auditLogs: INITIAL_AUDIT_LOGS,
   };
+}
+
+function getDayLoadSummaries(
+  days: DayCapacityConfig[], requests: PrepRequest[], sampleMaxPercent: number
+): DayLoadSummary[] {
+  return days.map((day) => {
+    const scheduled = requests.filter(
+      (r) => (r.status === 'DA_XEP' || r.status === 'DA_XONG') && r.plannedDate === day.date && !r.orderCancelled
+    );
+    const sanXuat = scheduled.filter((r) => r.type === 'SAN_XUAT').reduce((s, r) => s + r.framesCount, 0);
+    const mau = scheduled.filter((r) => r.type === 'MAU').reduce((s, r) => s + r.framesCount, 0);
+    const adHoc = scheduled.filter((r) => r.type === 'AD_HOC').reduce((s, r) => s + r.framesCount, 0);
+    const total = sanXuat + mau + adHoc;
+    const capacity = day.overtimeApproved ? day.overtimeCapacity : day.baseCapacity;
+    const sampleCap = Math.floor((capacity * sampleMaxPercent) / 100);
+    return {
+      date: day.date,
+      label: day.label,
+      sanXuat,
+      mau,
+      adHoc,
+      total,
+      capacity,
+      sampleCap,
+      sampleExceeded: mau > sampleCap,
+      utilizationPct: capacity > 0 ? Math.round((total / capacity) * 100) : 0,
+      over: Math.max(0, total - capacity),
+      under: Math.max(0, capacity - total),
+      overtimeApproved: day.overtimeApproved,
+    };
+  });
+}
+
+function getNewSampleRows(requests: PrepRequest[], rows: SampleExcelRow[], format: SampleParseMeta['format']) {
+  if (format !== 'INKAVA_MAU') return rows;
+
+  // Match the groups produced by the PTM workbook, even if a local request already has a schedule.
+  const groupKey = (ref: string, customer: string, date: string, machine: string) =>
+    JSON.stringify([ref, customer, date, machine].map((value) => value.trim().toUpperCase()));
+  const known = new Set(requests
+    .filter((request) => request.type === 'MAU' && !request.orderCancelled)
+    .map((request) => groupKey(request.styleCode, request.customer, request.neededDate, request.machine)));
+  return rows.filter((row) => {
+    const key = groupKey(row.maMau, row.khachHang, row.ngayCanMau, row.congNghe || 'Bàn mẫu');
+    if (known.has(key)) return false;
+    known.add(key);
+    return true;
+  });
 }
 
 export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -195,35 +261,10 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   };
 
-  const dayLoadSummaries = useMemo<DayLoadSummary[]>(() => {
-    return state.days.map((day) => {
-      const scheduled = state.requests.filter(
-        (r) => (r.status === 'DA_XEP' || r.status === 'DA_XONG') && r.plannedDate === day.date && !r.orderCancelled
-      );
-      const sanXuat = scheduled.filter((r) => r.type === 'SAN_XUAT').reduce((s, r) => s + r.framesCount, 0);
-      const mau = scheduled.filter((r) => r.type === 'MAU').reduce((s, r) => s + r.framesCount, 0);
-      const adHoc = scheduled.filter((r) => r.type === 'AD_HOC').reduce((s, r) => s + r.framesCount, 0);
-      const total = sanXuat + mau + adHoc;
-      const capacity = day.overtimeApproved ? day.overtimeCapacity : day.baseCapacity;
-      const sampleCap = Math.floor((capacity * state.settings.sampleMaxPercent) / 100);
-      const utilizationPct = capacity > 0 ? Math.round((total / capacity) * 100) : 0;
-      return {
-        date: day.date,
-        label: day.label,
-        sanXuat,
-        mau,
-        adHoc,
-        total,
-        capacity,
-        sampleCap,
-        sampleExceeded: mau > sampleCap,
-        utilizationPct,
-        over: Math.max(0, total - capacity),
-        under: Math.max(0, capacity - total),
-        overtimeApproved: day.overtimeApproved,
-      };
-    });
-  }, [state.days, state.requests, state.settings.sampleMaxPercent]);
+  const dayLoadSummaries = useMemo(
+    () => getDayLoadSummaries(state.days, state.requests, state.settings.sampleMaxPercent),
+    [state.days, state.requests, state.settings.sampleMaxPercent]
+  );
 
   const setCurrentRole = (role: UserRole) => {
     setState((prev) => ({ ...prev, currentRole: role }));
@@ -273,7 +314,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const extra = pushLogAndNotif(prev, {
         action: 'Xác nhận Đủ khung (Kiểm thực tế)',
         entity: `${targetDemand.styleCode} / ${targetGs.groupSize}`,
-        detail: `Tất cả ${targetGs.framesRequired} khung đạt chuẩn OK tại kho (BR-KB-02).`,
+        detail: `Tất cả ${targetGs.framesRequired} khung đạt chuẩn OK tại kho.`,
       });
 
       return { ...prev, demands, ...extra };
@@ -345,15 +386,15 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const extra = pushLogAndNotif(
         prev,
         {
-          action: params.urgent ? 'Gửi yêu cầu canh KHẨN từ kiểm kho' : 'Gửi yêu cầu canh khung',
+          action: params.urgent ? 'Gửi yêu cầu căng KHẨN từ kiểm kho' : 'Gửi yêu cầu căng khung',
           entity: `${requestId} / ${demand.styleCode} (${gs.groupSize})`,
-          detail: `Cần canh ${params.framesCount} khung (${newReq.selectedLayers.join(', ')}). Ngày cần: ${params.neededDate}.`,
+          detail: `Cần căng ${params.framesCount} khung (${newReq.selectedLayers.join(', ')}). Ngày cần: ${params.neededDate}.`,
         },
         {
           title: params.urgent
-            ? `KHẨN: ${demand.styleCode} cần canh ${params.framesCount} khung`
-            : `Yêu cầu canh mới: ${demand.styleCode} (${gs.groupSize})`,
-          message: `${ROLES[prev.currentRole].userName} vừa gửi yêu cầu canh ${params.framesCount} khung cho ${demand.styleCode} - ${gs.groupSize}. Ngày cần: ${params.neededDate}.`,
+            ? `KHẨN: ${demand.styleCode} cần căng ${params.framesCount} khung`
+            : `Yêu cầu căng mới: ${demand.styleCode} (${gs.groupSize})`,
+          message: `${ROLES[prev.currentRole].userName} vừa gửi yêu cầu căng ${params.framesCount} khung cho ${demand.styleCode} - ${gs.groupSize}. Ngày cần: ${params.neededDate}.`,
           severity: params.urgent ? 'CRITICAL' : 'INFO',
           targetRoles: ['CANH_KHUNG_LEAD', 'PLANNER'],
           category: params.urgent ? 'AD_HOC' : 'PROGRESS',
@@ -371,13 +412,13 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return {
       requestId,
       duplicateWarning: duplicate
-        ? `Lưu ý: Đã có phiếu mở ${duplicate.id} cho cùng mã ${demand.styleCode} - ${gs.groupSize} (${duplicate.framesCount} khung). Hệ thống không tự gộp; tổ canh khung sẽ kiểm tra để tránh làm trùng.`
+        ? `Lưu ý: Đã có phiếu mở ${duplicate.id} cho cùng mã ${demand.styleCode} - ${gs.groupSize} (${duplicate.framesCount} khung). Hệ thống không tự gộp; tổ căng khung sẽ kiểm tra để tránh làm trùng.`
         : undefined,
     };
   };
 
   const confirmFinalReadyAfterPrep = (demandId: string, gsId: string) => {
-    markGroupSizeReady(demandId, gsId, 'Đã kiểm tra thực tế khung vừa canh xong: đạt chuẩn OK, xác nhận Đủ khung.');
+    markGroupSizeReady(demandId, gsId, 'Đã kiểm tra thực tế khung vừa căng xong: đạt chuẩn OK, xác nhận Đủ khung.');
   };
 
   const scheduleRequest: KhungBanContextValue['scheduleRequest'] = (requestId, plannedDate, plannedShift) => {
@@ -388,7 +429,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (!req.artworkLocked) {
       return {
         ok: false,
-        error: 'Vi phạm BR-KB-03: Không thể xếp canh vì mã hàng chưa chốt rập/bản/artwork.',
+        error: 'Chưa thể xếp lịch vì mã hàng chưa chốt rập/bản/artwork.',
       };
     }
 
@@ -404,7 +445,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (projectedTotal > capacity) {
       warning = `Cảnh báo quá tải: Ngày ${plannedDate} sẽ lên ${projectedTotal}/${capacity} khung (vượt ${projectedTotal - capacity} khung). Cần cân đối hoặc trao đổi Kế hoạch.`;
     } else if (req.type === 'MAU' && projectedSample > sampleCap) {
-      warning = `Cảnh báo BR-KB-12: Tổng khung Mẫu ngày ${plannedDate} đạt ${projectedSample}/${sampleCap} khung (vượt trần ${state.settings.sampleMaxPercent}% dành cho Mẫu).`;
+      warning = `Vượt hạn mức mẫu ngày ${plannedDate}: ${projectedSample}/${sampleCap} khung (tối đa ${state.settings.sampleMaxPercent}%).`;
     }
 
     setState((prev) => {
@@ -422,7 +463,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const extra = pushLogAndNotif(
         prev,
         {
-          action: 'Xếp lịch canh khung',
+          action: 'Xếp lịch căng khung',
           entity: `${req.id} / ${req.styleCode}`,
           detail: `Xếp ${req.framesCount} khung vào ${plannedDate} (${plannedShift === 'CA_1' ? 'Ca 1' : 'Ca 2'}).${warning ? ' ' + warning : ''}`,
         },
@@ -436,7 +477,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             }
           : {
               title: `Đã xếp lịch: ${req.styleCode} (${req.groupSize})`,
-              message: `Dự kiến canh ngày ${plannedDate} - ${plannedShift === 'CA_1' ? 'Ca 1' : 'Ca 2'}.`,
+              message: `Dự kiến căng ngày ${plannedDate} - ${plannedShift === 'CA_1' ? 'Ca 1' : 'Ca 2'}.`,
               severity: 'INFO',
               targetRoles: ['SX_LEAD', 'SAMPLE_TEAM'],
               category: 'PROGRESS',
@@ -447,6 +488,40 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
 
     return { ok: true, warning };
+  };
+
+  const applySuggestedSchedule: KhungBanContextValue['applySuggestedSchedule'] = (assignments, plannedShift) => {
+    if (!getPermissions(state.currentRole).canSchedulePrep || assignments.length === 0) return false;
+
+    const dateById = new Map(assignments.map((assignment) => [assignment.requestId, assignment.date]));
+    const latest = suggestPrepSchedule(state.requests, dayLoadSummaries, getVietnamDate()).assignments;
+    if (latest.length !== assignments.length || latest.some((item) => dateById.get(item.requestId) !== item.date)) {
+      return false;
+    }
+
+    setState((prev) => {
+      if (prev.requests !== state.requests || prev.days !== state.days || prev.settings !== state.settings
+        || !getPermissions(prev.currentRole).canSchedulePrep) return prev;
+
+      const requests = prev.requests.map((request): PrepRequest => {
+        const date = dateById.get(request.id);
+        return date ? { ...request, status: 'DA_XEP', plannedDate: date, plannedShift } : request;
+      });
+      const extra = pushLogAndNotif(prev, {
+        action: 'Áp dụng lịch căng khung đề xuất',
+        entity: `${assignments.length} phiếu`,
+        detail: `Xếp ${assignments.length} phiếu vào ${new Set(dateById.values()).size} ngày (${plannedShift === 'CA_1' ? 'Ca 1' : 'Ca 2'}).`,
+      }, {
+        title: `Đã xếp lịch căng cho ${assignments.length} phiếu`,
+        message: 'Xem ngày và ca đã xếp trong Bảng kế hoạch căng khung.',
+        severity: 'INFO',
+        targetRoles: ['SX_LEAD', 'SAMPLE_TEAM'],
+        category: 'PROGRESS',
+      });
+
+      return { ...prev, requests, ...extra };
+    });
+    return true;
   };
 
   const unscheduleRequest = (requestId: string) => {
@@ -544,13 +619,13 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const extra = pushLogAndNotif(
         prev,
         {
-          action: 'Báo Đã xong canh khung',
+          action: 'Báo Đã xong căng khung',
           entity: `${req.id} / ${req.styleCode} (${req.groupSize})`,
           detail: `Hoàn tất ${req.framesCount} khung. Chờ Tổ trưởng SX kiểm thực tế & xác nhận đủ khung.`,
         },
         {
-          title: `Đã canh xong: ${req.styleCode} (${req.groupSize})`,
-          message: `Tổ canh khung đã báo hoàn tất ${req.framesCount} khung. Vui lòng kiểm tra thực tế tại kho trước khi xác nhận Đủ khung.`,
+          title: `Đã căng xong: ${req.styleCode} (${req.groupSize})`,
+          message: `Tổ căng khung đã báo hoàn tất ${req.framesCount} khung. Vui lòng kiểm tra thực tế tại kho trước khi xác nhận Đủ khung.`,
           severity: 'SUCCESS',
           targetRoles: ['SX_LEAD', 'SAMPLE_TEAM'],
           category: 'PROGRESS',
@@ -618,14 +693,14 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const extra = pushLogAndNotif(
         prev,
         {
-          action: params.urgent ? 'Tạo Ad-hoc KHẨN (Máy đang chờ)' : 'Tạo yêu cầu Ad-hoc',
+          action: params.urgent ? 'Tạo yêu cầu đột xuất KHẨN (Máy đang chờ)' : 'Tạo yêu cầu đột xuất',
           entity: `${id} / ${params.styleCode}`,
           detail: `${params.framesCount} khung (${params.groupSize}) - Lý do: ${params.adHocReason}. Cần lúc ${params.neededTime} ngày ${params.neededDate}.`,
         },
         {
           title: params.urgent
             ? `KHẨN - Máy ${params.machine} đang chờ: ${params.styleCode}`
-            : `Yêu cầu Ad-hoc mới: ${params.styleCode}`,
+            : `Yêu cầu đột xuất mới: ${params.styleCode}`,
           message: `Lý do: ${params.adHocReason}. Cần ${params.framesCount} khung (${params.groupSize}) trước ${params.neededTime} ngày ${params.neededDate}.`,
           severity: params.urgent ? 'CRITICAL' : 'WARNING',
           targetRoles: ['CANH_KHUNG_LEAD', 'PLANNER'],
@@ -648,11 +723,9 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         requestedRole: prev.currentRole,
         requestedAt: nowStr(),
         status: isOk ? 'CHO_DUYET_OK' : 'CHO_DUYET_NG',
-        lastRunDate: '20/10/2026',
-        openPOs: isOk && params.styleCode.startsWith('DC') ? ['PO-2701-044 (Mở)'] : [],
-        reorderForecast3M: isOk && params.styleCode.startsWith('DC')
-          ? 'Có kế hoạch Reorder dự kiến tháng 01/2027'
-          : 'Chưa ghi nhận PO mới trong 3 tháng tới',
+        lastRunDate: 'Chưa có dữ liệu KHSX',
+        openPOs: [],
+        reorderForecast3M: 'Chưa có dữ liệu dự báo reorder từ KHSX',
         hoursWaiting: 0,
       };
 
@@ -666,7 +739,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         {
           title: isOk
             ? `Cần Kế hoạch duyệt hủy khung OK: ${params.styleCode}`
-            : `Cần Tổ trưởng canh khung duyệt hủy NG: ${params.styleCode}`,
+            : `Cần Tổ trưởng căng khung duyệt hủy NG: ${params.styleCode}`,
           message: `${ROLES[prev.currentRole].userName} đề nghị hủy ${params.styleCode} (${params.groupSize}).`,
           severity: isOk ? 'WARNING' : 'INFO',
           targetRoles: isOk ? ['PLANNER'] : ['CANH_KHUNG_LEAD'],
@@ -704,7 +777,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         approve
           ? {
               title: `Đã duyệt hủy khung NG - chờ gỡ bản: ${target.styleCode} (${target.id})`,
-              message: `Tổ trưởng canh khung đã duyệt hủy khung NG. Tổ sản xuất / Phòng canh khung thực hiện gỡ bản và thu hồi khung nhôm.`,
+              message: `Tổ trưởng căng khung đã duyệt hủy khung NG. Tổ sản xuất hoặc Phòng căng khung gỡ bản và thu hồi khung nhôm.`,
               severity: 'INFO',
               targetRoles: ['SX_LEAD', 'CANH_KHUNG_LEAD'],
               category: 'DISPOSAL',
@@ -752,16 +825,16 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           action: isApprove ? 'Kế hoạch duyệt hủy khung OK' : 'Kế hoạch TỪ CHỐI hủy khung OK (Giữ khung)',
           entity: `${target.id} / ${target.styleCode}`,
           detail: isApprove
-            ? 'Không có reorder trong 3 tháng (BR-KB-14). Chuyển gỡ bản thu hồi khung nhôm.'
-            : `Giữ khung theo quyết định ${decision}${keepUntilDate ? ` đến ${keepUntilDate}` : ''}.`,
+            ? 'Không có reorder trong 3 tháng. Chuyển gỡ bản thu hồi khung nhôm.'
+            : `Giữ khung (${decision === 'CO_REORDER_GIU' ? 'Có reorder' : 'Chưa chắc reorder'})${keepUntilDate ? ` đến ${keepUntilDate}` : ''}.`,
         },
         {
           title: isApprove
             ? `Kế hoạch đồng ý hủy khung OK: ${target.styleCode}`
             : `KHÔNG HỦY khung OK: ${target.styleCode} (Có reorder)`,
           message: isApprove
-            ? `Phòng canh khung / Tổ sản xuất thực hiện gỡ bản và ghi nhận thu hồi khung nhôm.`
-            : `Kế hoạch yêu cầu giữ khung (${target.id}) để phục vụ reorder.`,
+            ? `Phòng căng khung hoặc Tổ sản xuất gỡ bản và ghi nhận thu hồi khung nhôm.`
+            : `Kế hoạch yêu cầu giữ khung (${target.id}) cho đơn reorder.`,
           severity: isApprove ? 'INFO' : 'WARNING',
           targetRoles: ['SX_LEAD', 'CANH_KHUNG_LEAD'],
           category: 'DISPOSAL',
@@ -784,7 +857,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               status: 'DA_HUY' as const,
               executedBy: ROLES[prev.currentRole].userName,
               executedAt: nowStr(),
-              executionNote: note || 'Đã gỡ bản sạch, thu hồi khung nhôm về giá khung trống (BR-KB-13).',
+              executionNote: note || 'Đã gỡ bản sạch, trả khung nhôm về giá khung trống.',
             }
       );
 
@@ -798,10 +871,18 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
-  const importSampleRows = (rows: SampleExcelRow[]) => {
+  const importSampleRows: KhungBanContextValue['importSampleRows'] = (rows, format, viaApi) => {
+    if (!getPermissions(state.currentRole).canUploadSample) return { count: 0, frames: 0 };
+    const additions = getNewSampleRows(state.requests, rows, format);
+    if (additions.length === 0) return { count: 0, frames: 0 };
+
     setState((prev) => {
-      const newReqs: PrepRequest[] = rows.map((row, i) => ({
-        id: `MAU-${Date.now().toString().slice(-4)}-${i + 1}`,
+      if (!getPermissions(prev.currentRole).canUploadSample) return prev;
+      const newRows = getNewSampleRows(prev.requests, rows, format);
+      if (newRows.length === 0) return prev;
+      const importId = Date.now().toString(36);
+      const newReqs: PrepRequest[] = newRows.map((row, i) => ({
+        id: `MAU-${importId}-${i + 1}`,
         styleCode: row.maMau,
         poNumber: `MẪU-${row.khachHang.slice(0, 3).toUpperCase()}`,
         customer: row.khachHang,
@@ -825,17 +906,18 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         artworkLocked: true,
       }));
 
-      const totalFrames = rows.reduce((s, r) => s + r.soMau, 0);
+      const totalFrames = newRows.reduce((s, r) => s + r.soMau, 0);
+      const source = viaApi ? 'API Phát Triển Mẫu' : 'file Phát Triển Mẫu';
       const extra = pushLogAndNotif(
         prev,
         {
-          action: 'Upload Excel Kế hoạch mẫu',
-          entity: `${rows.length} dòng mẫu (${totalFrames} khung)`,
-          detail: `Nạp thành công ${rows.length} dòng nhu cầu Mẫu vào danh sách chờ xếp, dùng chung năng lực 50 khung/ngày.`,
+          action: 'Nhập Kế hoạch Mẫu',
+          entity: `${newRows.length} nhóm mẫu (${totalFrames} khung)`,
+          detail: `Nạp ${newRows.length} nhóm mẫu từ ${source} vào danh sách chờ xếp.`,
         },
         {
-          title: `Kế hoạch mẫu mới: +${rows.length} dòng (${totalFrames} khung)`,
-          message: `${ROLES[prev.currentRole].userName} vừa upload file kế hoạch mẫu. Lưu ý ưu tiên hàng sản xuất và trần năng lực mẫu (${prev.settings.sampleMaxPercent}%).`,
+          title: `Kế hoạch mẫu mới: +${newRows.length} nhóm (${totalFrames} khung)`,
+          message: `${ROLES[prev.currentRole].userName} vừa nhập dữ liệu từ ${source}.`,
           severity: 'INFO',
           targetRoles: ['CANH_KHUNG_LEAD', 'PLANNER'],
           category: 'PROGRESS',
@@ -848,7 +930,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         ...extra,
       };
     });
-    return rows.length;
+    return { count: additions.length, frames: additions.reduce((sum, row) => sum + row.soMau, 0) };
   };
 
   const importDemandOrdersFromApi: KhungBanContextValue['importDemandOrdersFromApi'] = (
@@ -871,7 +953,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         },
         {
           title: `Đã nạp từ API KHSX: ${styles} (${orders.length} mã/màu)`,
-          message: `${ROLES[prev.currentRole].userName} vừa đồng bộ bộ khung thực tế từ ${sourceLabel}. Tổ sản xuất có thể kiểm kho & gửi yêu cầu canh ngay.`,
+          message: `${ROLES[prev.currentRole].userName} vừa đồng bộ bộ khung thực tế từ ${sourceLabel}. Tổ sản xuất có thể kiểm kho & gửi yêu cầu căng ngay.`,
           severity: 'SUCCESS',
           targetRoles: ['SX_LEAD', 'CANH_KHUNG_LEAD', 'PLANNER'],
           category: 'KHSX_CHANGE',
@@ -887,6 +969,13 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return addedCount;
   };
 
+  const saveImportSourceUrl: KhungBanContextValue['saveImportSourceUrl'] = (source, url) => {
+    setState((prev) => {
+      if (!getPermissions(prev.currentRole).allowedTabs.includes('api')) return prev;
+      return { ...prev, importSourceUrls: { ...prev.importSourceUrls, [source]: url } };
+    });
+  };
+
   const simulateKhsxChange: KhungBanContextValue['simulateKhsxChange'] = (demandId, action) => {
     setState((prev) => {
       const target = prev.demands.find((d) => d.id === demandId);
@@ -900,6 +989,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       let notifMsg = '';
 
       if (action === 'SHIFT_DATE') {
+        if (!target.productionDate) return prev;
         // EC-KB-01: Dời ngày lên máy +2 ngày
         const shiftDateStr = (d: string) => {
           const dt = new Date(`${d}T00:00:00`);
@@ -907,17 +997,17 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           return dt.toISOString().slice(0, 10);
         };
         const nextProd = shiftDateStr(target.productionDate);
-        const nextNeed = shiftDateStr(target.neededDate);
+        const nextNeed = target.neededDate ? shiftDateStr(target.neededDate) : '';
         demands = prev.demands.map((d) =>
           d.id !== demandId ? d : { ...d, productionDate: nextProd, neededDate: nextNeed }
         );
         requests = prev.requests.map((r) =>
           r.demandOrderId !== demandId ? r : { ...r, productionDate: nextProd, neededDate: nextNeed }
         );
-        logAction = 'KHSX dời lịch lên máy (EC-KB-01)';
-        logDetail = `${target.styleCode} dời từ ${target.productionDate} sang ${nextProd}. Khung đã canh được giữ nguyên, không tính lại tải đã xong.`;
+        logAction = 'KHSX dời lịch lên máy';
+        logDetail = `${target.styleCode} dời từ ${target.productionDate} sang ${nextProd}. Khung đã căng được giữ nguyên, không tính lại tải đã xong.`;
         notifTitle = `KHSX đổi ngày: ${target.styleCode}`;
-        notifMsg = `Ngày lên máy dời sang ${nextProd} (ngày cần ${nextNeed}). Tổ canh khung kiểm tra lại lịch xếp.`;
+        notifMsg = `Ngày lên máy dời sang ${nextProd} (ngày cần ${nextNeed}). Tổ căng khung kiểm tra lại lịch xếp.`;
       } else if (action === 'CHANGE_ARTWORK') {
         // EC-KB-02: Rập/artwork đổi phiên bản sau khi đã canh
         demands = prev.demands.map((d) =>
@@ -928,7 +1018,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         requests = prev.requests.map((r) =>
           r.demandOrderId !== demandId ? r : { ...r, artworkChangedWarning: true }
         );
-        logAction = 'Đổi phiên bản Rập/Artwork (EC-KB-02)';
+        logAction = 'Đổi phiên bản Rập/Artwork';
         logDetail = `${target.styleCode} cập nhật phiên bản rập/artwork mới. Đã bật cảnh báo kiểm tra lại khung cũ.`;
         notifTitle = `Cảnh báo đổi Artwork: ${target.styleCode}`;
         notifMsg = `Phiên bản rập/artwork vừa thay đổi. Cần kiểm tra lại khung cũ và đề nghị hủy nếu không phù hợp.`;
@@ -948,29 +1038,29 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 })),
               }
         );
-        logAction = nextParallel ? 'Bật chạy song song 2 máy (EC-KB-03)' : 'Tắt chạy song song 2 máy';
+        logAction = nextParallel ? 'Bật chạy song song 2 máy' : 'Tắt chạy song song 2 máy';
         logDetail = `${target.styleCode} ${nextParallel ? 'nhân đôi số bộ khung cần trong khoảng thời gian chạy song song' : 'khôi phục 1 bộ khung'}.`;
         notifTitle = `KHSX cập nhật chạy song song: ${target.styleCode}`;
         notifMsg = logDetail;
       } else if (action === 'LOCK_ARTWORK') {
         demands = prev.demands.map((d) =>
-          d.id !== demandId ? d : { ...d, artworkLocked: true, artworkLockDate: '2026-12-08' }
+          d.id !== demandId ? d : { ...d, artworkLocked: true, artworkLockDate: getVietnamDate() }
         );
         requests = prev.requests.map((r) =>
           r.demandOrderId !== demandId ? r : { ...r, artworkLocked: true }
         );
-        logAction = 'Chốt Rập/Artwork (BR-KB-03)';
-        logDetail = `${target.styleCode} đã chốt rập/artwork, cho phép xếp lịch canh khung.`;
+        logAction = 'Chốt Rập/Artwork';
+        logDetail = `${target.styleCode} đã chốt rập/artwork, cho phép xếp lịch căng khung.`;
         notifTitle = `Đã chốt rập/artwork: ${target.styleCode}`;
-        notifMsg = `Có thể tiến hành xếp lịch canh khung cho ${target.styleCode}.`;
+        notifMsg = `Đã có thể xếp lịch căng khung cho ${target.styleCode}.`;
       } else if (action === 'CANCEL_ORDER') {
         // EC-KB-09: Hủy đơn hàng -> gỡ nhu cầu chưa canh, giữ khung đã canh chờ quyết định hủy
         demands = prev.demands.map((d) => (d.id !== demandId ? d : { ...d, orderCancelled: true }));
         requests = prev.requests
           .filter((r) => !(r.demandOrderId === demandId && r.status !== 'DA_XONG'))
           .map((r) => (r.demandOrderId === demandId ? { ...r, orderCancelled: true } : r));
-        logAction = 'Hủy đơn hàng KHSX (EC-KB-09)';
-        logDetail = `Đã gỡ các nhu cầu chưa canh của ${target.styleCode}; khung đã canh xong được giữ lại chờ quyết định hủy theo F-KB-06.`;
+        logAction = 'Hủy đơn hàng KHSX';
+        logDetail = `Đã gỡ các nhu cầu chưa căng của ${target.styleCode}; khung đã căng xong được giữ lại chờ quyết định hủy.`;
         notifTitle = `Đơn hàng bị hủy: ${target.styleCode}`;
         notifMsg = logDetail;
       }
@@ -1018,6 +1108,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     submitInspectionNeedPrep,
     confirmFinalReadyAfterPrep,
     scheduleRequest,
+    applySuggestedSchedule,
     unscheduleRequest,
     savePartialProgress,
     markRequestDone,
@@ -1030,6 +1121,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     executeDisposalByWarehouse,
     importSampleRows,
     importDemandOrdersFromApi,
+    saveImportSourceUrl,
     simulateKhsxChange,
     markNotificationRead,
     markAllNotificationsRead,

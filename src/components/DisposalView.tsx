@@ -11,6 +11,7 @@ import {
   XCircle,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
+import { FeatureIcon } from './FeatureIcon';
 import { FrameCondition } from '../types/khungban';
 import { getPermissions } from '../auth/permissions';
 
@@ -72,7 +73,7 @@ export const DisposalView: React.FC = () => {
   const statusBadge = (status: (typeof disposals)[number]['status']) => {
     switch (status) {
       case 'CHO_DUYET_NG':
-        return <span className="rounded-[2px] bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">Chờ TT canh khung duyệt (NG)</span>;
+        return <span className="rounded-[2px] bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">Chờ TT căng khung duyệt (NG)</span>;
       case 'CHO_DUYET_OK':
         return <span className="rounded-[2px] bg-red-100 px-2 py-0.5 text-xs font-bold text-red-800">Chờ Kế hoạch xác nhận reorder (OK)</span>;
       case 'DA_DUYET_CHO_HUY':
@@ -96,17 +97,13 @@ export const DisposalView: React.FC = () => {
     <div className="space-y-5">
       <div className="flex flex-col gap-3 rounded-[2px] border border-ink-border bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3.5">
-          <img
-            src="/assets/frame-recovery.svg"
-            alt="Biểu tượng gỡ bản và thu hồi khung nhôm tái sử dụng"
-            className="hidden h-14 w-14 shrink-0 rounded-[2px] border border-ink-border bg-white p-1 object-contain sm:block"
-          />
+          <FeatureIcon name="disposal" />
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-ink-charcoal">
               Đề nghị & duyệt hủy khung
             </h1>
             <p className="mt-0.5 text-sm text-ink-muted">
-              Hủy khung là gỡ bản để dùng lại khung nhôm. Khung NG do Tổ trưởng canh khung duyệt; khung OK bắt buộc Kế hoạch xác nhận không reorder trong 3 tháng. Quá hạn 24 giờ mặc định không hủy.
+              Hủy khung là gỡ bản để dùng lại khung nhôm. Khung NG do Tổ trưởng căng khung duyệt; khung OK bắt buộc Kế hoạch xác nhận không reorder trong 3 tháng. Quá hạn 24 giờ mặc định không hủy.
             </p>
           </div>
         </div>
@@ -129,7 +126,7 @@ export const DisposalView: React.FC = () => {
             Nhánh 1: Khung NG (Hỏng / Không đạt chất lượng)
           </div>
           <p className="mt-1 text-xs text-ink-muted leading-relaxed">
-            <strong>Tổ trưởng sản xuất</strong> kiểm thực tế và lập đề nghị hủy → <strong>Tổ trưởng phòng canh khung</strong> duyệt NG → Gỡ bản và giữ lại khung nhôm.
+            <strong>Tổ trưởng sản xuất</strong> kiểm thực tế và lập đề nghị hủy → <strong>Tổ trưởng phòng căng khung</strong> duyệt NG → Gỡ bản và giữ lại khung nhôm.
           </p>
         </div>
         <div className="bg-amber-50/40 p-4">
@@ -148,7 +145,7 @@ export const DisposalView: React.FC = () => {
             <WarningOctagon size={18} weight="fill" className="mt-0.5 shrink-0 text-amber-700" aria-hidden="true" />
             <span>
               <strong>Gợi ý tự động từ KHSX:</strong> Có{' '}
-              <strong className="font-mono">{autoSuggestedOkList.length}</strong> bộ khung OK được hệ thống đối chiếu không phát sinh đơn mới trong 3 tháng - sẵn sàng để <strong>Kế hoạch</strong> rà soát xác nhận hủy thu hồi khung nhôm.
+              <strong className="font-mono">{autoSuggestedOkList.length}</strong> bộ khung OK quá 3 tháng không có đơn mới, chờ <strong>Kế hoạch</strong> xác nhận hủy để thu hồi khung nhôm.
             </span>
           </div>
           <button
@@ -188,7 +185,10 @@ export const DisposalView: React.FC = () => {
       {showCreate && (
         <form onSubmit={handleCreate} className="rounded-[2px] border-2 border-ink-cobalt/40 bg-white p-4 space-y-3.5">
           <div className="flex items-center justify-between border-b border-ink-border pb-2">
-            <h2 className="text-sm font-bold text-ink-charcoal">Lập phiếu đề nghị hủy khung (gỡ bản)</h2>
+            <h2 className="flex items-center gap-2 text-sm font-bold text-ink-charcoal">
+              <FeatureIcon name="disposal" size="section" />
+              Lập phiếu đề nghị hủy khung (gỡ bản)
+            </h2>
             <button
               type="button"
               aria-label="Đóng biểu mẫu đề nghị hủy"
@@ -420,7 +420,7 @@ export const DisposalView: React.FC = () => {
                   {d.status === 'CHO_DUYET_NG' && (
                     <div className="rounded-[2px] border border-ink-border bg-ink-paper p-3 space-y-2">
                       <label htmlFor={ngNoteId} className="block text-xs font-bold text-ink-charcoal">
-                        Tổ trưởng canh khung duyệt
+                        Tổ trưởng căng khung duyệt
                       </label>
                       {canApproveNG ? (
                         <>
@@ -451,7 +451,7 @@ export const DisposalView: React.FC = () => {
                         </>
                       ) : (
                         <p className="text-xs text-ink-muted">
-                          Chuyển sang vai trò <strong>Tổ trưởng canh khung</strong> để duyệt phiếu NG này.
+                          Chuyển sang vai trò <strong>Tổ trưởng căng khung</strong> để duyệt phiếu NG này.
                         </p>
                       )}
                     </div>
@@ -512,7 +512,7 @@ export const DisposalView: React.FC = () => {
                   {d.status === 'DA_DUYET_CHO_HUY' && (
                     <div className="rounded-[2px] border border-ink-border bg-ink-cobalt-soft/50 p-3 space-y-2">
                       <div className="text-xs font-bold text-ink-cobalt">
-                        Thực hiện gỡ bản & thu hồi khung nhôm
+                        Gỡ bản & thu hồi khung nhôm
                       </div>
                       {canExecute ? (
                         <button
@@ -525,7 +525,7 @@ export const DisposalView: React.FC = () => {
                         </button>
                       ) : (
                         <p className="text-xs text-ink-cobalt">
-                          <strong>Tổ trưởng sản xuất</strong> hoặc <strong>Tổ trưởng phòng canh khung</strong> xác nhận sau khi gỡ bản và thu hồi khung nhôm.
+                          <strong>Tổ trưởng sản xuất</strong> hoặc <strong>Tổ trưởng phòng căng khung</strong> xác nhận sau khi gỡ bản và thu hồi khung nhôm.
                         </p>
                       )}
                     </div>

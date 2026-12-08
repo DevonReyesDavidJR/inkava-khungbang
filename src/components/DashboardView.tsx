@@ -9,18 +9,88 @@ import {
   Lightning,
   CalendarBlank,
   ClockCountdown,
+  ClipboardText,
+  ChartBar,
+  PlugsConnected,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
-import { TODAY } from '../data/seedData';
+import { ROLES, TODAY } from '../data/seedData';
 import { MOTION, useReducedMotion } from '../motion/motionTokens';
 import { LOAD_BAR_THRESHOLD_LABEL, TechLoadBar } from './TechLoadBar';
 import { getPermissions } from '../auth/permissions';
+import { FeatureIcon } from './FeatureIcon';
+import { EmptyFrameIllustration } from './ScreenMotif';
+import type { DisposalRequest, PrepRequest, UserRole } from '../types/khungban';
 
 gsap.registerPlugin(useGSAP);
 
 interface DashboardViewProps {
   onNavigate: (tab: string) => void;
   onOpenAdHoc: () => void;
+}
+
+interface KpiCardItem {
+  label: string;
+  value: React.ReactNode;
+  unit?: string;
+  meta: React.ReactNode;
+  accentClass: string;
+}
+
+const ROLE_DASHBOARD_COPY: Record<UserRole, { title: string; subtitle: string }> = {
+  CANH_KHUNG_LEAD: {
+    title: 'Điều độ phòng căng khung',
+    subtitle: 'Theo dõi tải căng 5 ngày, yêu cầu chờ xếp lịch và phiếu hủy khung NG cần xử lý.',
+  },
+  SX_LEAD: {
+    title: 'Sẵn sàng khung - Tổ sản xuất',
+    subtitle: 'Kiểm kho mã sắp lên máy, xác nhận đủ khung sau căng và gỡ bản thu hồi khung.',
+  },
+  PLANNER: {
+    title: 'Cân đối kế hoạch & năng lực khung',
+    subtitle: 'Kiểm soát ngày quá tải, tăng ca, hạn mức mẫu và duyệt hủy khung OK theo chu kỳ 3 tháng.',
+  },
+  SAMPLE_TEAM: {
+    title: 'Tiến độ khung mẫu',
+    subtitle: 'Theo dõi riêng yêu cầu khung hàng mẫu và hạn mức năng lực mẫu từng ngày.',
+  },
+  MANAGER: {
+    title: 'Điều hành xưởng - Năng lực & điểm nghẽn',
+    subtitle: 'Giám sát hiệu suất tải, điểm quá tải, đơn khẩn và phê duyệt tăng ca, hạn mức mẫu.',
+  },
+  ADMIN: {
+    title: 'Tổng quan hệ thống & nguồn dữ liệu',
+    subtitle: 'Theo dõi tình trạng kết nối API, dữ liệu vận hành và cân đối tải toàn xưởng.',
+  },
+};
+
+function getPrepStatusLabel(req: PrepRequest): { label: string; badgeClass: string } {
+  if (req.status === 'DA_XONG') {
+    return { label: 'Đã xong', badgeClass: 'bg-emerald-100 text-emerald-900' };
+  }
+  const doneFrames = req.completedFrameIndices?.length ?? 0;
+  if (req.status === 'DA_XEP' && doneFrames > 0 && doneFrames < req.framesCount) {
+    return {
+      label: `Xác nhận tạm (${doneFrames}/${req.framesCount})`,
+      badgeClass: 'bg-amber-100 text-amber-950',
+    };
+  }
+  if (req.status === 'DA_XEP') {
+    const shiftLabel = req.plannedShift === 'CA_1' ? 'Ca 1' : req.plannedShift === 'CA_2' ? 'Ca 2' : '';
+    return {
+      label: `Đã xếp ${req.plannedDate ?? ''} ${shiftLabel}`.trim(),
+      badgeClass: 'bg-sky-100 text-sky-900',
+    };
+  }
+  return { label: 'Chờ xếp lịch', badgeClass: 'bg-zinc-100 text-zinc-800' };
+}
+
+function getDisposalStatusLabel(d: DisposalRequest): string {
+  if (d.status === 'CHO_DUYET_NG') return 'Chờ TT căng khung';
+  if (d.status === 'CHO_DUYET_OK') return 'Chờ Kế hoạch (3T)';
+  if (d.status === 'DA_DUYET_CHO_HUY') return 'Chờ gỡ bản thu hồi';
+  if (d.status === 'DA_HUY') return 'Đã gỡ bản';
+  return 'Giữ khung';
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpenAdHoc }) => {
@@ -31,33 +101,120 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
     disposals,
     demands,
     settings,
+    importSourceUrls,
+    updateSettings,
     toggleDayOvertime,
     scheduleRequest,
   } = useKhungBan();
 
-  const waitingRequests = requests
-    .filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled)
-    .sort((a, b) => Number(b.urgent) - Number(a.urgent) || a.neededDate.localeCompare(b.neededDate));
-
-  const urgentCount = waitingRequests.filter((r) => r.urgent).length;
-  const todaySummary = dayLoadSummaries.find((d) => d.date === TODAY) ?? dayLoadSummaries[0];
-  const overloadDays = dayLoadSummaries.filter((d) => d.over > 0);
-  const pendingDisposals = disposals.filter(
-    (d) => d.status === 'CHO_DUYET_NG' || d.status === 'CHO_DUYET_OK' || d.status === 'DA_DUYET_CHO_HUY'
-  );
-  const uncheckedDemands = demands.filter(
-    (d) => !d.orderCancelled && d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM')
-  );
-
   const perms = getPermissions(currentRole);
   const canApproveOT = perms.canApproveOvertime;
   const canSchedule = perms.canSchedulePrep;
+  const headerCopy = ROLE_DASHBOARD_COPY[currentRole];
 
+  const activeRequests = requests.filter((r) => !r.orderCancelled);
+  const waitingRequests = activeRequests
+    .filter((r) => r.status === 'CHO_XEP')
+    .sort((a, b) => Number(b.urgent) - Number(a.urgent) || a.neededDate.localeCompare(b.neededDate));
+  const scheduledRequests = activeRequests.filter((r) => r.status === 'DA_XEP');
+  const partialRequests = scheduledRequests.filter(
+    (r) => (r.completedFrameIndices?.length ?? 0) > 0 && (r.completedFrameIndices?.length ?? 0) < r.framesCount
+  );
+  const doneRequests = activeRequests.filter((r) => r.status === 'DA_XONG');
+
+  const urgentWaitingCount = waitingRequests.filter((r) => r.urgent).length;
+  const openUrgentRequests = activeRequests.filter(
+    (r) => r.status !== 'DA_XONG' && (r.urgent || r.type === 'AD_HOC')
+  );
+
+  const todaySummary = dayLoadSummaries.find((d) => d.date === TODAY) ?? dayLoadSummaries[0];
+  const overloadDays = dayLoadSummaries.filter((d) => d.over > 0);
+
+  // Disposals segmented by ownership
+  const pendingNgDisposals = disposals.filter((d) => d.status === 'CHO_DUYET_NG');
+  const pendingOkDisposals = disposals.filter((d) => d.status === 'CHO_DUYET_OK');
+  const overdueOkDisposals = pendingOkDisposals.filter((d) => (d.hoursWaiting ?? 0) >= 24);
+  const awaitingStripDisposals = disposals.filter((d) => d.status === 'DA_DUYET_CHO_HUY');
+  const pendingDisposals = disposals.filter(
+    (d) => d.status === 'CHO_DUYET_NG' || d.status === 'CHO_DUYET_OK' || d.status === 'DA_DUYET_CHO_HUY'
+  );
+  const canhKhungDisposals = [...pendingNgDisposals, ...awaitingStripDisposals];
+  const sxDisposals = [...awaitingStripDisposals, ...pendingNgDisposals.filter((d) => d.requestedRole === 'SX_LEAD')];
+
+  // Demands & SX readiness
+  const activeDemands = demands.filter((d) => !d.orderCancelled);
+  const uncheckedDemands = activeDemands.filter((d) =>
+    d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM')
+  );
+  const awaitingFinalConfirmItems = activeDemands.flatMap((d) =>
+    d.groupSizes
+      .filter((g) => g.awaitingFinalConfirm)
+      .map((g) => ({ demand: d, groupSize: g }))
+  );
+  const sxActiveRequests = activeRequests
+    .filter((r) => (r.type === 'SAN_XUAT' || r.type === 'AD_HOC') && r.status !== 'DA_XONG')
+    .sort((a, b) => Number(b.urgent) - Number(a.urgent) || a.neededDate.localeCompare(b.neededDate));
+
+  // Sample Team specific slices
+  const sampleRequests = activeRequests
+    .filter((r) => r.type === 'MAU' || r.createdBy === ROLES.SAMPLE_TEAM.userName)
+    .sort((a, b) => {
+      const order = { CHO_XEP: 0, DA_XEP: 1, DA_XONG: 2 };
+      return order[a.status] - order[b.status] || a.neededDate.localeCompare(b.neededDate);
+    });
+  const sampleWaiting = sampleRequests.filter((r) => r.status === 'CHO_XEP');
+  const sampleScheduled = sampleRequests.filter((r) => r.status === 'DA_XEP');
+  const sampleDone = sampleRequests.filter((r) => r.status === 'DA_XONG');
+
+  // Manager summary
+  const completionPct =
+    activeRequests.length > 0 ? Math.round((doneRequests.length / activeRequests.length) * 100) : 0;
+
+  // Admin API source status
+  const apiSources = [
+    { key: 'ke-hoach' as const, label: 'Kế Hoạch', url: importSourceUrls?.['ke-hoach'] ?? '' },
+    { key: 'phong-bang' as const, label: 'Phòng Bảng', url: importSourceUrls?.['phong-bang'] ?? '' },
+    { key: 'phat-trien-mau' as const, label: 'Phát Triển Mẫu', url: importSourceUrls?.['phat-trien-mau'] ?? '' },
+  ];
+  const configuredApiCount = apiSources.filter((s) => Boolean(s.url.trim())).length;
+
+  const showCapacityLedger =
+    currentRole === 'CANH_KHUNG_LEAD' ||
+    currentRole === 'PLANNER' ||
+    currentRole === 'MANAGER' ||
+    currentRole === 'ADMIN';
+
+  const kpiSectionRef = useRef<HTMLElement | null>(null);
   const capacitySectionRef = useRef<HTMLElement | null>(null);
   const reducedMotion = useReducedMotion();
 
   useGSAP(
     () => {
+      const cards = gsap.utils.toArray<HTMLElement>('.ink-kpi-card', kpiSectionRef.current);
+      if (cards.length === 0) return;
+      if (reducedMotion) {
+        gsap.set(cards, { opacity: 1, y: 0, clearProps: 'transform,opacity' });
+        return;
+      }
+      gsap.fromTo(
+        cards,
+        { opacity: 0, y: 12 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.28,
+          stagger: 0.055,
+          ease: MOTION.EASE_OUT,
+          clearProps: 'transform,opacity',
+        }
+      );
+    },
+    { scope: kpiSectionRef, dependencies: [reducedMotion, currentRole], revertOnUpdate: true }
+  );
+
+  useGSAP(
+    () => {
+      if (!showCapacityLedger) return;
       const bars = gsap.utils.toArray<HTMLElement>('.capacity-bar-fill', capacitySectionRef.current);
       if (bars.length === 0) return;
       if (reducedMotion) {
@@ -76,20 +233,382 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
         }
       );
     },
-    { scope: capacitySectionRef, dependencies: [reducedMotion], revertOnUpdate: true }
+    { scope: capacitySectionRef, dependencies: [reducedMotion, currentRole, showCapacityLedger], revertOnUpdate: true }
   );
+
+  // Build role-specific KPI cards (strictly 4 cards per role)
+  const kpiCards: KpiCardItem[] = (() => {
+    switch (currentRole) {
+      case 'CANH_KHUNG_LEAD':
+        return [
+          {
+            label: 'Chờ xếp lịch',
+            value: waitingRequests.length,
+            unit: `(${waitingRequests.reduce((s, r) => s + r.framesCount, 0)} khung)`,
+            meta:
+              urgentWaitingCount > 0 ? (
+                <span className="inline-flex items-center gap-1 font-semibold text-red-700">
+                  <Lightning size={12} weight="fill" aria-hidden="true" />
+                  {urgentWaitingCount} đơn khẩn
+                </span>
+              ) : (
+                <span className="text-emerald-800">Không có máy chờ</span>
+              ),
+            accentClass: urgentWaitingCount > 0 ? 'border-t-red-600' : 'border-t-ink-cobalt',
+          },
+          {
+            label: 'Tải hôm nay',
+            value: (
+              <>
+                {todaySummary?.total ?? 0}
+                <span className="text-sm font-normal text-ink-muted">/{todaySummary?.capacity ?? 50}</span>
+              </>
+            ),
+            unit: `${todaySummary?.utilizationPct ?? 0}%`,
+            meta: (
+              <span className="text-ink-muted">
+                Trống <span className="font-mono font-semibold text-emerald-800">{todaySummary?.under ?? 0}</span> khung
+              </span>
+            ),
+            accentClass: (todaySummary?.over ?? 0) > 0 ? 'border-t-red-600' : 'border-t-sky-500',
+          },
+          {
+            label: 'Đang căng / Xác nhận tạm',
+            value: scheduledRequests.length,
+            unit: `(${scheduledRequests.reduce((s, r) => s + r.framesCount, 0)} khung)`,
+            meta:
+              partialRequests.length > 0 ? (
+                <span className="font-semibold text-amber-800">{partialRequests.length} đơn đang xác nhận tạm</span>
+              ) : (
+                <span className="text-ink-muted">Đã xong {doneRequests.length} đơn</span>
+              ),
+            accentClass: partialRequests.length > 0 ? 'border-t-amber-500' : 'border-t-emerald-600',
+          },
+          {
+            label: 'Duyệt NG & Gỡ bản',
+            value: canhKhungDisposals.length,
+            unit: 'phiếu',
+            meta: (
+              <span className="text-ink-muted">
+                {pendingNgDisposals.length} chờ duyệt NG · {awaitingStripDisposals.length} chờ gỡ bản
+              </span>
+            ),
+            accentClass: pendingNgDisposals.length > 0 ? 'border-t-red-600' : 'border-t-zinc-800',
+          },
+        ];
+
+      case 'SX_LEAD':
+        return [
+          {
+            label: 'Mã chưa kiểm kho',
+            value: uncheckedDemands.length,
+            unit: 'mã hàng',
+            meta:
+              uncheckedDemands.length > 0 ? (
+                <span className="font-semibold text-amber-900">Cần kiểm trước khi lên máy</span>
+              ) : (
+                <span className="text-emerald-800">Đã kiểm đủ mã hiện có</span>
+              ),
+            accentClass: uncheckedDemands.length > 0 ? 'border-t-amber-500' : 'border-t-emerald-600',
+          },
+          {
+            label: 'Chờ xác nhận đủ khung',
+            value: awaitingFinalConfirmItems.length,
+            unit: 'nhóm size',
+            meta:
+              awaitingFinalConfirmItems.length > 0 ? (
+                <span className="font-semibold text-ink-cobalt">Tổ căng báo xong - chờ SX kiểm lại</span>
+              ) : (
+                <span className="text-ink-muted">Chưa có bộ khung chờ nhận</span>
+              ),
+            accentClass: awaitingFinalConfirmItems.length > 0 ? 'border-t-ink-cobalt' : 'border-t-sky-500',
+          },
+          {
+            label: 'Khung SX đang căng',
+            value: sxActiveRequests.length,
+            unit: `(${sxActiveRequests.reduce((s, r) => s + r.framesCount, 0)} khung)`,
+            meta:
+              sxActiveRequests.filter((r) => r.urgent).length > 0 ? (
+                <span className="inline-flex items-center gap-1 font-semibold text-red-700">
+                  <Lightning size={12} weight="fill" aria-hidden="true" />
+                  {sxActiveRequests.filter((r) => r.urgent).length} đột xuất / khẩn
+                </span>
+              ) : (
+                <span className="text-ink-muted">Theo dõi tiến độ trên lịch căng</span>
+              ),
+            accentClass: sxActiveRequests.some((r) => r.urgent) ? 'border-t-red-600' : 'border-t-ink-cobalt',
+          },
+          {
+            label: 'Chờ gỡ bản thu hồi',
+            value: awaitingStripDisposals.length,
+            unit: 'phiếu',
+            meta: (
+              <span className="text-ink-muted">
+                {pendingNgDisposals.filter((d) => d.requestedRole === 'SX_LEAD').length} phiếu NG chờ duyệt
+              </span>
+            ),
+            accentClass: awaitingStripDisposals.length > 0 ? 'border-t-zinc-800' : 'border-t-emerald-600',
+          },
+        ];
+
+      case 'PLANNER':
+        return [
+          {
+            label: 'Ngày quá tải',
+            value: overloadDays.length,
+            unit: '/ 5 ngày',
+            meta:
+              overloadDays.length > 0 ? (
+                <span className="font-semibold text-red-700">
+                  Vượt {overloadDays.reduce((s, d) => s + d.over, 0)} khung - cân nhắc tăng ca
+                </span>
+              ) : (
+                <span className="text-emerald-800">Năng lực 5 ngày ổn định</span>
+              ),
+            accentClass: overloadDays.length > 0 ? 'border-t-red-600' : 'border-t-emerald-600',
+          },
+          {
+            label: 'Chờ duyệt hủy OK (3T)',
+            value: pendingOkDisposals.length,
+            unit: 'phiếu',
+            meta:
+              overdueOkDisposals.length > 0 ? (
+                <span className="inline-flex items-center gap-1 font-semibold text-red-700">
+                  <ClockCountdown size={12} aria-hidden="true" />
+                  {overdueOkDisposals.length} phiếu quá 24h
+                </span>
+              ) : (
+                <span className="text-ink-muted">Xét reorder trong 3 tháng</span>
+              ),
+            accentClass: overdueOkDisposals.length > 0 ? 'border-t-red-600' : 'border-t-amber-500',
+          },
+          {
+            label: 'Mã chưa kiểm kho',
+            value: uncheckedDemands.length,
+            unit: 'mã hàng',
+            meta: (
+              <span className="text-ink-muted">
+                Đôn đốc Tổ SX kiểm trước ngày lên máy
+              </span>
+            ),
+            accentClass: uncheckedDemands.length > 0 ? 'border-t-amber-500' : 'border-t-sky-500',
+          },
+          {
+            label: 'Tải hôm nay',
+            value: (
+              <>
+                {todaySummary?.total ?? 0}
+                <span className="text-sm font-normal text-ink-muted">/{todaySummary?.capacity ?? 50}</span>
+              </>
+            ),
+            unit: `${todaySummary?.utilizationPct ?? 0}%`,
+            meta: (
+              <span className="text-ink-muted">
+                Hạn mức mẫu {settings.sampleMaxPercent}% ({todaySummary?.sampleCap ?? 0} khung)
+              </span>
+            ),
+            accentClass: 'border-t-ink-cobalt',
+          },
+        ];
+
+      case 'SAMPLE_TEAM':
+        return [
+          {
+            label: 'Mẫu chờ xếp lịch',
+            value: sampleWaiting.length,
+            unit: `(${sampleWaiting.reduce((s, r) => s + r.framesCount, 0)} khung)`,
+            meta:
+              sampleWaiting.some((r) => r.urgent) ? (
+                <span className="inline-flex items-center gap-1 font-semibold text-red-700">
+                  <Lightning size={12} weight="fill" aria-hidden="true" />
+                  {sampleWaiting.filter((r) => r.urgent).length} mẫu gấp
+                </span>
+              ) : (
+                <span className="text-ink-muted">Đang chờ phòng căng khung xếp</span>
+              ),
+            accentClass: sampleWaiting.some((r) => r.urgent) ? 'border-t-red-600' : 'border-t-amber-500',
+          },
+          {
+            label: 'Mẫu đã xếp lịch',
+            value: sampleScheduled.length,
+            unit: `(${sampleScheduled.reduce((s, r) => s + r.framesCount, 0)} khung)`,
+            meta: (
+              <span className="text-ink-muted">
+                Đã xếp theo ca căng
+              </span>
+            ),
+            accentClass: 'border-t-sky-500',
+          },
+          {
+            label: 'Mẫu đã hoàn thành',
+            value: sampleDone.length,
+            unit: `(${sampleDone.reduce((s, r) => s + r.framesCount, 0)} khung)`,
+            meta: (
+              <span className="text-emerald-800">
+                Sẵn sàng lấy khung in mẫu
+              </span>
+            ),
+            accentClass: 'border-t-emerald-600',
+          },
+          {
+            label: 'Hạn mức mẫu hôm nay',
+            value: (
+              <>
+                {todaySummary?.mau ?? 0}
+                <span className="text-sm font-normal text-ink-muted">/{todaySummary?.sampleCap ?? 0}</span>
+              </>
+            ),
+            unit: 'khung',
+            meta: todaySummary?.sampleExceeded ? (
+              <span className="font-semibold text-amber-900">Đã chạm giới hạn {settings.sampleMaxPercent}%</span>
+            ) : (
+              <span className="text-ink-muted">
+                Còn {Math.max(0, (todaySummary?.sampleCap ?? 0) - (todaySummary?.mau ?? 0))} khung mẫu hôm nay
+              </span>
+            ),
+            accentClass: todaySummary?.sampleExceeded ? 'border-t-amber-500' : 'border-t-ink-cobalt',
+          },
+        ];
+
+      case 'MANAGER':
+        return [
+          {
+            label: 'Hiệu suất tải hôm nay',
+            value: `${todaySummary?.utilizationPct ?? 0}%`,
+            unit: `${todaySummary?.total ?? 0}/${todaySummary?.capacity ?? 50}`,
+            meta: (
+              <span className="text-ink-muted">
+                Chuẩn {settings.defaultDailyCapacity} khung/ngày · Mẫu {settings.sampleMaxPercent}%
+              </span>
+            ),
+            accentClass: (todaySummary?.over ?? 0) > 0 ? 'border-t-red-600' : 'border-t-ink-cobalt',
+          },
+          {
+            label: 'Ngày quá tải (5 ngày)',
+            value: overloadDays.length,
+            unit: '/ 5 ngày',
+            meta:
+              overloadDays.length > 0 ? (
+                <span className="font-semibold text-red-700">
+                  Vượt {overloadDays.reduce((s, d) => s + d.over, 0)} khung - cần duyệt tăng ca
+                </span>
+              ) : (
+                <span className="text-emerald-800">Không có ngày quá tải</span>
+              ),
+            accentClass: overloadDays.length > 0 ? 'border-t-red-600' : 'border-t-emerald-600',
+          },
+          {
+            label: 'Đột xuất / Khẩn đang mở',
+            value: openUrgentRequests.length,
+            unit: 'đơn',
+            meta:
+              openUrgentRequests.length > 0 ? (
+                <span className="inline-flex items-center gap-1 font-semibold text-red-700">
+                  <Lightning size={12} weight="fill" aria-hidden="true" />
+                  Ưu tiên xử lý ngay
+                </span>
+              ) : (
+                <span className="text-emerald-800">Không phát sinh đột xuất mở</span>
+              ),
+            accentClass: openUrgentRequests.length > 0 ? 'border-t-red-600' : 'border-t-sky-500',
+          },
+          {
+            label: 'Tiến độ hoàn thành',
+            value: `${completionPct}%`,
+            unit: `${doneRequests.length}/${activeRequests.length} đơn`,
+            meta: (
+              <span className="text-ink-muted">
+                {pendingDisposals.length} phiếu hủy khung đang mở
+              </span>
+            ),
+            accentClass: 'border-t-zinc-800',
+          },
+        ];
+
+      case 'ADMIN':
+      default:
+        return [
+          {
+            label: 'Nguồn API đã kết nối',
+            value: `${configuredApiCount}/3`,
+            unit: 'nguồn',
+            meta: (
+              <span className="text-ink-muted">
+                Kế Hoạch · Phòng Bảng · Phát Triển Mẫu
+              </span>
+            ),
+            accentClass: configuredApiCount > 0 ? 'border-t-ink-cobalt' : 'border-t-amber-500',
+          },
+          {
+            label: 'Dữ liệu đang vận hành',
+            value: activeDemands.length,
+            unit: `mã · ${activeRequests.length} YC`,
+            meta: (
+              <span className="text-ink-muted">
+                {waitingRequests.length} chờ xếp · {uncheckedDemands.length} chưa kiểm kho
+              </span>
+            ),
+            accentClass: 'border-t-sky-500',
+          },
+          {
+            label: 'Tải hôm nay & Quá tải',
+            value: `${todaySummary?.utilizationPct ?? 0}%`,
+            unit: `${todaySummary?.total ?? 0}/${todaySummary?.capacity ?? 50}`,
+            meta:
+              overloadDays.length > 0 ? (
+                <span className="font-semibold text-red-700">{overloadDays.length} ngày quá tải</span>
+              ) : (
+                <span className="text-emerald-800">Chưa có quá tải</span>
+              ),
+            accentClass: overloadDays.length > 0 ? 'border-t-red-600' : 'border-t-emerald-600',
+          },
+          {
+            label: 'Hủy khung mở',
+            value: pendingDisposals.length,
+            unit: 'phiếu',
+            meta: (
+              <span className="text-ink-muted">
+                {pendingOkDisposals.length} OK · {pendingNgDisposals.length} NG · {awaitingStripDisposals.length} gỡ bản
+              </span>
+            ),
+            accentClass: 'border-t-zinc-800',
+          },
+        ];
+    }
+  })();
+
+  const workTypeBreakdown = [
+    {
+      label: 'Sản xuất',
+      dotClass: 'bg-ink-cobalt',
+      items: activeRequests.filter((r) => r.type === 'SAN_XUAT'),
+    },
+    {
+      label: 'Hàng mẫu',
+      dotClass: 'bg-amber-500',
+      items: activeRequests.filter((r) => r.type === 'MAU'),
+    },
+    {
+      label: 'Đột xuất',
+      dotClass: 'bg-red-600',
+      items: activeRequests.filter((r) => r.type === 'AD_HOC'),
+    },
+  ];
 
   return (
     <div className="space-y-5">
-      {/* Header */}
+      {/* Role-Specific Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink-charcoal">
-            Tổng quan canh khung bản
-          </h1>
-          <p className="mt-0.5 text-sm text-ink-muted">
-            Năng lực chuẩn <span className="font-mono font-semibold text-ink-charcoal">{settings.defaultDailyCapacity} khung/ngày</span>, ưu tiên hàng sản xuất trước mẫu (giới hạn mẫu {settings.sampleMaxPercent}%).
-          </p>
+        <div className="flex min-w-0 items-center gap-3">
+          <FeatureIcon name="dashboard" />
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink-charcoal">
+              {headerCopy.title}
+            </h1>
+            <p className="mt-0.5 text-sm text-ink-muted">
+              {headerCopy.subtitle}
+            </p>
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {perms.canCreateAdHoc && (
@@ -100,6 +619,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
             >
               <Siren size={16} weight="fill" aria-hidden="true" />
               Báo đột xuất
+            </button>
+          )}
+          {currentRole === 'SX_LEAD' && perms.allowedTabs.includes('inspection') && (
+            <button
+              type="button"
+              onClick={() => onNavigate('inspection')}
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-[2px] border border-ink-border bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-ink-charcoal transition-colors hover:bg-ink-well"
+            >
+              <ClipboardText size={16} weight="bold" aria-hidden="true" />
+              Kiểm kho khung
+            </button>
+          )}
+          {currentRole === 'MANAGER' && perms.allowedTabs.includes('reports') && (
+            <button
+              type="button"
+              onClick={() => onNavigate('reports')}
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-[2px] border border-ink-border bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-ink-charcoal transition-colors hover:bg-ink-well"
+            >
+              <ChartBar size={16} weight="bold" aria-hidden="true" />
+              Báo cáo vận hành
+            </button>
+          )}
+          {currentRole === 'ADMIN' && perms.allowedTabs.includes('api') && (
+            <button
+              type="button"
+              onClick={() => onNavigate('api')}
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-[2px] border border-ink-border bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-ink-charcoal transition-colors hover:bg-ink-well"
+            >
+              <PlugsConnected size={16} weight="bold" aria-hidden="true" />
+              API &amp; nhập dữ liệu
             </button>
           )}
           {perms.allowedTabs.includes('schedule') && (
@@ -115,355 +664,956 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
         </div>
       </div>
 
-      {/* Sharp Tech Telemetry Strip — equal height & baseline alignment */}
+      {/* Role-Specific Telemetry Strip */}
       <section
-        aria-label="Chỉ số điều độ trong ca"
+        ref={kpiSectionRef}
+        aria-label={`Chỉ số theo dõi - ${ROLES[currentRole].shortLabel}`}
         className="grid grid-cols-2 divide-x divide-y divide-ink-border rounded-[2px] border border-ink-border bg-white sm:grid-cols-4 sm:divide-y-0"
       >
-        <div className={`flex min-h-[104px] flex-col justify-between border-t-2 p-4 ${urgentCount > 0 ? 'border-t-red-600' : 'border-t-ink-cobalt'}`}>
-          <div className="text-xs font-medium text-ink-muted">Chờ xếp lịch</div>
-          <div className="my-1 flex items-baseline gap-1.5">
-            <span className="font-mono text-2xl font-bold leading-none text-ink-charcoal tabular-nums">
-              {waitingRequests.length}
-            </span>
-            <span className="text-xs text-ink-muted">
-              ({waitingRequests.reduce((s, r) => s + r.framesCount, 0)} khung)
-            </span>
-          </div>
-          <div className="text-xs">
-            {urgentCount > 0 ? (
-              <span className="inline-flex items-center gap-1 font-semibold text-red-700">
-                <Lightning size={12} weight="fill" aria-hidden="true" />
-                {urgentCount} khẩn
+        {kpiCards.map((card) => (
+          <div
+            key={card.label}
+            className={`ink-kpi-card flex min-h-[104px] flex-col justify-between border-t-2 p-4 ${card.accentClass}`}
+          >
+            <div className="text-xs font-medium text-ink-muted">{card.label}</div>
+            <div className="my-1 flex items-baseline gap-1.5">
+              <span className="font-mono text-2xl font-bold leading-none text-ink-charcoal tabular-nums">
+                {card.value}
               </span>
-            ) : (
-              <span className="text-emerald-800">Không có máy chờ</span>
-            )}
+              {card.unit && <span className="text-xs text-ink-muted">{card.unit}</span>}
+            </div>
+            <div className="text-xs">{card.meta}</div>
           </div>
-        </div>
-
-        <div className="flex min-h-[104px] flex-col justify-between border-t-2 border-t-sky-500 p-4">
-          <div className="text-xs font-medium text-ink-muted">Tải hôm nay</div>
-          <div className="my-1 flex items-baseline gap-1.5">
-            <span className="font-mono text-2xl font-bold leading-none text-ink-charcoal tabular-nums">
-              {todaySummary?.total ?? 0}
-              <span className="text-sm font-normal text-ink-muted">/{todaySummary?.capacity ?? 50}</span>
-            </span>
-            <span className="font-mono text-xs font-bold text-ink-cobalt tabular-nums">
-              {todaySummary?.utilizationPct ?? 0}%
-            </span>
-          </div>
-          <div className="text-xs text-ink-muted">
-            Trống <span className="font-mono font-semibold text-emerald-800">{todaySummary?.under ?? 0}</span> khung
-          </div>
-        </div>
-
-        <div className={`flex min-h-[104px] flex-col justify-between border-t-2 p-4 ${overloadDays.length > 0 ? 'border-t-amber-500' : 'border-t-emerald-600'}`}>
-          <div className="text-xs font-medium text-ink-muted">Ngày quá tải</div>
-          <div className="my-1 flex items-baseline gap-1.5">
-            <span
-              className={`font-mono text-2xl font-bold leading-none tabular-nums ${
-                overloadDays.length > 0 ? 'text-red-700' : 'text-emerald-800'
-              }`}
-            >
-              {overloadDays.length}
-            </span>
-            <span className="text-xs text-ink-muted">/ 5 ngày</span>
-          </div>
-          <div className="text-xs text-ink-muted">
-            {overloadDays.length > 0
-              ? `Vượt ${overloadDays.reduce((s, d) => s + d.over, 0)} khung`
-              : 'Chưa có quá tải'}
-          </div>
-        </div>
-
-        <div className="flex min-h-[104px] flex-col justify-between border-t-2 border-t-zinc-800 p-4">
-          <div className="text-xs font-medium text-ink-muted">Hủy khung mở</div>
-          <div className="my-1 flex items-baseline gap-1.5">
-            <span className="font-mono text-2xl font-bold leading-none text-ink-charcoal tabular-nums">
-              {pendingDisposals.length}
-            </span>
-            <span className="text-xs text-ink-muted">phiếu</span>
-          </div>
-          <div className="text-xs text-ink-muted">
-            {disposals.filter((d) => d.status === 'CHO_DUYET_OK').length} OK ·{' '}
-            {disposals.filter((d) => d.status === 'CHO_DUYET_NG').length} NG
-          </div>
-        </div>
+        ))}
       </section>
 
-      {/* 5-Day Capacity Ledger - Stacked Cards on Mobile, Sharp Table on Desktop */}
-      <section ref={capacitySectionRef} className="rounded-[2px] border border-ink-border bg-white">
-        <div className="flex flex-col gap-2 border-b border-ink-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-sm sm:text-base font-bold text-ink-charcoal">
-              Cân đối năng lực 5 ngày tới
-            </h2>
-            <p className="text-xs text-ink-muted">
-              Mọi dòng chuẩn hóa theo % năng lực trong ngày - vạch đen thẳng cột đánh dấu mốc 100%, vùng hồng bên phải là phần quá tải.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3.5 text-xs font-medium text-zinc-700">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 bg-ink-cobalt" /> Sản xuất
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 bg-amber-500" /> Mẫu
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 bg-red-600" /> Đột xuất
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-3 w-[2px] bg-slate-900" /> Mốc 100%
-            </span>
-          </div>
-        </div>
-
-        {/* Mobile Stacked View (< md) - Zero Horizontal Scroll */}
-        <div className="divide-y divide-ink-border md:hidden">
-          {dayLoadSummaries.map((d) => {
-            const isOver = d.over > 0;
-            return (
-              <div
-                key={d.date}
-                className={`p-3.5 space-y-2.5 border-l-2 ${
-                  isOver ? 'border-l-red-700 bg-red-50/40' : 'border-l-transparent'
-                }`}
-              >
-                <div className="flex items-baseline justify-between gap-2">
-                  <div>
-                    <span className="text-sm font-bold text-ink-charcoal">{d.label}</span>
-                    <span className="ml-2 font-mono text-xs text-ink-muted">{d.date}</span>
-                  </div>
-                  <div className="font-mono text-sm font-bold tabular-nums">
-                    <span className={isOver ? 'text-red-700' : 'text-ink-charcoal'}>{d.total}</span>
-                    <span className="font-normal text-ink-muted">/{d.capacity}</span>
-                  </div>
-                </div>
-
-                {/* High-tech segmented load gauge */}
-                <TechLoadBar
-                  dayLabel={d.label}
-                  sanXuat={d.sanXuat}
-                  mau={d.mau}
-                  adHoc={d.adHoc}
-                  capacity={d.capacity}
-                  sampleCap={d.sampleCap}
-                  utilizationPct={d.utilizationPct}
-                  compact
-                />
-
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-3 font-mono text-zinc-700 tabular-nums">
-                    <span>SX: <strong>{d.sanXuat}</strong></span>
-                    <span>Mẫu: <strong>{d.mau}/{d.sampleCap}</strong></span>
-                    <span>Đột xuất: <strong className="text-red-700">{d.adHoc}</strong></span>
-                  </div>
-                  {canApproveOT ? (
-                    <button
-                      type="button"
-                      onClick={() => toggleDayOvertime(d.date)}
-                      className={`rounded-[2px] border px-2.5 py-1 text-xs font-semibold ${
-                        d.overtimeApproved
-                          ? 'border-ink-cobalt bg-ink-cobalt text-white'
-                          : 'border-ink-border bg-white text-ink-charcoal'
-                      }`}
-                    >
-                      {d.overtimeApproved ? 'Tăng ca: 60' : 'Duyệt tăng ca'}
-                    </button>
-                  ) : (
-                    <span className="font-mono text-xs text-ink-muted">
-                      {d.overtimeApproved ? 'Tăng ca: 60' : 'Chuẩn: 50'}
-                    </span>
-                  )}
-                </div>
-
-                <div className="text-xs">
-                  {isOver ? (
-                    <span className="font-semibold text-red-800">
-                      Vượt {d.over} khung - cần dời lịch hoặc báo Kế hoạch
-                    </span>
-                  ) : (
-                    <span className="text-emerald-800">Còn trống {d.under} khung</span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Desktop Sharp Table (md+) - balanced columns, zero awkward wrapping */}
-        <div className="hidden overflow-x-auto md:block">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b border-ink-border bg-ink-paper text-xs font-semibold text-zinc-700">
-                <th className="px-4 py-3 whitespace-nowrap">Ngày</th>
-                <th className="px-3 py-3 text-right whitespace-nowrap">Sản xuất</th>
-                <th className="px-3 py-3 text-right whitespace-nowrap">Mẫu</th>
-                <th className="px-3 py-3 text-right whitespace-nowrap">Đột xuất</th>
-                <th className="px-3 py-3 text-right whitespace-nowrap">Tổng / Năng lực</th>
-                <th className="w-[280px] px-4 py-3 whitespace-nowrap">
-                  <div className="flex items-center gap-3">
-                    <div className="flex flex-1 items-center gap-1">
-                      <div className="flex flex-[10] items-center justify-between pr-1">
-                        <span>Biểu đồ tải</span>
-                        <span className="font-mono text-[10px] font-bold text-slate-900">
-                          {LOAD_BAR_THRESHOLD_LABEL}
-                        </span>
-                      </div>
-                      <span className="flex-[4] text-right font-mono text-[10px] font-semibold text-red-700">
-                        Vượt
-                      </span>
-                    </div>
-                    <span className="w-12 text-center font-mono text-[11px] text-ink-muted">%</span>
-                  </div>
-                </th>
-                <th className="px-4 py-3">Gợi ý xử lý</th>
-                <th className="px-4 py-3 text-right whitespace-nowrap">Tăng ca</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-200">
-              {dayLoadSummaries.map((d) => {
-                const isOver = d.over > 0;
-
-                return (
-                  <tr key={d.date} className={isOver ? 'bg-red-50/45' : 'hover:bg-ink-paper/60'}>
-                    <td className="px-4 py-3 font-semibold text-ink-charcoal">
-                      <div>{d.label}</div>
-                      <div className="font-mono text-xs font-normal text-ink-muted">{d.date}</div>
-                    </td>
-                    <td className="px-3 py-3 text-right font-mono font-medium text-ink-charcoal tabular-nums">
-                      {d.sanXuat}
-                    </td>
-                    <td className="px-3 py-3 text-right font-mono tabular-nums">
-                      <span className={d.sampleExceeded ? 'bg-amber-100 px-1.5 py-0.5 font-bold text-amber-900' : 'text-zinc-800'}>
-                        {d.mau}
-                      </span>
-                      <span className="ml-1 text-[11px] text-ink-muted">/{d.sampleCap}</span>
-                    </td>
-                    <td className="px-3 py-3 text-right font-mono font-medium text-red-700 tabular-nums">
-                      {d.adHoc}
-                    </td>
-                    <td className="px-3 py-3 text-right font-mono font-bold tabular-nums">
-                      <span className={isOver ? 'text-red-700' : 'text-ink-charcoal'}>{d.total}</span>
-                      <span className="font-normal text-ink-muted">/{d.capacity}</span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <TechLoadBar
-                        dayLabel={d.label}
-                        sanXuat={d.sanXuat}
-                        mau={d.mau}
-                        adHoc={d.adHoc}
-                        capacity={d.capacity}
-                        sampleCap={d.sampleCap}
-                        utilizationPct={d.utilizationPct}
-                      />
-                    </td>
-                    <td className="px-4 py-3 text-xs">
-                      {isOver ? (
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-red-800">
-                          <WarningOctagon size={14} weight="fill" aria-hidden="true" />
-                          Vượt {d.over} khung - cần dời lịch hoặc báo Kế hoạch
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 font-medium text-emerald-800">
-                          <CheckCircle size={14} weight="fill" aria-hidden="true" />
-                          Còn trống {d.under} khung
-                        </span>
-                      )}
-                      {d.sampleExceeded && (
-                        <div className="mt-0.5 text-[11px] font-semibold text-amber-800">
-                          Vượt giới hạn mẫu ({d.mau}/{d.sampleCap} khung)
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-right align-middle whitespace-nowrap">
-                      {canApproveOT ? (
-                        <button
-                          type="button"
-                          onClick={() => toggleDayOvertime(d.date)}
-                          title="Bật hoặc tắt tăng ca (+10 khung)"
-                          className={`inline-flex min-w-[112px] items-center justify-center rounded-[2px] border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                            d.overtimeApproved
-                              ? 'border-ink-cobalt bg-ink-cobalt text-white hover:bg-ink-cobalt-hover'
-                              : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
-                          }`}
-                        >
-                          {d.overtimeApproved ? 'Tăng ca: 60' : 'Duyệt tăng ca'}
-                        </button>
-                      ) : (
-                        <span
-                          className={`inline-block font-mono text-xs font-semibold ${
-                            d.overtimeApproved ? 'text-ink-cobalt' : 'text-ink-muted'
-                          }`}
-                        >
-                          {d.overtimeApproved ? 'Tăng ca: 60' : 'Chuẩn: 50'}
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* Bottom 2-column queues */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        {/* Waiting Queue */}
+      {/* ADMIN ONLY: API Sources Status Strip */}
+      {currentRole === 'ADMIN' && (
         <section className="rounded-[2px] border border-ink-border bg-white">
           <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
-            <h3 className="text-sm font-bold text-ink-charcoal">
-              Yêu cầu chờ xếp ({waitingRequests.length})
-            </h3>
+            <h2 className="flex items-center gap-2 text-sm font-bold text-ink-charcoal">
+              <FeatureIcon name="api" size="section" />
+              Trạng thái 3 nguồn API nhập dữ liệu
+            </h2>
             <button
               type="button"
-              onClick={() => onNavigate('schedule')}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
+              onClick={() => onNavigate('api')}
+              className="ink-link-arrow inline-flex items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
             >
-              Xem tất cả <ArrowRight size={14} aria-hidden="true" />
+              Cấu hình API <ArrowRight size={14} aria-hidden="true" />
             </button>
           </div>
-          <div className="divide-y divide-zinc-200">
-            {waitingRequests.length === 0 ? (
-              <div className="p-6 text-center text-sm text-ink-muted">
-                Tất cả yêu cầu canh khung đã được xếp lịch.
-              </div>
-            ) : (
-              waitingRequests.slice(0, 5).map((r) => (
+          <div className="grid grid-cols-1 divide-y divide-ink-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+            {apiSources.map((src) => {
+              const connected = Boolean(src.url.trim());
+              return (
+                <div key={src.key} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-ink-charcoal">{src.label}</div>
+                    <div className="truncate font-mono text-xs text-ink-muted">
+                      {connected ? src.url : 'Chưa lưu đường dẫn API'}
+                    </div>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-[2px] px-2 py-0.5 text-[11px] font-semibold ${
+                      connected ? 'bg-emerald-100 text-emerald-900' : 'bg-zinc-100 text-zinc-700'
+                    }`}
+                  >
+                    {connected ? 'Đã lưu' : 'Chưa gắn'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* 5-Day Capacity Ledger - Shown only for CANH_KHUNG_LEAD, PLANNER, MANAGER, ADMIN */}
+      {showCapacityLedger && (
+        <section ref={capacitySectionRef} className="ink-card-lift rounded-[2px] border border-ink-border bg-white">
+          <div className="flex flex-col gap-2 border-b border-ink-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="flex items-center gap-2 text-sm sm:text-base font-bold text-ink-charcoal">
+                <FeatureIcon name="dashboard" size="section" />
+                Cân đối năng lực 5 ngày tới
+              </h2>
+              <p className="text-xs text-ink-muted">
+                Tỷ lệ tải tính theo năng lực ngày: vạch đen là mốc 100%, vùng đỏ bên phải là phần vượt tải.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3.5 text-xs font-medium text-zinc-700">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 bg-ink-cobalt" /> Sản xuất
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 bg-amber-500" /> Mẫu
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 bg-red-600" /> Đột xuất
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-3 w-[2px] bg-slate-900" /> Mốc 100%
+              </span>
+            </div>
+          </div>
+
+          {perms.canConfigSampleCap && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-ink-border px-4 py-2.5">
+              <label htmlFor="sample-cap-range" className="text-xs font-semibold text-ink-charcoal">
+                Giới hạn năng lực mẫu / ngày
+              </label>
+              <input
+                id="sample-cap-range"
+                type="range"
+                min={10}
+                max={40}
+                step={5}
+                value={settings.sampleMaxPercent}
+                onChange={(event) => updateSettings({ sampleMaxPercent: Number(event.target.value) })}
+                className="w-36 accent-amber-700"
+              />
+              <output htmlFor="sample-cap-range" className="font-mono text-xs font-semibold text-amber-900 tabular-nums">
+                {settings.sampleMaxPercent}% ({Math.floor((settings.defaultDailyCapacity * settings.sampleMaxPercent) / 100)} khung)
+              </output>
+            </div>
+          )}
+
+          {/* Mobile Stacked View (< md) */}
+          <div className="divide-y divide-ink-border md:hidden">
+            {dayLoadSummaries.map((d) => {
+              const isOver = d.over > 0;
+              return (
                 <div
-                  key={r.id}
-                  className={`flex flex-col gap-2.5 border-l-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
-                    r.urgent ? 'border-l-red-700 bg-red-50/30' : 'border-l-transparent'
+                  key={d.date}
+                  className={`p-3.5 space-y-2.5 border-l-2 ${
+                    isOver ? 'border-l-red-700 bg-red-50/40' : 'border-l-transparent'
                   }`}
                 >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {r.urgent && (
-                        <span className="inline-flex items-center gap-1 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
-                          <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
-                        </span>
-                      )}
-                      <span className="font-mono text-sm font-bold text-ink-charcoal">{r.styleCode}</span>
-                      <span className="text-xs font-medium text-zinc-700">{r.groupSize}</span>
-                      <span className="font-mono text-xs font-bold text-ink-cobalt tabular-nums">
-                        {r.framesCount} khung
-                      </span>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <div>
+                      <span className="text-sm font-bold text-ink-charcoal">{d.label}</span>
+                      <span className="ml-2 font-mono text-xs text-ink-muted">{d.date}</span>
                     </div>
-                    <div className="mt-0.5 text-xs text-ink-muted">
-                      {r.customer}, {r.machine} - Cần trước{' '}
-                      <span className="font-mono font-semibold text-ink-charcoal">
-                        {r.neededDate} {r.neededTime ?? ''}
-                      </span>
+                    <div className="font-mono text-sm font-bold tabular-nums">
+                      <span className={isOver ? 'text-red-700' : 'text-ink-charcoal'}>{d.total}</span>
+                      <span className="font-normal text-ink-muted">/{d.capacity}</span>
                     </div>
-                    {r.note && (
-                      <p title={r.note} className="mt-0.5 truncate text-xs text-zinc-600">
-                        {r.note}
-                      </p>
+                  </div>
+
+                  <TechLoadBar
+                    dayLabel={d.label}
+                    sanXuat={d.sanXuat}
+                    mau={d.mau}
+                    adHoc={d.adHoc}
+                    capacity={d.capacity}
+                    sampleCap={d.sampleCap}
+                    utilizationPct={d.utilizationPct}
+                    compact
+                  />
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-3 font-mono text-zinc-700 tabular-nums">
+                      <span>SX: <strong>{d.sanXuat}</strong></span>
+                      <span>Mẫu: <strong>{d.mau}/{d.sampleCap}</strong></span>
+                      <span>Đột xuất: <strong className="text-red-700">{d.adHoc}</strong></span>
+                    </div>
+                    {canApproveOT ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleDayOvertime(d.date)}
+                        className={`rounded-[2px] border px-2.5 py-1 text-xs font-semibold ${
+                          d.overtimeApproved
+                            ? 'border-ink-cobalt bg-ink-cobalt text-white'
+                            : 'border-ink-border bg-white text-ink-charcoal'
+                        }`}
+                      >
+                        {d.overtimeApproved ? 'Tăng ca: 60' : 'Duyệt tăng ca'}
+                      </button>
+                    ) : (
+                      <span className="font-mono text-xs text-ink-muted">
+                        {d.overtimeApproved ? 'Tăng ca: 60' : 'Chuẩn: 50'}
+                      </span>
                     )}
                   </div>
-                  {canSchedule && (
+
+                  <div className="text-xs">
+                    {isOver ? (
+                      <span className="font-semibold text-red-800">
+                        Vượt {d.over} khung - cần dời lịch hoặc báo Kế hoạch
+                      </span>
+                    ) : (
+                      <span className="text-emerald-800">Còn trống {d.under} khung</span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Sharp Table (md+) */}
+          <div className="hidden overflow-x-auto md:block">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-ink-border bg-ink-paper text-xs font-semibold text-zinc-700">
+                  <th className="px-4 py-3 whitespace-nowrap">Ngày</th>
+                  <th className="px-3 py-3 text-right whitespace-nowrap">Sản xuất</th>
+                  <th className="px-3 py-3 text-right whitespace-nowrap">Mẫu</th>
+                  <th className="px-3 py-3 text-right whitespace-nowrap">Đột xuất</th>
+                  <th className="px-3 py-3 text-right whitespace-nowrap">Tổng / Năng lực</th>
+                  <th className="w-[280px] px-4 py-3 whitespace-nowrap">
+                    <div className="flex items-center gap-3">
+                      <div className="flex flex-1 items-center gap-1">
+                        <div className="flex flex-[10] items-center justify-between pr-1">
+                          <span>Biểu đồ tải</span>
+                          <span className="font-mono text-[10px] font-bold text-slate-900">
+                            {LOAD_BAR_THRESHOLD_LABEL}
+                          </span>
+                        </div>
+                        <span className="flex-[4] text-right font-mono text-[10px] font-semibold text-red-700">
+                          Vượt
+                        </span>
+                      </div>
+                      <span className="w-12 text-center font-mono text-[11px] text-ink-muted">%</span>
+                    </div>
+                  </th>
+                  <th className="px-4 py-3">Gợi ý xử lý</th>
+                  <th className="px-4 py-3 text-right whitespace-nowrap">Tăng ca</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-200">
+                {dayLoadSummaries.map((d) => {
+                  const isOver = d.over > 0;
+                  return (
+                    <tr key={d.date} className={isOver ? 'bg-red-50/45' : 'hover:bg-ink-paper/60'}>
+                      <td className="px-4 py-3 font-semibold text-ink-charcoal">
+                        <div>{d.label}</div>
+                        <div className="font-mono text-xs font-normal text-ink-muted">{d.date}</div>
+                      </td>
+                      <td className="px-3 py-3 text-right font-mono font-medium text-ink-charcoal tabular-nums">
+                        {d.sanXuat}
+                      </td>
+                      <td className="px-3 py-3 text-right font-mono tabular-nums">
+                        <span className={d.sampleExceeded ? 'bg-amber-100 px-1.5 py-0.5 font-bold text-amber-900' : 'text-zinc-800'}>
+                          {d.mau}
+                        </span>
+                        <span className="ml-1 text-[11px] text-ink-muted">/{d.sampleCap}</span>
+                      </td>
+                      <td className="px-3 py-3 text-right font-mono font-medium text-red-700 tabular-nums">
+                        {d.adHoc}
+                      </td>
+                      <td className="px-3 py-3 text-right font-mono font-bold tabular-nums">
+                        <span className={isOver ? 'text-red-700' : 'text-ink-charcoal'}>{d.total}</span>
+                        <span className="font-normal text-ink-muted">/{d.capacity}</span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <TechLoadBar
+                          dayLabel={d.label}
+                          sanXuat={d.sanXuat}
+                          mau={d.mau}
+                          adHoc={d.adHoc}
+                          capacity={d.capacity}
+                          sampleCap={d.sampleCap}
+                          utilizationPct={d.utilizationPct}
+                        />
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        {isOver ? (
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-red-800">
+                            <WarningOctagon size={14} weight="fill" aria-hidden="true" />
+                            Vượt {d.over} khung - cần dời lịch hoặc báo Kế hoạch
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 font-medium text-emerald-800">
+                            <CheckCircle size={14} weight="fill" aria-hidden="true" />
+                            Còn trống {d.under} khung
+                          </span>
+                        )}
+                        {d.sampleExceeded && (
+                          <div className="mt-0.5 text-[11px] font-semibold text-amber-800">
+                            Vượt giới hạn mẫu ({d.mau}/{d.sampleCap} khung)
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right align-middle whitespace-nowrap">
+                        {canApproveOT ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleDayOvertime(d.date)}
+                            title="Bật hoặc tắt tăng ca (+10 khung)"
+                            className={`inline-flex min-w-[112px] items-center justify-center rounded-[2px] border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                              d.overtimeApproved
+                                ? 'border-ink-cobalt bg-ink-cobalt text-white hover:bg-ink-cobalt-hover'
+                                : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
+                            }`}
+                          >
+                            {d.overtimeApproved ? 'Tăng ca: 60' : 'Duyệt tăng ca'}
+                          </button>
+                        ) : (
+                          <span
+                            className={`inline-block font-mono text-xs font-semibold ${
+                              d.overtimeApproved ? 'text-ink-cobalt' : 'text-ink-muted'
+                            }`}
+                          >
+                            {d.overtimeApproved ? 'Tăng ca: 60' : 'Chuẩn: 50'}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* ===================================================================== */}
+      {/* ROLE-SPECIFIC LOWER PANELS                                            */}
+      {/* ===================================================================== */}
+
+      {/* 1. CANH_KHUNG_LEAD: Waiting Queue + NG Approval & Strip Queue */}
+      {currentRole === 'CANH_KHUNG_LEAD' && (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <section className="rounded-[2px] border border-ink-border bg-white">
+            <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
+              <h2 className="text-sm font-bold text-ink-charcoal">
+                Yêu cầu chờ xếp lịch ({waitingRequests.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => onNavigate('schedule')}
+                className="ink-link-arrow inline-flex items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
+              >
+                Mở bảng kế hoạch <ArrowRight size={14} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="divide-y divide-zinc-200">
+              {waitingRequests.length === 0 ? (
+                <div className="p-6 text-center text-sm text-ink-muted">
+                  <EmptyFrameIllustration compact />
+                  Tất cả yêu cầu căng khung đã được xếp lịch.
+                </div>
+              ) : (
+                waitingRequests.slice(0, 6).map((r) => (
+                  <div
+                    key={r.id}
+                    className={`flex flex-col gap-2.5 border-l-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
+                      r.urgent ? 'border-l-red-700 bg-red-50/30' : 'border-l-transparent'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {r.urgent && (
+                          <span className="inline-flex items-center gap-1 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                            <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
+                          </span>
+                        )}
+                        <span className="font-mono text-sm font-bold text-ink-charcoal">{r.styleCode}</span>
+                        <span className="text-xs font-medium text-zinc-700">{r.groupSize}</span>
+                        <span className="font-mono text-xs font-bold text-ink-cobalt tabular-nums">
+                          {r.framesCount} khung
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-xs text-ink-muted">
+                        {r.customer}, {r.machine} - Cần trước{' '}
+                        <span className="font-mono font-semibold text-ink-charcoal">
+                          {r.neededDate} {r.neededTime ?? ''}
+                        </span>
+                      </div>
+                      {r.note && (
+                        <p title={r.note} className="mt-0.5 truncate text-xs text-zinc-600">
+                          {r.note}
+                        </p>
+                      )}
+                    </div>
+                    {canSchedule && (
+                      <button
+                        type="button"
+                        onClick={() => scheduleRequest(r.id, TODAY, 'CA_2')}
+                        className="min-h-[38px] shrink-0 rounded-[2px] bg-ink-cobalt px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-ink-cobalt-hover"
+                      >
+                        Xếp hôm nay (Ca 2)
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+
+          <section className="rounded-[2px] border border-ink-border bg-white">
+            <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
+              <h2 className="text-sm font-bold text-ink-charcoal">
+                Duyệt hủy khung NG &amp; chờ gỡ bản ({canhKhungDisposals.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => onNavigate('disposal')}
+                className="ink-link-arrow inline-flex items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
+              >
+                Xử lý hủy khung <ArrowRight size={14} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="divide-y divide-zinc-200">
+              {canhKhungDisposals.length === 0 ? (
+                <div className="p-6 text-center text-sm text-ink-muted">
+                  Không có phiếu hủy khung NG hoặc khung chờ gỡ bản.
+                </div>
+              ) : (
+                canhKhungDisposals.slice(0, 5).map((d) => (
+                  <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`rounded-[2px] px-1.5 py-0.5 text-[11px] font-bold ${
+                            d.condition === 'NG' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-950'
+                          }`}
+                        >
+                          Khung {d.condition}
+                        </span>
+                        <span className="font-mono text-sm font-bold text-ink-charcoal">{d.styleCode}</span>
+                        <span className="text-xs text-ink-muted">{d.groupSize}</span>
+                      </div>
+                      <div title={d.reason} className="mt-0.5 truncate text-xs text-zinc-600">
+                        {d.reason}
+                      </div>
+                    </div>
+                    <span className="shrink-0 rounded-[2px] bg-ink-well px-2 py-0.5 text-[11px] font-semibold text-zinc-800">
+                      {getDisposalStatusLabel(d)}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* 2. SX_LEAD: Warehouse Inspection & Final Confirm + SX Prep Progress + Strip Queue */}
+      {currentRole === 'SX_LEAD' && (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <div className="space-y-5">
+            <section className="rounded-[2px] border border-amber-300 border-l-2 border-l-amber-600 bg-amber-50/50">
+              <div className="flex items-center justify-between border-b border-amber-200 px-4 py-3">
+                <h2 className="text-sm font-bold text-amber-950">
+                  Mã sắp lên máy cần kiểm kho ({uncheckedDemands.length})
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('inspection')}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-amber-950 hover:underline"
+                >
+                  Vào kiểm kho <ArrowRight size={14} aria-hidden="true" />
+                </button>
+              </div>
+              <div className="divide-y divide-amber-200 bg-white">
+                {uncheckedDemands.length === 0 ? (
+                  <div className="p-5 text-center text-sm text-ink-muted">
+                    <EmptyFrameIllustration compact />
+                    Tất cả mã hàng hiện có đã được kiểm kho.
+                  </div>
+                ) : (
+                  uncheckedDemands.slice(0, 6).map((d) => (
+                    <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
+                      <div className="min-w-0">
+                        <span className="font-mono text-sm font-bold text-ink-charcoal">{d.styleCode}</span>
+                        <span className="ml-2 text-zinc-700">{d.customer} ({d.machine})</span>
+                        <div className="mt-0.5 text-ink-muted">
+                          {d.groupSizes.filter((g) => g.inspectionStatus === 'CHUA_KIEM').length}/{d.groupSizes.length} nhóm size chưa kiểm
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right font-mono font-semibold text-amber-900">
+                        {d.productionDate || 'Chưa gắn ngày'}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+
+            <section className="rounded-[2px] border border-ink-border bg-white">
+              <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
+                <h2 className="text-sm font-bold text-ink-charcoal">
+                  Chờ Tổ SX kiểm lại &amp; xác nhận đủ khung ({awaitingFinalConfirmItems.length})
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('inspection')}
+                  className="ink-link-arrow inline-flex items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
+                >
+                  Xác nhận ngay <ArrowRight size={14} aria-hidden="true" />
+                </button>
+              </div>
+              <div className="divide-y divide-zinc-200">
+                {awaitingFinalConfirmItems.length === 0 ? (
+                  <div className="p-5 text-center text-sm text-ink-muted">
+                    Chưa có bộ khung nào vừa căng xong chờ xác nhận.
+                  </div>
+                ) : (
+                  awaitingFinalConfirmItems.slice(0, 5).map(({ demand, groupSize }) => (
+                    <div key={`${demand.id}-${groupSize.id}`} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
+                      <div className="min-w-0">
+                        <span className="font-mono text-sm font-bold text-ink-charcoal">{demand.styleCode}</span>
+                        <span className="ml-2 font-medium text-zinc-700">{groupSize.groupSize}</span>
+                        <div className="mt-0.5 text-ink-muted">{demand.customer} · {demand.machine}</div>
+                      </div>
+                      <span className="shrink-0 rounded-[2px] bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-900">
+                        Tổ căng báo xong
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+          </div>
+
+          <div className="space-y-5">
+            <section className="rounded-[2px] border border-ink-border bg-white">
+              <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
+                <h2 className="text-sm font-bold text-ink-charcoal">
+                  Tiến độ khung sản xuất &amp; đột xuất ({sxActiveRequests.length})
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('schedule')}
+                  className="ink-link-arrow inline-flex items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
+                >
+                  Xem lịch căng <ArrowRight size={14} aria-hidden="true" />
+                </button>
+              </div>
+              <div className="divide-y divide-zinc-200">
+                {sxActiveRequests.length === 0 ? (
+                  <div className="p-5 text-center text-sm text-ink-muted">
+                    Không có yêu cầu khung sản xuất nào đang chờ hoặc đang căng.
+                  </div>
+                ) : (
+                  sxActiveRequests.slice(0, 6).map((r) => {
+                    const st = getPrepStatusLabel(r);
+                    return (
+                      <div
+                        key={r.id}
+                        className={`flex items-center justify-between gap-3 border-l-2 px-4 py-2.5 ${
+                          r.urgent ? 'border-l-red-700 bg-red-50/30' : 'border-l-transparent'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {r.urgent && (
+                              <span className="inline-flex items-center gap-1 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                                <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
+                              </span>
+                            )}
+                            <span className="font-mono text-sm font-bold text-ink-charcoal">{r.styleCode}</span>
+                            <span className="text-xs text-zinc-700">{r.groupSize}</span>
+                            <span className="font-mono text-xs font-bold text-ink-cobalt tabular-nums">
+                              {r.framesCount} khung
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-xs text-ink-muted">
+                            {r.machine} - Cần trước <span className="font-mono font-semibold text-ink-charcoal">{r.neededDate}</span>
+                          </div>
+                        </div>
+                        <span className={`shrink-0 rounded-[2px] px-2 py-0.5 text-[11px] font-semibold ${st.badgeClass}`}>
+                          {st.label}
+                        </span>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </section>
+
+            <section className="rounded-[2px] border border-ink-border bg-white">
+              <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
+                <h2 className="text-sm font-bold text-ink-charcoal">
+                  Gỡ bản thu hồi khung ({sxDisposals.length})
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('disposal')}
+                  className="ink-link-arrow inline-flex items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
+                >
+                  Mở danh sách hủy <ArrowRight size={14} aria-hidden="true" />
+                </button>
+              </div>
+              <div className="divide-y divide-zinc-200">
+                {sxDisposals.length === 0 ? (
+                  <div className="p-5 text-center text-sm text-ink-muted">
+                    Chưa có khung nào chờ gỡ bản thu hồi.
+                  </div>
+                ) : (
+                  sxDisposals.slice(0, 4).map((d) => (
+                    <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
+                      <div className="min-w-0">
+                        <span className="font-mono text-sm font-bold text-ink-charcoal">{d.styleCode}</span>
+                        <span className="ml-2 text-ink-muted">{d.groupSize}</span>
+                        <div className="mt-0.5 truncate text-zinc-600">{d.reason}</div>
+                      </div>
+                      <span className="shrink-0 rounded-[2px] bg-ink-well px-2 py-0.5 text-[11px] font-semibold text-zinc-800">
+                        {getDisposalStatusLabel(d)}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+          </div>
+        </div>
+      )}
+
+      {/* 3. PLANNER: OK Disposal Approval (3M) + Unchecked Demands */}
+      {currentRole === 'PLANNER' && (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <section className="rounded-[2px] border border-ink-border bg-white">
+            <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
+              <h2 className="text-sm font-bold text-ink-charcoal">
+                Đề nghị hủy khung OK chờ duyệt - xét reorder 3T ({pendingOkDisposals.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => onNavigate('disposal')}
+                className="ink-link-arrow inline-flex items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
+              >
+                Duyệt ngay <ArrowRight size={14} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="divide-y divide-zinc-200">
+              {pendingOkDisposals.length === 0 ? (
+                <div className="p-6 text-center text-sm text-ink-muted">
+                  Không có phiếu hủy khung OK nào đang chờ Kế hoạch duyệt.
+                </div>
+              ) : (
+                pendingOkDisposals.slice(0, 5).map((d) => (
+                  <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-[2px] bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-950">
+                          Khung OK
+                        </span>
+                        <span className="font-mono text-sm font-bold text-ink-charcoal">{d.styleCode}</span>
+                        <span className="text-xs text-ink-muted">{d.groupSize}</span>
+                      </div>
+                      <div title={d.reason} className="mt-0.5 truncate text-xs text-zinc-600">
+                        {d.reason}
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <span className="inline-block rounded-[2px] bg-ink-well px-2 py-0.5 text-[11px] font-semibold text-zinc-800">
+                        Chờ Kế hoạch
+                      </span>
+                      {(d.hoursWaiting ?? 0) >= 24 && (
+                        <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-red-700">
+                          <ClockCountdown size={12} aria-hidden="true" /> Quá 24h (giữ khung)
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+
+          <section className="rounded-[2px] border border-amber-300 border-l-2 border-l-amber-600 bg-amber-50/50">
+            <div className="flex items-center justify-between border-b border-amber-200 px-4 py-3">
+              <h2 className="text-sm font-bold text-amber-950">
+                Mã sắp lên máy chưa kiểm kho ({uncheckedDemands.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => onNavigate('inspection')}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-amber-950 hover:underline"
+              >
+                Xem KHSX &amp; kiểm kho <ArrowRight size={14} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="divide-y divide-amber-200 bg-white">
+              {uncheckedDemands.length === 0 ? (
+                <div className="p-6 text-center text-sm text-ink-muted">
+                  Tất cả mã hàng sắp lên máy đã được Tổ SX kiểm kho.
+                </div>
+              ) : (
+                uncheckedDemands.slice(0, 6).map((d) => (
+                  <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
+                    <div className="min-w-0">
+                      <span className="font-mono font-bold text-ink-charcoal">{d.styleCode}</span>
+                      <span className="ml-2 text-zinc-700">{d.customer} ({d.machine})</span>
+                    </div>
+                    <div className="shrink-0 font-mono font-semibold text-amber-900">
+                      {d.productionDate || 'Chưa gắn ngày'}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* 4. SAMPLE_TEAM: 5-Day Sample Quota + Sample Requests Progress */}
+      {currentRole === 'SAMPLE_TEAM' && (
+        <div className="space-y-5">
+          <section className="rounded-[2px] border border-ink-border bg-white">
+            <div className="flex flex-col gap-1 border-b border-ink-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-sm font-bold text-ink-charcoal">
+                  Hạn mức năng lực mẫu 5 ngày tới
+                </h2>
+                <p className="text-xs text-ink-muted">
+                  Phòng mẫu được phân bổ tối đa {settings.sampleMaxPercent}% năng lực mỗi ngày, ưu tiên sau hàng sản xuất.
+                </p>
+              </div>
+              <span className="font-mono text-xs font-semibold text-amber-900">
+                Chuẩn {Math.floor((settings.defaultDailyCapacity * settings.sampleMaxPercent) / 100)} khung mẫu/ngày
+              </span>
+            </div>
+            <div className="grid grid-cols-1 divide-y divide-ink-border sm:grid-cols-5 sm:divide-x sm:divide-y-0">
+              {dayLoadSummaries.map((d) => {
+                const remainingSample = Math.max(0, d.sampleCap - d.mau);
+                return (
+                  <div
+                    key={d.date}
+                    className={`p-3.5 ${d.sampleExceeded ? 'bg-amber-50/70' : ''}`}
+                  >
+                    <div className="text-xs font-bold text-ink-charcoal">{d.label}</div>
+                    <div className="font-mono text-[11px] text-ink-muted">{d.date}</div>
+                    <div className="mt-2 font-mono text-lg font-bold tabular-nums text-ink-charcoal">
+                      <span className={d.sampleExceeded ? 'text-amber-900' : 'text-ink-charcoal'}>{d.mau}</span>
+                      <span className="text-xs font-normal text-ink-muted">/{d.sampleCap} khung</span>
+                    </div>
+                    <div className="mt-1 text-xs">
+                      {d.sampleExceeded ? (
+                        <span className="font-semibold text-amber-900">Hết hạn mức mẫu</span>
+                      ) : (
+                        <span className="text-emerald-800">Còn {remainingSample} khung</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="rounded-[2px] border border-ink-border bg-white">
+            <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
+              <h2 className="text-sm font-bold text-ink-charcoal">
+                Danh sách yêu cầu khung mẫu đang theo dõi ({sampleRequests.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => onNavigate('schedule')}
+                className="ink-link-arrow inline-flex items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
+              >
+                Xem bảng kế hoạch <ArrowRight size={14} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="divide-y divide-zinc-200">
+              {sampleRequests.length === 0 ? (
+                <div className="p-6 text-center text-sm text-ink-muted">
+                  <EmptyFrameIllustration compact />
+                  Chưa có yêu cầu khung mẫu nào trong kế hoạch hiện tại.
+                </div>
+              ) : (
+                sampleRequests.slice(0, 8).map((r) => {
+                  const st = getPrepStatusLabel(r);
+                  return (
+                    <div
+                      key={r.id}
+                      className={`flex flex-col gap-2 border-l-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
+                        r.urgent ? 'border-l-red-700 bg-red-50/30' : 'border-l-amber-500'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-[2px] bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-950">
+                            Mẫu
+                          </span>
+                          {r.urgent && (
+                            <span className="inline-flex items-center gap-1 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                              <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
+                            </span>
+                          )}
+                          <span className="font-mono text-sm font-bold text-ink-charcoal">{r.styleCode}</span>
+                          <span className="text-xs text-zinc-700">{r.groupSize}</span>
+                          <span className="font-mono text-xs font-bold text-ink-cobalt tabular-nums">
+                            {r.framesCount} khung
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-xs text-ink-muted">
+                          {r.customer} · {r.artworkCode} - Cần trước{' '}
+                          <span className="font-mono font-semibold text-ink-charcoal">{r.neededDate}</span>
+                        </div>
+                      </div>
+                      <span className={`shrink-0 rounded-[2px] px-2 py-0.5 text-[11px] font-semibold ${st.badgeClass}`}>
+                        {st.label}
+                      </span>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* 5. MANAGER: Bottlenecks & Alerts + Summary by Work Order Type */}
+      {currentRole === 'MANAGER' && (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <section className="rounded-[2px] border border-ink-border bg-white">
+            <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
+              <h2 className="text-sm font-bold text-ink-charcoal">
+                Điểm nghẽn cần chú ý ({openUrgentRequests.length + overdueOkDisposals.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => onNavigate('schedule')}
+                className="ink-link-arrow inline-flex items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
+              >
+                Xem chi tiết lịch <ArrowRight size={14} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="divide-y divide-zinc-200">
+              {openUrgentRequests.length === 0 && overdueOkDisposals.length === 0 ? (
+                <div className="p-6 text-center text-sm text-ink-muted">
+                  Không có đơn khẩn mở hoặc phiếu hủy quá hạn 24h.
+                </div>
+              ) : (
+                <>
+                  {openUrgentRequests.slice(0, 4).map((r) => {
+                    const st = getPrepStatusLabel(r);
+                    return (
+                      <div key={r.id} className="flex items-center justify-between gap-3 border-l-2 border-l-red-700 bg-red-50/25 px-4 py-2.5">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="inline-flex items-center gap-1 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                              <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
+                            </span>
+                            <span className="font-mono text-sm font-bold text-ink-charcoal">{r.styleCode}</span>
+                            <span className="font-mono text-xs font-bold text-ink-cobalt">{r.framesCount} khung</span>
+                          </div>
+                          <div className="mt-0.5 truncate text-xs text-ink-muted">
+                            {r.customer}, {r.machine} - Cần trước {r.neededDate}
+                          </div>
+                        </div>
+                        <span className={`shrink-0 rounded-[2px] px-2 py-0.5 text-[11px] font-semibold ${st.badgeClass}`}>
+                          {st.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                  {overdueOkDisposals.slice(0, 2).map((d) => (
+                    <div key={d.id} className="flex items-center justify-between gap-3 border-l-2 border-l-amber-600 bg-amber-50/40 px-4 py-2.5">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="rounded-[2px] bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-950">
+                            Hủy OK quá 24h
+                          </span>
+                          <span className="font-mono text-sm font-bold text-ink-charcoal">{d.styleCode}</span>
+                        </div>
+                        <div className="mt-0.5 truncate text-xs text-ink-muted">{d.reason}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('disposal')}
+                        className="shrink-0 text-xs font-semibold text-ink-cobalt hover:underline"
+                      >
+                        Xem phiếu
+                      </button>
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+          </section>
+
+          <section className="rounded-[2px] border border-ink-border bg-white">
+            <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
+              <h2 className="text-sm font-bold text-ink-charcoal">
+                Cơ cấu tiến độ theo loại đơn
+              </h2>
+              <button
+                type="button"
+                onClick={() => onNavigate('reports')}
+                className="ink-link-arrow inline-flex items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
+              >
+                Mở báo cáo <ArrowRight size={14} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="divide-y divide-zinc-200">
+              {workTypeBreakdown.map((row) => {
+                const waiting = row.items.filter((r) => r.status === 'CHO_XEP').length;
+                const scheduled = row.items.filter((r) => r.status === 'DA_XEP').length;
+                const done = row.items.filter((r) => r.status === 'DA_XONG').length;
+                const totalFrames = row.items.reduce((s, r) => s + r.framesCount, 0);
+                return (
+                  <div key={row.label} className="flex items-center justify-between gap-3 px-4 py-3">
+                    <div className="flex items-center gap-2">
+                      <span className={`h-2.5 w-2.5 ${row.dotClass}`} />
+                      <span className="text-sm font-semibold text-ink-charcoal">{row.label}</span>
+                      <span className="font-mono text-xs text-ink-muted tabular-nums">({totalFrames} khung)</span>
+                    </div>
+                    <div className="flex items-center gap-3 font-mono text-xs tabular-nums">
+                      <span className="text-zinc-700">Chờ: <strong>{waiting}</strong></span>
+                      <span className="text-ink-cobalt">Đã xếp: <strong>{scheduled}</strong></span>
+                      <span className="text-emerald-800">Xong: <strong>{done}</strong></span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* 6. ADMIN: Full Operational Queues */}
+      {currentRole === 'ADMIN' && (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <section className="rounded-[2px] border border-ink-border bg-white">
+            <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
+              <h2 className="text-sm font-bold text-ink-charcoal">
+                Yêu cầu chờ xếp ({waitingRequests.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => onNavigate('schedule')}
+                className="ink-link-arrow inline-flex items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
+              >
+                Xem tất cả <ArrowRight size={14} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="divide-y divide-zinc-200">
+              {waitingRequests.length === 0 ? (
+                <div className="p-6 text-center text-sm text-ink-muted">
+                  <EmptyFrameIllustration compact />
+                  Tất cả yêu cầu căng khung đã được xếp lịch.
+                </div>
+              ) : (
+                waitingRequests.slice(0, 5).map((r) => (
+                  <div
+                    key={r.id}
+                    className={`flex flex-col gap-2.5 border-l-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
+                      r.urgent ? 'border-l-red-700 bg-red-50/30' : 'border-l-transparent'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {r.urgent && (
+                          <span className="inline-flex items-center gap-1 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                            <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
+                          </span>
+                        )}
+                        <span className="font-mono text-sm font-bold text-ink-charcoal">{r.styleCode}</span>
+                        <span className="text-xs font-medium text-zinc-700">{r.groupSize}</span>
+                        <span className="font-mono text-xs font-bold text-ink-cobalt tabular-nums">
+                          {r.framesCount} khung
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-xs text-ink-muted">
+                        {r.customer}, {r.machine} - Cần trước{' '}
+                        <span className="font-mono font-semibold text-ink-charcoal">
+                          {r.neededDate} {r.neededTime ?? ''}
+                        </span>
+                      </div>
+                    </div>
                     <button
                       type="button"
                       onClick={() => scheduleRequest(r.id, TODAY, 'CA_2')}
@@ -471,74 +1621,64 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                     >
                       Xếp hôm nay (Ca 2)
                     </button>
-                  )}
-                </div>
-              ))
-            )}
-          </div>
-        </section>
-
-        {/* Disposals + Unchecked */}
-        <div className="space-y-5">
-          <section className="rounded-[2px] border border-ink-border bg-white">
-            <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
-              <h3 className="text-sm font-bold text-ink-charcoal">
-                Đề nghị hủy khung chờ duyệt ({pendingDisposals.length})
-              </h3>
-              <button
-                type="button"
-                onClick={() => onNavigate('disposal')}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
-              >
-                Xem quy trình duyệt <ArrowRight size={14} aria-hidden="true" />
-              </button>
-            </div>
-            <div className="divide-y divide-zinc-200">
-              {pendingDisposals.slice(0, 3).map((d) => (
-                <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`rounded-[2px] px-1.5 py-0.5 text-[11px] font-bold ${
-                          d.condition === 'OK'
-                            ? 'bg-amber-100 text-amber-950'
-                            : 'bg-red-100 text-red-800'
-                        }`}
-                      >
-                        Khung {d.condition}
-                      </span>
-                      <span className="font-mono text-sm font-bold text-ink-charcoal">{d.styleCode}</span>
-                      <span className="text-xs text-ink-muted">{d.groupSize}</span>
-                    </div>
-                    <div title={d.reason} className="mt-0.5 truncate text-xs text-zinc-600">
-                      {d.reason}
-                    </div>
                   </div>
-                  <div className="shrink-0 text-right">
-                    <span className="inline-block rounded-[2px] bg-ink-well px-2 py-0.5 text-[11px] font-semibold text-zinc-800">
-                      {d.status === 'CHO_DUYET_NG'
-                        ? 'Chờ TT canh khung'
-                        : d.status === 'CHO_DUYET_OK'
-                          ? 'Chờ Kế hoạch (3T)'
-                          : 'Chờ gỡ bản thu hồi khung'}
-                    </span>
-                    {d.condition === 'OK' && (d.hoursWaiting ?? 0) >= 24 && (
-                      <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-red-700">
-                        <ClockCountdown size={12} aria-hidden="true" /> Quá 24h (giữ khung)
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </section>
 
-          <section className="rounded-[2px] border border-amber-300 border-l-2 border-l-amber-600 bg-amber-50/60 p-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-amber-950">
-                Mã sắp lên máy chưa kiểm kho ({uncheckedDemands.length})
-              </h3>
-              {perms.allowedTabs.includes('inspection') && (
+          <div className="space-y-5">
+            <section className="rounded-[2px] border border-ink-border bg-white">
+              <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
+                <h2 className="text-sm font-bold text-ink-charcoal">
+                  Đề nghị hủy khung mở ({pendingDisposals.length})
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('disposal')}
+                  className="ink-link-arrow inline-flex items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
+                >
+                  Xem quy trình duyệt <ArrowRight size={14} aria-hidden="true" />
+                </button>
+              </div>
+              <div className="divide-y divide-zinc-200">
+                {pendingDisposals.length === 0 ? (
+                  <div className="p-5 text-center text-sm text-ink-muted">
+                    Không có phiếu hủy khung đang mở.
+                  </div>
+                ) : (
+                  pendingDisposals.slice(0, 3).map((d) => (
+                    <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`rounded-[2px] px-1.5 py-0.5 text-[11px] font-bold ${
+                              d.condition === 'OK' ? 'bg-amber-100 text-amber-950' : 'bg-red-100 text-red-800'
+                            }`}
+                          >
+                            Khung {d.condition}
+                          </span>
+                          <span className="font-mono text-sm font-bold text-ink-charcoal">{d.styleCode}</span>
+                          <span className="text-xs text-ink-muted">{d.groupSize}</span>
+                        </div>
+                        <div title={d.reason} className="mt-0.5 truncate text-xs text-zinc-600">
+                          {d.reason}
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-[2px] bg-ink-well px-2 py-0.5 text-[11px] font-semibold text-zinc-800">
+                        {getDisposalStatusLabel(d)}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+
+            <section className="rounded-[2px] border border-amber-300 border-l-2 border-l-amber-600 bg-amber-50/60 p-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-amber-950">
+                  Mã sắp lên máy chưa kiểm kho ({uncheckedDemands.length})
+                </h2>
                 <button
                   type="button"
                   onClick={() => onNavigate('inspection')}
@@ -546,27 +1686,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                 >
                   Vào kiểm kho <ArrowRight size={14} aria-hidden="true" />
                 </button>
-              )}
-            </div>
-            <div className="mt-2.5 divide-y divide-amber-200 rounded-[2px] border border-amber-200 bg-white">
-              {uncheckedDemands.map((d) => (
-                <div
-                  key={d.id}
-                  className="flex items-center justify-between px-3 py-2 text-xs"
-                >
-                  <div>
-                    <span className="font-mono font-bold text-ink-charcoal">{d.styleCode}</span>
-                    <span className="ml-2 text-zinc-700">{d.customer} ({d.machine})</span>
+              </div>
+              <div className="mt-2.5 divide-y divide-amber-200 rounded-[2px] border border-amber-200 bg-white">
+                {uncheckedDemands.length === 0 ? (
+                  <div className="p-4 text-center text-xs text-ink-muted">
+                    Không có mã nào chưa kiểm kho.
                   </div>
-                  <div className="font-mono font-semibold text-amber-900">
-                    {d.productionDate}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
+                ) : (
+                  uncheckedDemands.slice(0, 4).map((d) => (
+                    <div key={d.id} className="flex items-center justify-between px-3 py-2 text-xs">
+                      <div>
+                        <span className="font-mono font-bold text-ink-charcoal">{d.styleCode}</span>
+                        <span className="ml-2 text-zinc-700">{d.customer} ({d.machine})</span>
+                      </div>
+                      <div className="font-mono font-semibold text-amber-900">
+                        {d.productionDate || 'Chưa gắn ngày'}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

@@ -1,9 +1,10 @@
 export type UserRole =
   | 'CANH_KHUNG_LEAD'   // Tổ trưởng phòng canh khung bản
   | 'SX_LEAD'           // Tổ trưởng sản xuất (tổ in - kiêm kiểm kho & gỡ bản thu hồi khung)
-  | 'PLANNER'           // Kế hoạch (duy nhất sửa KHSX, duyệt hủy OK)
+  | 'PLANNER'           // Kế hoạch (sửa KHSX, duyệt hủy OK)
   | 'SAMPLE_TEAM'       // Phòng mẫu / phát triển mẫu
-  | 'MANAGER';          // Quản lý xưởng / BGĐ
+  | 'MANAGER'          // Quản lý xưởng / BGĐ
+  | 'ADMIN';           // Quản trị hệ thống
 
 export interface RoleMeta {
   id: UserRole;
@@ -15,6 +16,8 @@ export interface RoleMeta {
 }
 
 export type WorkOrderType = 'SAN_XUAT' | 'MAU' | 'AD_HOC';
+
+export type ImportSource = 'ke-hoach' | 'phong-bang' | 'phat-trien-mau';
 
 export type InspectionStatus = 'CHUA_KIEM' | 'DU_KHUNG' | 'CAN_CANH';
 
@@ -52,7 +55,7 @@ export interface DemandOrder {
   productionDate: string;  // Ngày lên máy theo KHSX (YYYY-MM-DD)
   productionTime: string;  // Giờ lên máy, vd 08:00
   neededDate: string;      // Ngày cần khung = productionDate - bufferDays (D-1)
-  quantity: number;        // Số lượng áo
+  quantity?: number;       // Số lượng áo, nếu nguồn cung cấp
   type: 'SAN_XUAT' | 'MAU';
   orderCancelled?: boolean; // EC-KB-09: Đơn hàng bị hủy
   owner?: string;          // Người phụ trách (cho hàng Mẫu)
@@ -177,4 +180,36 @@ export interface SystemSettings {
   sampleMaxPercent: number;     // Giới hạn năng lực cho mẫu (BR-KB-12), vd 20% = 10 khung
   bufferDays: number;           // D-1 (cấu hình được)
   reorderWindowMonths: number;  // 3 tháng (BR-KB-14)
+}
+
+export interface AccountPermissionOverrides {
+  allowedTabs?: string[];
+  canCreateAdHoc?: boolean;
+  canInspectWarehouse?: boolean;
+  canEditKhsx?: boolean;
+  canSchedulePrep?: boolean;
+  canApproveOvertime?: boolean;
+  canCreateDisposal?: boolean;
+  canApproveNgDisposal?: boolean;
+  canApproveOkDisposal?: boolean;
+  canExecuteDisposal?: boolean;
+  canUploadSample?: boolean;
+  canConfigSampleCap?: boolean;
+  canExportSchedule?: boolean;
+  canViewAllNotifications?: boolean;
+  canManageAccounts?: boolean;
+}
+
+export interface UserAccount {
+  id: string;
+  username: string;
+  passwordHash: string;
+  displayName: string;
+  department: string;
+  role: UserRole;
+  active: boolean;
+  isRootAdmin?: boolean;
+  customPermissions?: AccountPermissionOverrides;
+  createdAt: string;
+  lastLoginAt?: string;
 }
