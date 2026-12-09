@@ -38,7 +38,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     >
       <div
         ref={dialogRef}
-        className="ink-modal-in w-full max-w-md overflow-hidden rounded-lg border border-ink-border bg-white shadow-2xl"
+        className="ink-modal-in w-full max-w-md overflow-hidden rounded-2xl border border-ink-border bg-white shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3 border-b border-ink-border bg-ink-paper px-4 py-3.5">
           <div className="flex items-center gap-2">
@@ -63,7 +63,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         </div>
 
         <div className="px-4 py-4">
-          <p id="confirm-dialog-desc" className="text-sm leading-relaxed text-zinc-700">
+          <p id="confirm-dialog-desc" className="text-sm leading-relaxed text-slate-700">
             {description}
           </p>
         </div>
@@ -72,14 +72,14 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="min-h-[38px] rounded-lg border border-ink-border bg-white px-3.5 py-1.5 text-xs font-semibold text-ink-charcoal transition-colors hover:bg-ink-well"
+            className="min-h-9 rounded-lg border border-ink-border bg-white px-3.5 py-1.5 text-xs font-semibold text-ink-charcoal transition-colors hover:bg-ink-well"
           >
             {cancelLabel}
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className={`min-h-[38px] rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white transition-colors ${
+            className={`min-h-9 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white transition-colors ${
               danger ? 'bg-red-700 hover:bg-red-800' : 'bg-ink-cobalt hover:bg-ink-cobalt-hover'
             }`}
           >

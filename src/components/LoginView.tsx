@@ -107,7 +107,7 @@ export const LoginView: React.FC = () => {
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-ink-cobalt px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-ink-cobalt-hover disabled:opacity-60"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-ink-cobalt px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-ink-cobalt-hover disabled:opacity-60"
             >
               <SignIn size={17} weight="bold" aria-hidden="true" />
               {submitting ? 'Đang đăng nhập...' : 'Đăng nhập'}

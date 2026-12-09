@@ -221,7 +221,7 @@ export const ReportsView: React.FC = () => {
                 className={`rounded-lg px-2.5 py-1.5 transition-colors ${
                   periodMode === opt.id
                     ? 'bg-ink-cobalt text-white'
-                    : 'text-zinc-700 hover:bg-white'
+                    : 'text-slate-700 hover:bg-white'
                 }`}
               >
                 {opt.label}
@@ -233,7 +233,7 @@ export const ReportsView: React.FC = () => {
         <div className="flex flex-wrap items-end gap-3 border-t border-ink-border pt-3">
           {(periodMode === 'DAY' || periodMode === 'WEEK') && (
             <div>
-              <label htmlFor="export-date" className="mb-1 block text-xs font-semibold text-zinc-700">
+              <label htmlFor="export-date" className="mb-1 block text-xs font-semibold text-slate-700">
                 {periodMode === 'DAY' ? 'Chọn ngày' : 'Chọn ngày thuộc tuần cần xuất'}
               </label>
               <input
@@ -248,7 +248,7 @@ export const ReportsView: React.FC = () => {
 
           {periodMode === 'MONTH' && (
             <div>
-              <label htmlFor="export-month" className="mb-1 block text-xs font-semibold text-zinc-700">
+              <label htmlFor="export-month" className="mb-1 block text-xs font-semibold text-slate-700">
                 Chọn tháng
               </label>
               <input
@@ -264,7 +264,7 @@ export const ReportsView: React.FC = () => {
           {periodMode === 'MULTI_MONTH' && (
             <>
               <div>
-                <label htmlFor="export-from-month" className="mb-1 block text-xs font-semibold text-zinc-700">
+                <label htmlFor="export-from-month" className="mb-1 block text-xs font-semibold text-slate-700">
                   Từ tháng
                 </label>
                 <input
@@ -276,7 +276,7 @@ export const ReportsView: React.FC = () => {
                 />
               </div>
               <div>
-                <label htmlFor="export-to-month" className="mb-1 block text-xs font-semibold text-zinc-700">
+                <label htmlFor="export-to-month" className="mb-1 block text-xs font-semibold text-slate-700">
                   Đến tháng
                 </label>
                 <input
@@ -294,7 +294,7 @@ export const ReportsView: React.FC = () => {
                     setFromMonth(shiftMonth(currentYm, -2));
                     setToMonth(currentYm);
                   }}
-                  className="h-10 rounded-lg border border-ink-border bg-ink-paper px-2.5 text-xs font-semibold text-zinc-700 hover:bg-ink-well"
+                  className="h-10 rounded-lg border border-ink-border bg-ink-paper px-2.5 text-xs font-semibold text-slate-700 hover:bg-ink-well"
                 >
                   3 tháng
                 </button>
@@ -304,7 +304,7 @@ export const ReportsView: React.FC = () => {
                     setFromMonth(shiftMonth(currentYm, -5));
                     setToMonth(currentYm);
                   }}
-                  className="h-10 rounded-lg border border-ink-border bg-ink-paper px-2.5 text-xs font-semibold text-zinc-700 hover:bg-ink-well"
+                  className="h-10 rounded-lg border border-ink-border bg-ink-paper px-2.5 text-xs font-semibold text-slate-700 hover:bg-ink-well"
                 >
                   6 tháng
                 </button>
@@ -315,7 +315,7 @@ export const ReportsView: React.FC = () => {
                     setFromMonth(`${y}-01`);
                     setToMonth(`${y}-12`);
                   }}
-                  className="h-10 rounded-lg border border-ink-border bg-ink-paper px-2.5 text-xs font-semibold text-zinc-700 hover:bg-ink-well"
+                  className="h-10 rounded-lg border border-ink-border bg-ink-paper px-2.5 text-xs font-semibold text-slate-700 hover:bg-ink-well"
                 >
                   Cả năm
                 </button>
@@ -332,7 +332,7 @@ export const ReportsView: React.FC = () => {
               type="button"
               disabled={exporting}
               onClick={handleExportExcel}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-emerald-800 disabled:opacity-55"
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-emerald-800 disabled:opacity-55"
             >
               <FileXls size={17} weight="bold" aria-hidden="true" />
               {exporting ? 'Đang trích xuất...' : 'Xuất Excel'}
@@ -481,7 +481,7 @@ export const ReportsView: React.FC = () => {
           </span>
         </div>
         {/* Mobile Stacked Cards (< md) */}
-        <div className="divide-y divide-zinc-200 md:hidden">
+        <div className="divide-y divide-slate-200 md:hidden">
           {auditLogs.length === 0 ? (
             <div className="p-5 text-center text-xs text-ink-muted">Chưa có bản ghi nhật ký nào.</div>
           ) : (
@@ -493,9 +493,9 @@ export const ReportsView: React.FC = () => {
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate font-semibold text-ink-charcoal">{log.actor}</span>
-                  <span className="shrink-0 font-mono font-semibold text-zinc-700">{log.entity}</span>
+                  <span className="shrink-0 font-mono font-semibold text-slate-700">{log.entity}</span>
                 </div>
-                <p className="text-zinc-700 leading-relaxed">{log.detail}</p>
+                <p className="text-slate-700 leading-relaxed">{log.detail}</p>
               </div>
             ))
           )}
@@ -504,7 +504,7 @@ export const ReportsView: React.FC = () => {
         <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[760px] border-collapse text-left text-[13px]">
             <thead>
-              <tr className="border-b border-ink-border bg-ink-paper text-xs font-semibold text-zinc-700">
+              <tr className="border-b border-ink-border bg-ink-paper text-xs font-semibold text-slate-700">
                 <th className="px-4 py-3 whitespace-nowrap">Thời điểm</th>
                 <th className="px-4 py-3 whitespace-nowrap">Người thực hiện</th>
                 <th className="px-4 py-3 whitespace-nowrap">Hành động</th>
@@ -512,7 +512,7 @@ export const ReportsView: React.FC = () => {
                 <th className="px-4 py-3">Chi tiết</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-200/80">
+            <tbody className="divide-y divide-slate-200/80">
               {auditLogs.map((log) => (
                 <tr key={log.id} className="hover:bg-ink-paper/50">
                   <td className="px-4 py-3 align-middle font-mono text-xs text-ink-muted whitespace-nowrap">{log.timestamp}</td>
@@ -522,7 +522,7 @@ export const ReportsView: React.FC = () => {
                   </td>
                   <td className="px-4 py-3 align-middle font-semibold text-ink-cobalt whitespace-nowrap">{log.action}</td>
                   <td className="px-4 py-3 align-middle font-mono font-semibold text-ink-charcoal whitespace-nowrap">{log.entity}</td>
-                  <td className="px-4 py-3 align-middle text-zinc-700">{log.detail}</td>
+                  <td className="px-4 py-3 align-middle text-slate-700">{log.detail}</td>
                 </tr>
               ))}
             </tbody>

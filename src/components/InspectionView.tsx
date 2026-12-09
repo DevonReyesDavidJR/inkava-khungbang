@@ -348,7 +348,7 @@ export const InspectionView: React.FC = () => {
                   setFilterMode(f.id as typeof filterMode);
                   if (f.id !== 'THIS_WEEK') setSelectedWeekDay(null);
                 }}
-                className={`min-h-[36px] rounded-lg border px-3 py-1 text-xs font-semibold transition-colors ${
+                className={`min-h-9 rounded-lg border px-3 py-1 text-xs font-semibold transition-colors ${
                   filterMode === f.id
                     ? 'border-ink-cobalt bg-ink-cobalt text-white'
                     : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
@@ -526,7 +526,7 @@ export const InspectionView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => openInspectModal(demand, techName)}
-                            className={`inline-flex min-h-[38px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                            className={`inline-flex min-h-9 w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors ${
                               status.kind === 'AWAITING'
                                 ? 'bg-emerald-700 text-white hover:bg-emerald-800'
                                 : status.kind === 'DONE'
@@ -641,7 +641,7 @@ export const InspectionView: React.FC = () => {
                         [item.key]: !prev[item.key],
                       }))
                     }
-                    className={`flex min-h-[46px] w-full items-center gap-3 px-5 py-2.5 text-left text-sm transition-colors ${
+                    className={`flex min-h-11 w-full items-center gap-3 px-5 py-2.5 text-left text-sm transition-colors ${
                       isOk ? 'bg-emerald-50/70 text-emerald-950' : 'bg-white text-ink-charcoal hover:bg-ink-paper'
                     }`}
                   >
@@ -698,7 +698,7 @@ export const InspectionView: React.FC = () => {
                     </label>
                   </div>
                 </div>
-                <label className="flex min-h-[38px] items-center justify-between gap-2 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-950">
+                <label className="flex min-h-9 items-center justify-between gap-2 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-950">
                   <span>Khung cũ bị hỏng / rách (tự động xếp kho chờ hủy bên Phòng bản)</span>
                   <input
                     type="checkbox"
@@ -722,7 +722,7 @@ export const InspectionView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setInspectingDemand(null)}
-                className="min-h-[42px] rounded-lg border border-ink-border bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-ink-well"
+                className="min-h-10 rounded-lg border border-ink-border bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-ink-well"
               >
                 Hủy
               </button>
@@ -730,7 +730,7 @@ export const InspectionView: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleConfirmAllReady}
-                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-800"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-800"
                 >
                   <CheckCircle size={16} weight="fill" aria-hidden="true" />
                   Xác nhận đủ tất cả ({totalModalFrames}/{totalModalFrames})
@@ -739,7 +739,7 @@ export const InspectionView: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleReportMissingFrames}
-                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-ink-cobalt px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-ink-cobalt-hover"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-ink-cobalt px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-ink-cobalt-hover"
                 >
                   <Wrench size={15} weight="bold" aria-hidden="true" />
                   Báo phòng bảng thiếu {missingCount} khung

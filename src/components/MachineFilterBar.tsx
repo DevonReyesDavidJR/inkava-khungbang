@@ -65,7 +65,7 @@ export const MachineFilterBar: React.FC<MachineFilterBarProps> = ({
             onSelectTech('ALL');
             if (onSelectMachine) onSelectMachine('ALL');
           }}
-          className={`min-h-[30px] rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors ${
+          className={`min-h-8 rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors ${
             selectedTech === 'ALL'
               ? 'border-ink-charcoal bg-ink-charcoal text-white'
               : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
@@ -83,7 +83,7 @@ export const MachineFilterBar: React.FC<MachineFilterBarProps> = ({
               type="button"
               title={group ? `${group.label} - ${group.subtitle} (${group.machines.join(', ')})` : tech}
               onClick={() => handleTechClick(tech)}
-              className={`min-h-[30px] rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors ${
+              className={`min-h-8 rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors ${
                 active
                   ? 'border-ink-cobalt bg-ink-cobalt text-white'
                   : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
@@ -104,7 +104,7 @@ export const MachineFilterBar: React.FC<MachineFilterBarProps> = ({
           <button
             type="button"
             onClick={() => onSelectMachine('ALL')}
-            className={`min-h-[26px] rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold transition-colors ${
+            className={`min-h-7 rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold transition-colors ${
               selectedMachine === 'ALL'
                 ? 'border-ink-cobalt bg-ink-cobalt-soft text-ink-cobalt'
                 : 'border-ink-border bg-white text-slate-600 hover:bg-ink-well'
@@ -119,7 +119,7 @@ export const MachineFilterBar: React.FC<MachineFilterBarProps> = ({
                 key={m}
                 type="button"
                 onClick={() => onSelectMachine(mActive ? 'ALL' : m)}
-                className={`min-h-[26px] rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold transition-colors ${
+                className={`min-h-7 rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold transition-colors ${
                   mActive
                     ? 'border-ink-cobalt bg-ink-cobalt text-white'
                     : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'

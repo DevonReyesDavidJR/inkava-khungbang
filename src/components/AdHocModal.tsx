@@ -386,7 +386,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
                           [frame.key]: !prev[frame.key],
                         }))
                       }
-                      className={`flex min-h-[44px] w-full items-center gap-3 px-3.5 py-2 text-left text-xs transition-colors ${
+                      className={`flex min-h-11 w-full items-center gap-3 px-3.5 py-2 text-left text-xs transition-colors ${
                         checked ? 'bg-red-50/75 text-red-950' : 'hover:bg-ink-paper'
                       }`}
                     >
@@ -475,14 +475,14 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[42px] rounded-lg border border-ink-border bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-ink-well"
+              className="min-h-10 rounded-lg border border-ink-border bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-ink-well"
             >
               Đóng
             </button>
             <button
               type="submit"
               disabled={!canSubmit}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-red-600 px-5 py-2 text-xs font-bold text-white transition-colors hover:bg-red-700 disabled:opacity-45"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-red-600 px-5 py-2 text-xs font-bold text-white transition-colors hover:bg-red-700 disabled:opacity-45"
             >
               <CheckCircle size={16} weight="bold" aria-hidden="true" />
               Gửi đề nghị căng gấp{effectiveCount > 0 ? ` (${effectiveCount} khung)` : ''}

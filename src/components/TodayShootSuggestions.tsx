@@ -197,7 +197,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
             disabled={realtimeSync.loading}
             onClick={() => void triggerRealtimeSync()}
             title="Cập nhật mới nhất từ API khung-can-chup"
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-ink-border bg-white px-2.5 text-xs font-semibold text-ink-charcoal hover:bg-ink-well disabled:opacity-50"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-ink-border bg-white px-2.5 text-xs font-semibold text-ink-charcoal hover:bg-ink-well disabled:opacity-50"
           >
             <ArrowsClockwise size={14} className={realtimeSync.loading ? 'animate-spin' : ''} aria-hidden="true" />
             Làm mới API
@@ -207,7 +207,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
             <button
               type="button"
               onClick={handleAutoScheduleRemaining}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-ink-cobalt px-3 text-xs font-semibold text-white hover:bg-ink-cobalt-hover"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-ink-cobalt px-3 text-xs font-semibold text-white hover:bg-ink-cobalt-hover"
             >
               <CalendarCheck size={15} weight="bold" aria-hidden="true" />
               Tự động xếp thêm ({nextAutoPlan.assignments.length} phiếu)
@@ -252,7 +252,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
       ) : (
         <>
           {/* Mobile Stacked Cards (< md) - Grouped by Style Code */}
-          <div className="divide-y divide-zinc-200 md:hidden">
+          <div className="divide-y divide-slate-200 md:hidden">
             {visibleRows.map((g) => {
               const tier = getPrepTierLabel(g.minPriority);
               const allDone = g.doneFrames >= g.totalFrames && g.totalFrames > 0;
@@ -338,14 +338,14 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                 <col className="w-[18%]" />
               </colgroup>
               <thead>
-                <tr className="border-b border-ink-border bg-ink-paper text-xs font-semibold text-zinc-700">
+                <tr className="border-b border-ink-border bg-ink-paper text-xs font-semibold text-slate-700">
                   <th className="px-3 py-2.5">Mã hàng (REF)</th>
                   <th className="px-3 py-2.5">Các khung rập cần chụp</th>
                   <th className="px-3 py-2.5">Máy / Khách</th>
                   <th className="px-3 py-2.5 text-right">Ưu tiên &amp; trạng thái</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-200">
+              <tbody className="divide-y divide-slate-200">
                 {visibleRows.map((g) => {
                   const tier = getPrepTierLabel(g.minPriority);
                   const allDone = g.doneFrames >= g.totalFrames && g.totalFrames > 0;
@@ -411,7 +411,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                         </div>
                       </td>
                       <td className="px-3 py-2.5 align-middle">
-                        <div className="truncate font-semibold text-zinc-800">{g.machines.join(', ')}</div>
+                        <div className="truncate font-semibold text-slate-800">{g.machines.join(', ')}</div>
                         <div className="truncate text-xs text-ink-muted">{g.customer}</div>
                       </td>
                       <td className="px-3 py-2.5 text-right align-middle">
@@ -424,7 +424,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                                   ? 'bg-ink-cobalt-soft text-ink-cobalt'
                                   : g.minPriority === 2
                                     ? 'bg-amber-100 text-amber-950'
-                                    : 'bg-zinc-100 text-zinc-800'
+                                    : 'bg-slate-100 text-slate-800'
                             }`}
                           >
                             {tier}

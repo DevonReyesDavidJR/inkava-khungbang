@@ -184,7 +184,7 @@ export const AccountsView: React.FC = () => {
         <button
           type="button"
           onClick={() => setCreateOpen((v) => !v)}
-          className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-4 py-2 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-ink-cobalt-hover"
+          className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-4 py-2 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-ink-cobalt-hover"
         >
           <UserPlus size={17} weight="bold" aria-hidden="true" />
           Tạo tài khoản nhân viên
@@ -227,7 +227,7 @@ export const AccountsView: React.FC = () => {
           </div>
           <form onSubmit={handleCreateSubmit} className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
             <div>
-              <label htmlFor="acc-username" className="mb-1 block text-xs font-semibold text-zinc-700">
+              <label htmlFor="acc-username" className="mb-1 block text-xs font-semibold text-slate-700">
                 Mã nhân viên *
               </label>
               <input
@@ -242,7 +242,7 @@ export const AccountsView: React.FC = () => {
             </div>
 
             <div>
-              <label htmlFor="acc-password" className="mb-1 block text-xs font-semibold text-zinc-700">
+              <label htmlFor="acc-password" className="mb-1 block text-xs font-semibold text-slate-700">
                 Mật khẩu khởi tạo *
               </label>
               <input
@@ -258,7 +258,7 @@ export const AccountsView: React.FC = () => {
             </div>
 
             <div>
-              <label htmlFor="acc-role" className="mb-1 block text-xs font-semibold text-zinc-700">
+              <label htmlFor="acc-role" className="mb-1 block text-xs font-semibold text-slate-700">
                 Chức vụ / Nhóm quyền *
               </label>
               <select
@@ -280,7 +280,7 @@ export const AccountsView: React.FC = () => {
             </div>
 
             <div>
-              <label htmlFor="acc-display" className="mb-1 block text-xs font-semibold text-zinc-700">
+              <label htmlFor="acc-display" className="mb-1 block text-xs font-semibold text-slate-700">
                 Chức danh hiển thị *
               </label>
               <input
@@ -295,7 +295,7 @@ export const AccountsView: React.FC = () => {
             </div>
 
             <div>
-              <label htmlFor="acc-dept" className="mb-1 block text-xs font-semibold text-zinc-700">
+              <label htmlFor="acc-dept" className="mb-1 block text-xs font-semibold text-slate-700">
                 Bộ phận
               </label>
               <input
@@ -356,12 +356,12 @@ export const AccountsView: React.FC = () => {
         </div>
 
         {/* Mobile Stacked Cards (< md) */}
-        <div className="divide-y divide-zinc-200 md:hidden">
+        <div className="divide-y divide-slate-200 md:hidden">
           {accounts.map((acc) => {
             const eff = resolvePermissions(acc.role, acc.customPermissions);
             const isSelf = currentUser?.id === acc.id;
             return (
-              <div key={acc.id} className={`space-y-2.5 p-3.5 ${!acc.active ? 'bg-zinc-50 opacity-75' : ''}`}>
+              <div key={acc.id} className={`space-y-2.5 p-3.5 ${!acc.active ? 'bg-slate-50 opacity-75' : ''}`}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -399,7 +399,7 @@ export const AccountsView: React.FC = () => {
                       setResetPwdTarget(acc);
                       setResetPwdValue('');
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-ink-border bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-700"
+                    className="inline-flex items-center gap-1 rounded-lg border border-ink-border bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700"
                   >
                     <Key size={13} aria-hidden="true" /> Mật khẩu
                   </button>
@@ -411,7 +411,7 @@ export const AccountsView: React.FC = () => {
                           const res = await toggleAccountActive(acc.id);
                           if (!res.ok) setFeedback({ type: 'error', text: res.error ?? 'Lỗi' });
                         }}
-                        className="inline-flex items-center rounded-lg border border-ink-border bg-white p-1.5 text-zinc-700"
+                        className="inline-flex items-center rounded-lg border border-ink-border bg-white p-1.5 text-slate-700"
                         aria-label={acc.active ? 'Khóa tài khoản' : 'Mở khóa tài khoản'}
                       >
                         {acc.active ? <LockSimple size={15} aria-hidden="true" /> : <LockSimpleOpen size={15} aria-hidden="true" />}
@@ -437,7 +437,7 @@ export const AccountsView: React.FC = () => {
         <div className="hidden overflow-x-auto md:block">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
-              <tr className="border-b border-ink-border bg-ink-paper text-xs font-semibold text-zinc-700">
+              <tr className="border-b border-ink-border bg-ink-paper text-xs font-semibold text-slate-700">
                 <th className="px-4 py-3 whitespace-nowrap">Mã nhân viên</th>
                 <th className="px-4 py-3">Chức danh &amp; Bộ phận</th>
                 <th className="px-4 py-3 whitespace-nowrap">Nhóm quyền</th>
@@ -446,12 +446,12 @@ export const AccountsView: React.FC = () => {
                 <th className="px-4 py-3 text-right whitespace-nowrap">Thao tác</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-200">
+            <tbody className="divide-y divide-slate-200">
               {accounts.map((acc) => {
                 const eff = resolvePermissions(acc.role, acc.customPermissions);
                 const isSelf = currentUser?.id === acc.id;
                 return (
-                  <tr key={acc.id} className={!acc.active ? 'bg-zinc-50 opacity-75' : 'hover:bg-ink-paper/50'}>
+                  <tr key={acc.id} className={!acc.active ? 'bg-slate-50 opacity-75' : 'hover:bg-ink-paper/50'}>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
                         <span className="font-mono font-bold text-ink-charcoal">{acc.username}</span>
@@ -509,7 +509,7 @@ export const AccountsView: React.FC = () => {
                             setResetPwdValue('');
                           }}
                           title="Đặt lại mật khẩu"
-                          className="inline-flex items-center gap-1 rounded-lg border border-ink-border bg-white px-2 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-ink-well"
+                          className="inline-flex items-center gap-1 rounded-lg border border-ink-border bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-ink-well"
                         >
                           <Key size={14} aria-hidden="true" />
                           Mật khẩu
@@ -523,7 +523,7 @@ export const AccountsView: React.FC = () => {
                                 if (!res.ok) setFeedback({ type: 'error', text: res.error ?? 'Lỗi' });
                               }}
                               title={acc.active ? 'Khóa tài khoản' : 'Mở khóa tài khoản'}
-                              className="inline-flex items-center rounded-lg border border-ink-border bg-white p-1.5 text-zinc-700 hover:bg-ink-well"
+                              className="inline-flex items-center rounded-lg border border-ink-border bg-white p-1.5 text-slate-700 hover:bg-ink-well"
                             >
                               {acc.active ? (
                                 <LockSimple size={15} aria-hidden="true" />
@@ -561,7 +561,7 @@ export const AccountsView: React.FC = () => {
           aria-modal="true"
           aria-labelledby="perm-modal-title"
         >
-          <div className="ink-modal-in flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-ink-border bg-white shadow-2xl">
+          <div className="ink-modal-in flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-ink-border bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-ink-border bg-tech-bar px-4 py-3 text-white">
               <div>
                 <h2 id="perm-modal-title" className="text-sm font-bold">
@@ -586,7 +586,7 @@ export const AccountsView: React.FC = () => {
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <label htmlFor="edit-display" className="mb-1 block text-xs font-semibold text-zinc-700">
+                  <label htmlFor="edit-display" className="mb-1 block text-xs font-semibold text-slate-700">
                     Chức danh hiển thị
                   </label>
                   <input
@@ -598,7 +598,7 @@ export const AccountsView: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label htmlFor="edit-dept" className="mb-1 block text-xs font-semibold text-zinc-700">
+                  <label htmlFor="edit-dept" className="mb-1 block text-xs font-semibold text-slate-700">
                     Bộ phận
                   </label>
                   <input
@@ -610,7 +610,7 @@ export const AccountsView: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label htmlFor="edit-role" className="mb-1 block text-xs font-semibold text-zinc-700">
+                  <label htmlFor="edit-role" className="mb-1 block text-xs font-semibold text-slate-700">
                     Nhóm quyền bộ phận
                   </label>
                   <select
@@ -618,7 +618,7 @@ export const AccountsView: React.FC = () => {
                     value={editRole}
                     disabled={editingAccount.isRootAdmin}
                     onChange={(e) => applyRolePresetToEditor(e.target.value as UserRole)}
-                    className="h-9 w-full rounded-lg border border-ink-border bg-white px-2.5 text-sm disabled:bg-zinc-100"
+                    className="h-9 w-full rounded-lg border border-ink-border bg-white px-2.5 text-sm disabled:bg-slate-100"
                   >
                     {ASSIGNABLE_ROLES.map((r) => (
                       <option key={r} value={r}>
@@ -705,14 +705,14 @@ export const AccountsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setEditingAccount(null)}
-                className="min-h-[38px] rounded-lg border border-ink-border bg-white px-4 py-1.5 text-xs font-semibold text-ink-charcoal hover:bg-ink-well"
+                className="min-h-9 rounded-lg border border-ink-border bg-white px-4 py-1.5 text-xs font-semibold text-ink-charcoal hover:bg-ink-well"
               >
                 Hủy
               </button>
               <button
                 type="button"
                 onClick={handleSavePermissions}
-                className="min-h-[38px] rounded-lg bg-ink-cobalt px-4 py-1.5 text-xs font-semibold text-white hover:bg-ink-cobalt-hover"
+                className="min-h-9 rounded-lg bg-ink-cobalt px-4 py-1.5 text-xs font-semibold text-white hover:bg-ink-cobalt-hover"
               >
                 Lưu phân quyền
               </button>
@@ -731,7 +731,7 @@ export const AccountsView: React.FC = () => {
         >
           <form
             onSubmit={handleResetPasswordSubmit}
-            className="ink-modal-in w-full max-w-sm overflow-hidden rounded-lg border border-ink-border bg-white shadow-2xl"
+            className="ink-modal-in w-full max-w-sm overflow-hidden rounded-2xl border border-ink-border bg-white shadow-2xl"
           >
             <div className="border-b border-ink-border bg-ink-paper px-4 py-3">
               <h2 id="reset-pwd-title" className="text-sm font-bold text-ink-charcoal">
@@ -739,7 +739,7 @@ export const AccountsView: React.FC = () => {
               </h2>
             </div>
             <div className="p-4">
-              <label htmlFor="reset-pwd-input" className="mb-1 block text-xs font-semibold text-zinc-700">
+              <label htmlFor="reset-pwd-input" className="mb-1 block text-xs font-semibold text-slate-700">
                 Mật khẩu mới (tối thiểu 4 ký tự)
               </label>
               <input
@@ -756,13 +756,13 @@ export const AccountsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setResetPwdTarget(null)}
-                className="min-h-[36px] rounded-lg border border-ink-border bg-white px-3 text-xs font-semibold text-ink-charcoal"
+                className="min-h-9 rounded-lg border border-ink-border bg-white px-3 text-xs font-semibold text-ink-charcoal"
               >
                 Hủy
               </button>
               <button
                 type="submit"
-                className="min-h-[36px] rounded-lg bg-ink-cobalt px-3.5 text-xs font-semibold text-white hover:bg-ink-cobalt-hover"
+                className="min-h-9 rounded-lg bg-ink-cobalt px-3.5 text-xs font-semibold text-white hover:bg-ink-cobalt-hover"
               >
                 Cập nhật mật khẩu
               </button>

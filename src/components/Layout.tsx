@@ -490,7 +490,7 @@ export const Layout: React.FC<LayoutProps> = ({
                     href={`#${item.id}`}
                     aria-current={active ? 'page' : undefined}
                     onClick={(e) => handleNavClick(e, item.id)}
-                    className={`flex min-h-[44px] w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-semibold ${
+                    className={`flex min-h-11 w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-semibold ${
                       active
                         ? 'bg-ink-cobalt-soft text-ink-cobalt'
                         : 'text-slate-700 hover:bg-ink-paper'
@@ -516,7 +516,7 @@ export const Layout: React.FC<LayoutProps> = ({
                     setMobileNavOpen(false);
                     onOpenAdHoc();
                   }}
-                  className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-3 py-2 text-sm font-bold text-white"
+                  className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-3 py-2 text-sm font-bold text-white"
                 >
                   <Siren size={18} weight="fill" aria-hidden="true" />
                   <span>Báo in khẩn</span>
@@ -534,7 +534,7 @@ export const Layout: React.FC<LayoutProps> = ({
                         href={`#${item.id}`}
                         aria-current={active ? 'page' : undefined}
                         onClick={(e) => handleNavClick(e, item.id)}
-                        className={`flex min-h-[42px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-semibold ${
+                        className={`flex min-h-10 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-semibold ${
                           active
                             ? 'bg-ink-cobalt-soft text-ink-cobalt'
                             : 'text-slate-600 hover:bg-ink-paper'
@@ -568,7 +568,7 @@ export const Layout: React.FC<LayoutProps> = ({
               href={`#${item.id}`}
               aria-current={active ? 'page' : undefined}
               onClick={(e) => handleNavClick(e, item.id)}
-              className={`relative flex min-w-0 flex-1 min-h-[58px] flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] font-semibold transition-colors ${
+              className={`relative flex min-w-0 flex-1 min-h-14 flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] font-semibold transition-colors ${
                 active ? 'text-ink-cobalt' : 'text-slate-500 active:bg-ink-paper'
               }`}
             >
@@ -594,7 +594,7 @@ export const Layout: React.FC<LayoutProps> = ({
             type="button"
             onClick={() => setMobileNavOpen(true)}
             aria-label="Mở thêm mục điều hướng"
-            className="flex min-w-0 flex-1 min-h-[58px] flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] font-semibold text-slate-500 active:bg-ink-paper"
+            className="flex min-w-0 flex-1 min-h-14 flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] font-semibold text-slate-500 active:bg-ink-paper"
           >
             <List size={20} aria-hidden="true" />
             <span className="max-w-full truncate leading-none">Thêm</span>
