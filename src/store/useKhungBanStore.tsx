@@ -43,6 +43,12 @@ import { getVietnamDate, suggestPrepSchedule, type PrepAssignment } from '../uti
 
 const STORAGE_KEY = 'ink_p2_khung_ban_v08_live_data';
 
+let uidSeq = 0;
+function nextUid(prefix: string): string {
+  uidSeq = (uidSeq + 1) % 10000;
+  return `${prefix}-${Date.now().toString(36).slice(-4).toUpperCase()}${String(uidSeq).padStart(2, '0')}`;
+}
+
 export interface KhungBanState {
   currentRole: UserRole;
   settings: SystemSettings;
@@ -481,6 +487,28 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [state]);
 
+  // Cross-tab instant sync: when another tab updates STORAGE_KEY, reflect operational changes immediately
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== STORAGE_KEY || !e.newValue) return;
+      try {
+        const incoming = JSON.parse(e.newValue) as Partial<KhungBanState>;
+        if (!incoming || !Array.isArray(incoming.requests)) return;
+        applyingRemoteRef.current = true;
+        setState((prev) => ({
+          ...prev,
+          ...incoming,
+          shortageAlerts: Array.isArray(incoming.shortageAlerts) ? incoming.shortageAlerts : prev.shortageAlerts ?? [],
+          currentRole: prev.currentRole,
+        }));
+      } catch {
+        // ignore malformed storage payloads
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   // Online Server Sync: initial hydrate + periodic polling (when VITE_DATA_MODE=api)
   useEffect(() => {
     if (!apiMode || !currentUser) return;
@@ -550,7 +578,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     notif?: Omit<AppNotification, 'id' | 'createdAt' | 'read'>
   ): Pick<KhungBanState, 'auditLogs' | 'notifications'> => {
     const newLog: AuditLogEntry = {
-      id: `LOG-${Date.now().toString().slice(-5)}`,
+      id: nextUid('LOG'),
       timestamp: nowFullStr(),
       actor: ROLES[prev.currentRole].userName,
       role: prev.currentRole,
@@ -559,7 +587,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const nextNotifs = notif
       ? [
           {
-            id: `NOTIF-${Date.now().toString().slice(-5)}`,
+            id: nextUid('NOTIF'),
             createdAt: nowStr(),
             read: false,
             ...notif,
@@ -955,7 +983,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           title: `Đã căng xong: ${req.styleCode} (${req.groupSize})`,
           message: `Tổ căng khung đã báo hoàn tất ${req.framesCount} khung. Vui lòng kiểm tra thực tế tại kho trước khi xác nhận Đủ khung.`,
           severity: 'SUCCESS',
-          targetRoles: ['SX_LEAD', 'SAMPLE_TEAM'],
+          targetRoles: ['SX_LEAD', 'PLANNER', 'SAMPLE_TEAM'],
           category: 'PROGRESS',
         }
       );
@@ -1191,11 +1219,21 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             }
       );
 
-      const extra = pushLogAndNotif(prev, {
-        action: 'Xác nhận Đã hủy (Gỡ bản thu hồi khung)',
-        entity: `${target.id} / ${target.styleCode}`,
-        detail: `${ROLES[prev.currentRole].userName} xác nhận đã gỡ bản và giữ lại khung nhôm tái sử dụng.`,
-      });
+      const extra = pushLogAndNotif(
+        prev,
+        {
+          action: 'Xác nhận Đã hủy (Gỡ bản thu hồi khung)',
+          entity: `${target.id} / ${target.styleCode}`,
+          detail: `${ROLES[prev.currentRole].userName} xác nhận đã gỡ bản và giữ lại khung nhôm tái sử dụng.`,
+        },
+        {
+          title: `Đã gỡ bản thu hồi khung: ${target.styleCode} (${target.id})`,
+          message: `${ROLES[prev.currentRole].userName} xác nhận đã gỡ bản và đưa khung nhôm về giá khung trống.`,
+          severity: 'SUCCESS',
+          targetRoles: ['PLANNER', 'SX_LEAD', 'MANAGER'],
+          category: 'DISPOSAL',
+        }
+      );
 
       return { ...prev, disposals, ...extra };
     });
@@ -1434,7 +1472,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const tech = params.machineTech.trim() || 'Chưa chọn công nghệ';
     const size = params.frameSize.trim() || 'Chuẩn';
     const cleanNote = params.note?.trim();
-    const id = `SHRT-${Math.floor(100 + Math.random() * 899)}`;
+    const id = nextUid('SHRT');
 
     setState((prev) => {
       const alert: FrameShortageAlert = {
@@ -1501,7 +1539,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (p.disposalId) continue;
         addedFrames += p.framesCount;
         newDisposals.push({
-          id: `HUY-${Math.floor(100 + Math.random() * 899)}`,
+          id: nextUid('HUY'),
           styleCode: p.styleCode,
           customer: p.customer,
           artworkCode: p.artworkCode,

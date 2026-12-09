@@ -42,6 +42,7 @@ export const Layout: React.FC<LayoutProps> = ({
     setCurrentRole,
     requests,
     disposals,
+    shortageAlerts,
     demands,
     notifications,
     markNotificationRead,
@@ -109,10 +110,14 @@ export const Layout: React.FC<LayoutProps> = ({
   }, [notifOpen]);
 
   const waitingCount = requests.filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled).length;
-  const urgentCount = requests.filter((r) => r.status === 'CHO_XEP' && r.urgent && !r.orderCancelled).length;
-  const pendingDisposalCount = disposals.filter(
-    (d) => d.status === 'CHO_DUYET_NG' || d.status === 'CHO_DUYET_OK' || d.status === 'DA_DUYET_CHO_HUY'
+  const urgentCount = requests.filter(
+    (r) => (r.status === 'CHO_XEP' || r.status === 'DA_XEP') && r.urgent && !r.orderCancelled
   ).length;
+  const openShortageCount = shortageAlerts.filter((a) => a.status === 'OPEN').length;
+  const pendingDisposalCount =
+    disposals.filter(
+      (d) => d.status === 'CHO_DUYET_NG' || d.status === 'CHO_DUYET_OK' || d.status === 'DA_DUYET_CHO_HUY'
+    ).length + openShortageCount;
   const uncheckedCount = demands.filter(
     (d) => !d.orderCancelled && d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM' || g.awaitingFinalConfirm)
   ).length;
@@ -149,7 +154,7 @@ export const Layout: React.FC<LayoutProps> = ({
       label: 'Kế hoạch chụp khung',
       mobileLabel: 'Kế hoạch',
       group: 'core',
-      badge: waitingCount || undefined,
+      badge: (waitingCount || urgentCount) || undefined,
       badgeAlert: urgentCount > 0,
     },
     {
@@ -158,6 +163,7 @@ export const Layout: React.FC<LayoutProps> = ({
       mobileLabel: 'Hủy khung',
       group: 'core',
       badge: pendingDisposalCount || undefined,
+      badgeAlert: openShortageCount > 0,
     },
     {
       id: 'reports',
