@@ -16,7 +16,6 @@ import {
 import { useKhungBan } from '../store/useKhungBanStore';
 import { DemandOrder, GroupSizeDemand } from '../types/khungban';
 import { getPermissions } from '../auth/permissions';
-import { KehoachImportPanel } from './KehoachImportPanel';
 import { FeatureIcon } from './FeatureIcon';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -113,21 +112,15 @@ export const InspectionView: React.FC = () => {
 
   return (
     <div className="w-full min-w-0 max-w-full space-y-5 overflow-x-hidden">
-      <div className="flex items-start gap-3 rounded-[2px] border border-ink-border bg-white p-4">
+      <div className="flex items-start gap-3 rounded-[2px] border border-ink-border bg-white p-3.5 sm:p-4">
         <FeatureIcon name="inspection" />
-        <div className="min-w-0 space-y-1.5">
-          <h1 className="text-2xl font-bold tracking-tight text-ink-charcoal">
-            Kiểm tra sẵn sàng khung tại kho
+        <div className="min-w-0 space-y-1">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink-charcoal">
+            Kiểm tra khung tại kho
           </h1>
-          <p className="text-sm text-ink-muted">
-            Danh sách khung lấy từ KHSX và TLKT theo từng group size. Kết quả dựa trên kiểm tra thực tế tại kho, không đọc tồn kho hệ thống.
+          <p className="text-xs sm:text-sm text-ink-muted">
+            Kiểm tra thực tế độ căng lụa, tình trạng bản in, phiên bản rập và xác nhận đủ khung hoặc báo cần căng.
           </p>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs text-zinc-700">
-            <span>• Độ căng lụa chuẩn (N/cm)</span>
-            <span>• Lụa không rách, không chùng</span>
-            <span>• Bản không lỗ kim, đúng phiên bản rập</span>
-            <span>• Khung nhôm phẳng, dấu canh rõ</span>
-          </div>
         </div>
       </div>
 
@@ -151,14 +144,6 @@ export const InspectionView: React.FC = () => {
           </button>
         </div>
       )}
-
-      <KehoachImportPanel
-        onImport={(ref, message) => {
-          setFeedbackBanner({ type: 'success', text: message });
-          setSearch(ref);
-          setFilterMode('ALL');
-        }}
-      />
 
       {/* Search & Filter bar */}
       <div className="flex flex-col gap-3 rounded-[2px] border border-ink-border bg-white p-3.5 md:flex-row md:items-center md:justify-between">
@@ -309,49 +294,53 @@ export const InspectionView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Planner-only KHSX simulation bar */}
+              {/* Planner-only KHSX controls (collapsed by default to keep frame inspection clean) */}
               {isPlanner && !demand.orderCancelled && (
-                <div className="flex flex-wrap items-center gap-2 border-b border-ink-border bg-ink-cobalt-soft/50 px-4 py-2 text-xs">
-                  <span className="font-semibold text-ink-cobalt">Cập nhật KHSX (Kế hoạch):</span>
-                  <button
-                    type="button"
-                    onClick={() => simulateKhsxChange(demand.id, 'SHIFT_DATE')}
-                    disabled={!demand.productionDate}
-                    className="inline-flex items-center gap-1 rounded-[2px] border border-ink-border bg-white px-2.5 py-1 font-semibold text-ink-charcoal transition-colors hover:bg-ink-well disabled:opacity-50"
-                  >
-                    <CalendarPlus size={14} aria-hidden="true" /> Dời lịch +2 ngày
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => simulateKhsxChange(demand.id, 'CHANGE_ARTWORK')}
-                    className="inline-flex items-center gap-1 rounded-[2px] border border-amber-300 bg-white px-2.5 py-1 font-semibold text-amber-950 transition-colors hover:bg-amber-50"
-                  >
-                    <ArrowsClockwise size={14} aria-hidden="true" /> Đổi bản artwork
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => simulateKhsxChange(demand.id, 'TOGGLE_PARALLEL')}
-                    className="inline-flex items-center gap-1 rounded-[2px] border border-ink-border bg-white px-2.5 py-1 font-semibold text-ink-charcoal transition-colors hover:bg-ink-well"
-                  >
-                    <CopySimple size={14} aria-hidden="true" /> {demand.parallelMachines ? 'Tắt chạy song song' : 'Chạy song song 2 máy'}
-                  </button>
-                  {!demand.artworkLocked && (
+                <details className="border-b border-ink-border bg-ink-cobalt-soft/40 px-4 py-2 text-xs">
+                  <summary className="cursor-pointer font-semibold text-ink-cobalt">
+                    Điều chỉnh KHSX (dời lịch, đổi artwork, song song, hủy đơn)
+                  </summary>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => simulateKhsxChange(demand.id, 'LOCK_ARTWORK')}
-                      className="inline-flex items-center gap-1 rounded-[2px] border border-emerald-400 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-900 transition-colors hover:bg-emerald-100"
+                      onClick={() => simulateKhsxChange(demand.id, 'SHIFT_DATE')}
+                      disabled={!demand.productionDate}
+                      className="inline-flex items-center gap-1 rounded-[2px] border border-ink-border bg-white px-2.5 py-1 font-semibold text-ink-charcoal transition-colors hover:bg-ink-well disabled:opacity-50"
                     >
-                      <LockKey size={14} aria-hidden="true" /> Chốt rập/artwork
+                      <CalendarPlus size={14} aria-hidden="true" /> Dời lịch +2 ngày
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setCancelTarget(demand)}
-                    className="inline-flex items-center gap-1 rounded-[2px] border border-red-300 bg-white px-2.5 py-1 font-semibold text-red-700 transition-colors hover:bg-red-50"
-                  >
-                    <Prohibit size={14} aria-hidden="true" /> Hủy đơn hàng
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => simulateKhsxChange(demand.id, 'CHANGE_ARTWORK')}
+                      className="inline-flex items-center gap-1 rounded-[2px] border border-amber-300 bg-white px-2.5 py-1 font-semibold text-amber-950 transition-colors hover:bg-amber-50"
+                    >
+                      <ArrowsClockwise size={14} aria-hidden="true" /> Đổi bản artwork
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => simulateKhsxChange(demand.id, 'TOGGLE_PARALLEL')}
+                      className="inline-flex items-center gap-1 rounded-[2px] border border-ink-border bg-white px-2.5 py-1 font-semibold text-ink-charcoal transition-colors hover:bg-ink-well"
+                    >
+                      <CopySimple size={14} aria-hidden="true" /> {demand.parallelMachines ? 'Tắt chạy song song' : 'Chạy song song 2 máy'}
+                    </button>
+                    {!demand.artworkLocked && (
+                      <button
+                        type="button"
+                        onClick={() => simulateKhsxChange(demand.id, 'LOCK_ARTWORK')}
+                        className="inline-flex items-center gap-1 rounded-[2px] border border-emerald-400 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-900 transition-colors hover:bg-emerald-100"
+                      >
+                        <LockKey size={14} aria-hidden="true" /> Chốt rập/artwork
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setCancelTarget(demand)}
+                      className="inline-flex items-center gap-1 rounded-[2px] border border-red-300 bg-white px-2.5 py-1 font-semibold text-red-700 transition-colors hover:bg-red-50"
+                    >
+                      <Prohibit size={14} aria-hidden="true" /> Hủy đơn hàng
+                    </button>
+                  </div>
+                </details>
               )}
 
               {/* Group Size Rows */}

@@ -23,7 +23,7 @@ import { EmptyFrameIllustration } from './ScreenMotif';
 import { TodayShootSuggestions } from './TodayShootSuggestions';
 import { getPermissions } from '../auth/permissions';
 import { useFocusTrap } from '../motion/motionTokens';
-import { getPrepPriority, getVietnamDate, suggestPrepSchedule } from '../utils/prepSchedule';
+import { getPrepPriority } from '../utils/prepSchedule';
 
 interface ItemizedFrame {
   globalIndex: number;
@@ -125,7 +125,6 @@ export const ScheduleView: React.FC = () => {
     days,
     dayLoadSummaries,
     scheduleRequest,
-    applySuggestedSchedule,
     unscheduleRequest,
     savePartialProgress,
     markRequestDone,
@@ -135,8 +134,6 @@ export const ScheduleView: React.FC = () => {
     const tab = new URLSearchParams(window.location.search).get('tab');
     return tab === 'day' ? 'BY_DAY' : 'WAITING';
   });
-  const [showSuggestion, setShowSuggestion] = useState(false);
-  const [suggestedShift, setSuggestedShift] = useState<ShiftType>('CA_1');
   const [selectedDay, setSelectedDay] = useState<string>(() => {
     const paramDay = new URLSearchParams(window.location.search).get('day');
     if (paramDay && days.some((d) => d.date === paramDay)) return paramDay;
@@ -266,10 +263,6 @@ export const ScheduleView: React.FC = () => {
     .sort((a, b) => getPrepPriority(a) - getPrepPriority(b) || a.neededDate.localeCompare(b.neededDate));
 
   const waitingCount = requests.filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled).length;
-  const suggestion = showSuggestion && canManageSchedule
-    ? suggestPrepSchedule(requests, dayLoadSummaries, getVietnamDate())
-    : null;
-  const requestsById = new Map(suggestion ? requests.map((request) => [request.id, request]) : []);
 
   const dayList = requests
     .filter((r) => (r.status === 'DA_XEP' || r.status === 'DA_XONG') && r.plannedDate === selectedDay && matchesFilters(r))
@@ -280,18 +273,6 @@ export const ScheduleView: React.FC = () => {
     );
 
   const currentDaySummary = dayLoadSummaries.find((d) => d.date === selectedDay);
-
-  const handleApplySuggestion = () => {
-    if (!suggestion?.assignments.length) return;
-    if (!applySuggestedSchedule(suggestion.assignments, suggestedShift)) {
-      setAlertMsg({ type: 'error', text: 'Lịch đã thay đổi. Kiểm tra lại đề xuất trước khi áp dụng.' });
-      return;
-    }
-    setAlertMsg({ type: 'success', text: `Đã xếp lịch cho ${suggestion.assignments.length} phiếu căng khung.` });
-    setSelectedDay(suggestion.assignments[0].date);
-    setViewMode('BY_DAY');
-    setShowSuggestion(false);
-  };
 
   const handleAssign = (reqId: string, defaultDate: string) => {
     const targetDate = draftDateByReq[reqId] || defaultDate;
@@ -391,17 +372,6 @@ export const ScheduleView: React.FC = () => {
         </div>
 
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-          {canManageSchedule && waitingCount > 0 && (
-            <button
-              type="button"
-              aria-expanded={showSuggestion}
-              aria-controls="schedule-suggestion"
-              onClick={() => setShowSuggestion((visible) => !visible)}
-              className="min-h-10 rounded-[2px] bg-ink-cobalt px-3 text-xs font-semibold text-white hover:bg-ink-cobalt-hover"
-            >
-              {showSuggestion ? 'Đóng đề xuất' : 'Đề xuất lịch cho toàn bộ phiếu'}
-            </button>
-          )}
           <div className="relative flex-1 sm:flex-initial">
             <label htmlFor="schedule-search" className="sr-only">
               Lọc theo mã hàng, PO hoặc khách hàng
@@ -420,106 +390,24 @@ export const ScheduleView: React.FC = () => {
               className="w-full rounded-[2px] border border-ink-border bg-ink-paper/50 py-2 pl-8 pr-3 text-base sm:w-44 sm:py-1.5 sm:text-xs"
             />
           </div>
-          <div className="flex flex-wrap gap-1">
+          <div className="grid grid-cols-4 gap-1 sm:flex sm:flex-wrap">
             {(['ALL', 'SAN_XUAT', 'MAU', 'AD_HOC'] as const).map((t) => (
               <button
                 key={t}
                 type="button"
                 onClick={() => setTypeFilter(t)}
-                className={`min-h-[36px] rounded-[2px] border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                className={`min-h-[36px] min-w-0 truncate rounded-[2px] border px-2 py-1 text-xs font-semibold transition-colors sm:px-2.5 ${
                   typeFilter === t
                     ? 'border-ink-charcoal bg-ink-charcoal text-white'
                     : 'border-ink-border bg-white text-zinc-700 hover:bg-ink-well'
                 }`}
               >
-                {t === 'ALL' ? 'Tất cả' : t === 'SAN_XUAT' ? 'Sản xuất' : t === 'MAU' ? 'Mẫu' : 'Đột xuất'}
+                {t === 'ALL' ? 'Tất cả' : t === 'SAN_XUAT' ? 'SX' : t === 'MAU' ? 'Mẫu' : 'Đột xuất'}
               </button>
             ))}
           </div>
         </div>
       </div>
-
-      {suggestion && (
-        <section id="schedule-suggestion" aria-labelledby="schedule-suggestion-title" className="min-w-0 max-w-full overflow-hidden space-y-3 rounded-[2px] border border-ink-border bg-white p-3.5 sm:p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 id="schedule-suggestion-title" className="flex items-center gap-2 text-base font-bold text-ink-charcoal">
-                <FeatureIcon name="schedule" size="section" />
-                Đề xuất lịch căng khung
-              </h2>
-              <p className="text-sm text-ink-muted">
-                {suggestion.assignments.length} phiếu có ngày đề xuất · {suggestion.unassigned.length} phiếu cần xử lý
-              </p>
-            </div>
-            {suggestion.assignments.length > 0 && (
-              <div className="flex flex-wrap items-end gap-2">
-                <label className="grid gap-1 text-xs font-semibold text-ink-charcoal">
-                  Ca áp dụng
-                  <select
-                    value={suggestedShift}
-                    onChange={(event) => setSuggestedShift(event.target.value as ShiftType)}
-                    className="h-10 rounded-[2px] border border-ink-border bg-white px-2 text-sm"
-                  >
-                    <option value="CA_1">Ca 1</option>
-                    <option value="CA_2">Ca 2</option>
-                  </select>
-                </label>
-                <button
-                  type="button"
-                  onClick={handleApplySuggestion}
-                  className="min-h-10 rounded-[2px] bg-emerald-700 px-3 text-sm font-semibold text-white hover:bg-emerald-800"
-                >
-                  Áp dụng lịch đề xuất
-                </button>
-              </div>
-            )}
-          </div>
-          {suggestion.days.length === 0 && (
-            <p className="text-sm text-amber-900">Chưa có ngày năng lực nào từ hôm nay trong bảng kế hoạch.</p>
-          )}
-          {suggestion.assignments.length > 0 && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-ink-well text-xs text-ink-charcoal">
-                  <tr>
-                    <th scope="col" className="px-2.5 py-2">Ngày đề xuất</th>
-                    <th scope="col" className="px-2.5 py-2">Mã hàng / Phiếu</th>
-                    <th scope="col" className="px-2.5 py-2">Hạn cần khung</th>
-                    <th scope="col" className="px-2.5 py-2 text-right">Số khung</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-ink-border">
-                  {suggestion.assignments.map(({ requestId, date }) => {
-                    const request = requestsById.get(requestId);
-                    if (!request) return null;
-                    return (
-                      <tr key={requestId}>
-                        <td className="whitespace-nowrap px-2.5 py-2 font-mono">{date}</td>
-                        <td className="px-2.5 py-2"><strong>{request.styleCode}</strong> · {requestId}</td>
-                        <td className="whitespace-nowrap px-2.5 py-2 font-mono">{request.neededDate} {request.neededTime}</td>
-                        <td className="px-2.5 py-2 text-right tabular-nums">{request.framesCount}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-ink-border pt-2 text-xs text-ink-muted">
-                {suggestion.days.map((day) => <span key={day.date}>{day.date} · {day.total}/{day.capacity} khung</span>)}
-              </div>
-            </div>
-          )}
-          {suggestion.unassigned.length > 0 && (
-            <details>
-              <summary className="cursor-pointer text-sm font-semibold text-amber-900">Xem phiếu chưa có lịch</summary>
-              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-charcoal">
-                {suggestion.unassigned.map(({ requestId, styleCode, reason }, index) => (
-                  <li key={`${requestId}-${index}`}><strong>{styleCode} · {requestId}</strong> · {reason}</li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </section>
-      )}
 
       {/* VIEW 1: WAITING QUEUE */}
       {viewMode === 'WAITING' && (

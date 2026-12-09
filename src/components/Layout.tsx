@@ -137,51 +137,61 @@ export const Layout: React.FC<LayoutProps> = ({
     id: NavTab;
     label: string;
     mobileLabel: string;
+    group: 'core' | 'system';
     badge?: number;
     badgeAlert?: boolean;
   }> = [
     {
       id: 'dashboard',
-      label: 'Tổng quan & tải 5 ngày',
+      label: 'Tổng quan',
       mobileLabel: 'Tổng quan',
+      group: 'core',
     },
     {
       id: 'inspection',
-      label: 'Kiểm tra khung tại kho',
+      label: 'Kiểm kho khung',
       mobileLabel: 'Kiểm kho',
+      group: 'core',
       badge: uncheckedCount || undefined,
     },
     {
       id: 'schedule',
       label: 'Kế hoạch căng khung',
       mobileLabel: 'Kế hoạch',
+      group: 'core',
       badge: waitingCount || undefined,
       badgeAlert: urgentCount > 0,
     },
     {
       id: 'disposal',
-      label: 'Đề nghị & duyệt hủy',
+      label: 'Duyệt hủy khung',
       mobileLabel: 'Hủy khung',
+      group: 'core',
       badge: pendingDisposalCount || undefined,
     },
     {
       id: 'reports',
-      label: 'Báo cáo & lịch sử',
+      label: 'Báo cáo & Excel',
       mobileLabel: 'Báo cáo',
+      group: 'system',
     },
     {
       id: 'api',
-      label: 'API & nhập dữ liệu',
+      label: 'Kết nối API',
       mobileLabel: 'API',
+      group: 'system',
     },
     {
       id: 'accounts',
-      label: 'Tài khoản & phân quyền',
+      label: 'Tài khoản',
       mobileLabel: 'Tài khoản',
+      group: 'system',
     },
   ];
 
   const visibleNavItems = navItems.filter((item) => perms.allowedTabs.includes(item.id));
+  const coreNavItems = visibleNavItems.filter((item) => item.group === 'core');
+  const systemNavItems = visibleNavItems.filter((item) => item.group === 'system');
   const activeNav = visibleNavItems.find((i) => i.id === activeTab) ?? visibleNavItems[0];
   const roleMeta = ROLES[currentRole];
   const dataSource = getDataSourceInfo();
@@ -196,9 +206,8 @@ export const Layout: React.FC<LayoutProps> = ({
   const todayPct = todaySummary?.utilizationPct ?? 0;
   const filledSegments = Math.min(10, Math.round(todayPct / 10));
 
-  const mobilePrimaryLimit = perms.canCreateAdHoc ? 3 : 4;
-  const mobileBottomTabs = visibleNavItems.slice(0, mobilePrimaryLimit);
-  const hasMoreMobileTabs = visibleNavItems.length > mobilePrimaryLimit;
+  const mobileBottomTabs = coreNavItems.length > 0 ? coreNavItems.slice(0, 4) : visibleNavItems.slice(0, 4);
+  const hasMoreMobileTabs = systemNavItems.length > 0 || perms.canCreateAdHoc;
 
   return (
     <div className="min-h-dvh w-full max-w-full overflow-x-hidden bg-ink-paper text-ink-charcoal flex flex-col">
@@ -506,7 +515,10 @@ export const Layout: React.FC<LayoutProps> = ({
         <aside className="hidden lg:flex lg:w-56 lg:shrink-0 lg:flex-col lg:gap-5">
           <nav className="sticky top-[76px] space-y-5" aria-label="Điều hướng chính">
             <div className="space-y-0.5">
-              {visibleNavItems.map((item) => {
+              <div className="px-3 pb-1 text-[11px] font-semibold text-ink-muted">
+                Khung bảng
+              </div>
+              {coreNavItems.map((item) => {
                 const active = activeTab === item.id;
                 return (
                   <a
@@ -542,11 +554,34 @@ export const Layout: React.FC<LayoutProps> = ({
               })}
             </div>
 
-            {/* Role Permissions Summary */}
-            <div className="border-t border-ink-border pt-4 space-y-1">
-              <div className="text-xs font-bold text-ink-charcoal">{roleMeta.label}</div>
-              <p className="text-xs text-ink-muted leading-relaxed">{roleMeta.permissionsSummary}</p>
-            </div>
+            {systemNavItems.length > 0 && (
+              <div className="border-t border-ink-border pt-3 space-y-0.5">
+                <div className="px-3 pb-1 text-[11px] font-semibold text-ink-muted">
+                  Hệ thống
+                </div>
+                {systemNavItems.map((item) => {
+                  const active = activeTab === item.id;
+                  return (
+                    <a
+                      key={item.id}
+                      href={`#${item.id}`}
+                      aria-current={active ? 'page' : undefined}
+                      onClick={(e) => handleNavClick(e, item.id)}
+                      className={`flex w-full items-center justify-between border-l-2 px-3 py-2 text-[13px] transition-[transform,background-color,border-color,color] duration-150 ${
+                        active
+                          ? 'ink-nav-active border-transparent bg-white font-bold text-ink-charcoal shadow-2xs'
+                          : 'border-transparent font-medium text-slate-600 hover:translate-x-[2px] hover:border-slate-400 hover:bg-white/80 hover:text-ink-charcoal'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <FeatureIcon name={item.id} size="navigation" />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                    </a>
+                  );
+                })}
+              </div>
+            )}
           </nav>
         </aside>
 
@@ -583,7 +618,7 @@ export const Layout: React.FC<LayoutProps> = ({
                   <X size={20} aria-hidden="true" />
                 </button>
               </div>
-              {visibleNavItems.map((item) => {
+              {coreNavItems.map((item) => {
                 const active = activeTab === item.id;
                 return (
                   <a
@@ -591,7 +626,7 @@ export const Layout: React.FC<LayoutProps> = ({
                     href={`#${item.id}`}
                     aria-current={active ? 'page' : undefined}
                     onClick={(e) => handleNavClick(e, item.id)}
-                    className={`flex min-h-[48px] w-full items-center justify-between border-l-2 px-3 py-2.5 text-sm font-semibold ${
+                    className={`flex min-h-[44px] w-full items-center justify-between border-l-2 px-3 py-2 text-sm font-semibold ${
                       active
                         ? 'border-sky-400 bg-tech-surface text-white'
                         : 'border-transparent text-slate-300 hover:bg-tech-surface/60 hover:text-white'
@@ -610,10 +645,48 @@ export const Layout: React.FC<LayoutProps> = ({
                 );
               })}
 
+              {perms.canCreateAdHoc && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileNavOpen(false);
+                    onOpenAdHoc();
+                  }}
+                  className="mt-2 flex min-h-[44px] w-full items-center gap-2.5 rounded-[2px] bg-red-700 px-3 py-2 text-sm font-bold text-white"
+                >
+                  <Siren size={18} weight="fill" aria-hidden="true" />
+                  <span>Báo căng đột xuất</span>
+                </button>
+              )}
+
+              {systemNavItems.length > 0 && (
+                <div className="mt-3 border-t border-tech-border pt-3 space-y-1">
+                  <div className="px-3 pb-1 text-[11px] font-semibold text-slate-400">Hệ thống</div>
+                  {systemNavItems.map((item) => {
+                    const active = activeTab === item.id;
+                    return (
+                      <a
+                        key={item.id}
+                        href={`#${item.id}`}
+                        aria-current={active ? 'page' : undefined}
+                        onClick={(e) => handleNavClick(e, item.id)}
+                        className={`flex min-h-[42px] w-full items-center gap-2.5 border-l-2 px-3 py-2 text-sm font-semibold ${
+                          active
+                            ? 'border-sky-400 bg-tech-surface text-white'
+                            : 'border-transparent text-slate-300 hover:bg-tech-surface/60 hover:text-white'
+                        }`}
+                      >
+                        <FeatureIcon name={item.id} size="navigation" />
+                        <span>{item.label}</span>
+                      </a>
+                    );
+                  })}
+                </div>
+              )}
+
               <div className="mt-auto border-t border-tech-border pt-3 text-xs text-slate-400 space-y-1">
                 <div className="font-semibold text-slate-200">{roleMeta.label}</div>
-                <p className="leading-relaxed">{roleMeta.permissionsSummary}</p>
-                <div className="pt-1 font-mono text-[11px] text-sky-400">{dataSource.statusLabel}</div>
+                <div className="font-mono text-[11px] text-sky-400">{dataSource.statusLabel}</div>
               </div>
             </nav>
           </div>
@@ -689,17 +762,6 @@ export const Layout: React.FC<LayoutProps> = ({
             </a>
           );
         })}
-
-        {perms.canCreateAdHoc && (
-          <button
-            type="button"
-            onClick={onOpenAdHoc}
-            className="flex min-w-0 flex-1 min-h-[60px] flex-col items-center justify-center gap-1 border-t-2 border-red-500 bg-red-700/20 px-1 py-2 text-[11px] font-bold text-red-400 active:bg-red-700/35"
-          >
-            <Siren size={20} weight="fill" aria-hidden="true" />
-            <span className="max-w-full truncate leading-none">Đột xuất</span>
-          </button>
-        )}
 
         {hasMoreMobileTabs && (
           <button

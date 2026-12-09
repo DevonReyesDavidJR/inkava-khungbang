@@ -119,26 +119,6 @@ export const DisposalView: React.FC = () => {
         )}
       </div>
 
-      {/* Two-branch rule summary */}
-      <div className="grid grid-cols-1 divide-y divide-ink-border rounded-[2px] border border-ink-border bg-white md:grid-cols-2 md:divide-x md:divide-y-0">
-        <div className="p-4">
-          <div className="text-sm font-bold text-ink-charcoal">
-            Nhánh 1: Khung NG (Hỏng / Không đạt chất lượng)
-          </div>
-          <p className="mt-1 text-xs text-ink-muted leading-relaxed">
-            <strong>Tổ trưởng sản xuất</strong> kiểm thực tế và lập đề nghị hủy → <strong>Tổ trưởng phòng căng khung</strong> duyệt NG → Gỡ bản và giữ lại khung nhôm.
-          </p>
-        </div>
-        <div className="bg-amber-50/40 p-4">
-          <div className="text-sm font-bold text-amber-950">
-            Nhánh 2: Khung OK (Tự động quét quá 3 tháng không chạy)
-          </div>
-          <p className="mt-1 text-xs text-amber-900 leading-relaxed">
-            <strong>Hệ thống tự đối chiếu KHSX</strong> để gợi ý mã quá 3 tháng không có lịch chạy → <strong>Kế hoạch</strong> xác nhận không reorder → Gỡ bản thu hồi khung nhôm. Quá 24h mặc định giữ khung.
-          </p>
-        </div>
-      </div>
-
       {autoSuggestedOkList.length > 0 && (
         <div className="flex flex-col gap-2 rounded-[2px] border border-amber-400 border-l-2 border-l-amber-600 bg-amber-50 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-2 text-amber-950">

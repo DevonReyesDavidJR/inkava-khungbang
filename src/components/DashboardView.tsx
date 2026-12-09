@@ -688,47 +688,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
         ))}
       </section>
 
-      {/* ADMIN ONLY: API Sources Status Strip */}
-      {currentRole === 'ADMIN' && (
-        <section className="rounded-[2px] border border-ink-border bg-white">
-          <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
-            <h2 className="flex items-center gap-2 text-sm font-bold text-ink-charcoal">
-              <FeatureIcon name="api" size="section" />
-              Trạng thái 3 nguồn API nhập dữ liệu
-            </h2>
-            <button
-              type="button"
-              onClick={() => onNavigate('api')}
-              className="ink-link-arrow inline-flex items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
-            >
-              Cấu hình API <ArrowRight size={14} aria-hidden="true" />
-            </button>
-          </div>
-          <div className="grid grid-cols-1 divide-y divide-ink-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-            {apiSources.map((src) => {
-              const connected = Boolean(src.url.trim());
-              return (
-                <div key={src.key} className="flex items-center justify-between gap-3 px-4 py-3">
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-ink-charcoal">{src.label}</div>
-                    <div className="truncate font-mono text-xs text-ink-muted">
-                      {connected ? src.url : 'Chưa lưu đường dẫn API'}
-                    </div>
-                  </div>
-                  <span
-                    className={`shrink-0 rounded-[2px] px-2 py-0.5 text-[11px] font-semibold ${
-                      connected ? 'bg-emerald-100 text-emerald-900' : 'bg-zinc-100 text-zinc-700'
-                    }`}
-                  >
-                    {connected ? 'Đã lưu' : 'Chưa gắn'}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
       {/* Today Shoot Suggestions from live /api/public/khung-can-chup */}
       {showCapacityLedger && (
         <TodayShootSuggestions onOpenSchedule={() => onNavigate('schedule')} />
