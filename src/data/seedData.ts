@@ -84,7 +84,7 @@ export const ROLES: Record<UserRole, RoleMeta> = {
     shortLabel: 'Kế hoạch',
     userName: 'Kế hoạch',
     department: 'Phòng Kế hoạch SX',
-    permissionsSummary: 'Sửa KHSX, duyệt hủy khung OK (xét reorder 3 tháng), duyệt ưu tiên quá tải',
+    permissionsSummary: 'Duyệt hủy khung (3 tháng), dời lịch chụp khung và báo in khẩn',
   },
   SAMPLE_TEAM: {
     id: 'SAMPLE_TEAM',

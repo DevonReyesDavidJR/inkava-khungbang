@@ -9,8 +9,9 @@ export interface RolePermissions {
   canCreateAdHoc: boolean;       // Đề nghị căng đột xuất (Tổ trưởng SX, Phòng mẫu)
   canInspectWarehouse: boolean;  // Kiểm tra sẵn sàng tại kho (Tổ trưởng SX)
   canEditKhsx: boolean;          // Sửa KHSX: dời lịch, đổi artwork, song song, chốt rập, hủy đơn (Kế hoạch)
-  canSchedulePrep: boolean;      // Xếp ngày/ca & báo Đã xong (Tổ trưởng phòng căng khung)
-  canApproveOvertime: boolean;   // Duyệt tăng ca nâng năng lực 50 -> 60 (Kế hoạch, Quản lý xưởng)
+  canSchedulePrep: boolean;      // Xếp ngày & xác nhận hoàn thành (Tổ trưởng phòng căng khung)
+  canReschedulePlan: boolean;    // Dời ngày kế hoạch chụp khung (Kế hoạch)
+  canApproveOvertime: boolean;   // Duyệt tăng ca nâng năng lực 50 -> 60 (Quản lý xưởng)
   canCreateDisposal: boolean;    // Lập đề nghị hủy khung (Tổ trưởng SX, TT Căng khung)
   canApproveNgDisposal: boolean; // Duyệt hủy khung NG (Tổ trưởng phòng căng khung)
   canApproveOkDisposal: boolean; // Duyệt hủy khung OK - xét reorder 3T (Kế hoạch)
@@ -30,6 +31,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canInspectWarehouse: false,
     canEditKhsx: false,
     canSchedulePrep: true,
+    canReschedulePlan: false,
     canApproveOvertime: false,
     canCreateDisposal: true,
     canApproveNgDisposal: true,
@@ -48,6 +50,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canInspectWarehouse: true,
     canEditKhsx: false,
     canSchedulePrep: false,
+    canReschedulePlan: false,
     canApproveOvertime: false,
     canCreateDisposal: true,
     canApproveNgDisposal: false,
@@ -60,20 +63,21 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canManageAccounts: false,
   },
   PLANNER: {
-    defaultTab: 'dashboard',
-    allowedTabs: ['dashboard', 'inspection', 'schedule', 'disposal', 'reports'],
-    canCreateAdHoc: false,
+    defaultTab: 'schedule',
+    allowedTabs: ['schedule', 'disposal'],
+    canCreateAdHoc: true,
     canInspectWarehouse: false,
-    canEditKhsx: true,
+    canEditKhsx: false,
     canSchedulePrep: false,
-    canApproveOvertime: true,
+    canReschedulePlan: true,
+    canApproveOvertime: false,
     canCreateDisposal: false,
     canApproveNgDisposal: false,
     canApproveOkDisposal: true,
     canExecuteDisposal: false,
     canUploadSample: false,
-    canConfigSampleCap: true,
-    canExportSchedule: true,
+    canConfigSampleCap: false,
+    canExportSchedule: false,
     canViewAllNotifications: false,
     canManageAccounts: false,
   },
@@ -84,6 +88,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canInspectWarehouse: false,
     canEditKhsx: false,
     canSchedulePrep: false,
+    canReschedulePlan: false,
     canApproveOvertime: false,
     canCreateDisposal: false,
     canApproveNgDisposal: false,
@@ -102,6 +107,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canInspectWarehouse: false,
     canEditKhsx: false,
     canSchedulePrep: false,
+    canReschedulePlan: false,
     canApproveOvertime: true,
     canCreateDisposal: false,
     canApproveNgDisposal: false,
@@ -120,6 +126,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canInspectWarehouse: true,
     canEditKhsx: true,
     canSchedulePrep: true,
+    canReschedulePlan: true,
     canApproveOvertime: true,
     canCreateDisposal: true,
     canApproveNgDisposal: true,

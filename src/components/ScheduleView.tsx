@@ -8,6 +8,7 @@ import {
   ArrowUUpLeft,
   LockKeyOpen,
   ListChecks,
+  Siren,
   X,
   CheckSquare,
   Square,
@@ -186,7 +187,11 @@ function getItemizedFrames(req: PrepRequest): string[] {
   return groups.flatMap((g) => g.items.map((item) => `${g.label} · ${item.label}`));
 }
 
-export const ScheduleView: React.FC = () => {
+interface ScheduleViewProps {
+  onOpenAdHoc?: () => void;
+}
+
+export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
   const {
     currentRole,
     requests,
@@ -352,6 +357,7 @@ export const ScheduleView: React.FC = () => {
 
   const perms = getPermissions(currentRole);
   const canManageSchedule = perms.canSchedulePrep;
+  const canReschedule = perms.canReschedulePlan;
 
   const matchesFilters = (r: (typeof requests)[number]) => {
     if (typeFilter !== 'ALL' && r.type !== typeFilter) return false;
@@ -412,6 +418,26 @@ export const ScheduleView: React.FC = () => {
     }
   };
 
+  const handleMoveGroupDate = (group: StyleRequestGroup, targetDate: string) => {
+    if (!targetDate || targetDate === selectedDay) return;
+    let moved = 0;
+    let lastError: string | undefined;
+    for (const req of group.requests) {
+      if (req.status === 'DA_XONG') continue;
+      const res = scheduleRequest(req.id, targetDate, 'CA_1');
+      if (res.ok) moved += 1;
+      else lastError = res.error;
+    }
+    if (moved > 0) {
+      setAlertMsg({
+        type: 'success',
+        text: `Đã dời lịch mã ${group.styleCode} (${moved} bộ khung) sang ngày ${formatVnDateFull(targetDate)}.`,
+      });
+    } else if (lastError) {
+      setAlertMsg({ type: 'error', text: lastError });
+    }
+  };
+
   const typeBadge = (t: WorkOrderType) => {
     if (t === 'SAN_XUAT') {
       return <span className="rounded-[2px] bg-ink-cobalt-soft px-1.5 py-0.5 text-[11px] font-bold text-ink-cobalt whitespace-nowrap">Sản xuất · ƯT1</span>;
@@ -436,16 +462,28 @@ export const ScheduleView: React.FC = () => {
             </p>
           </div>
         </div>
-        {perms.canExportSchedule && (
-          <button
-            type="button"
-            onClick={() => exportScheduleToExcel(requests)}
-            className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-[2px] border border-emerald-500 bg-emerald-50 px-3.5 py-2 text-xs sm:text-sm font-semibold text-emerald-950 transition-colors hover:bg-emerald-100"
-          >
-            <FileXls size={17} weight="fill" aria-hidden="true" />
-            Xuất Excel kế hoạch
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {perms.canCreateAdHoc && onOpenAdHoc && (
+            <button
+              type="button"
+              onClick={onOpenAdHoc}
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-[2px] bg-red-700 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-red-800"
+            >
+              <Siren size={16} weight="fill" aria-hidden="true" />
+              Báo in khẩn
+            </button>
+          )}
+          {perms.canExportSchedule && (
+            <button
+              type="button"
+              onClick={() => exportScheduleToExcel(requests)}
+              className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-[2px] border border-emerald-500 bg-emerald-50 px-3.5 py-2 text-xs sm:text-sm font-semibold text-emerald-950 transition-colors hover:bg-emerald-100"
+            >
+              <FileXls size={17} weight="fill" aria-hidden="true" />
+              Xuất Excel kế hoạch
+            </button>
+          )}
+        </div>
       </div>
 
       {alertMsg && (
@@ -911,6 +949,29 @@ export const ScheduleView: React.FC = () => {
                               <ArrowUUpLeft size={14} aria-hidden="true" /> Đổi
                             </button>
                           </>
+                        ) : canReschedule && firstPending ? (
+                          <div className="flex w-full items-center gap-1.5">
+                            <select
+                              aria-label={`Dời ngày chụp mã ${g.styleCode}`}
+                              value={draftDateByReq[`move:${g.key}`] || selectedDay}
+                              onChange={(e) => setDraftDateByReq((p) => ({ ...p, [`move:${g.key}`]: e.target.value }))}
+                              className="min-h-[38px] min-w-0 flex-1 rounded-[2px] border border-ink-border bg-white px-2 font-mono text-xs"
+                            >
+                              {dayLoadSummaries.map((d) => (
+                                <option key={d.date} value={d.date}>
+                                  {formatVnDateFull(d.date)} ({d.total}/{d.capacity})
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={(draftDateByReq[`move:${g.key}`] || selectedDay) === selectedDay}
+                              onClick={() => handleMoveGroupDate(g, draftDateByReq[`move:${g.key}`] || selectedDay)}
+                              className="inline-flex min-h-[38px] shrink-0 items-center rounded-[2px] bg-ink-cobalt px-3 text-xs font-bold text-white disabled:opacity-45"
+                            >
+                              Dời ngày
+                            </button>
+                          </div>
                         ) : null}
                       </div>
                     </div>
@@ -1046,6 +1107,29 @@ export const ScheduleView: React.FC = () => {
                                   className="inline-flex h-8 items-center gap-1 rounded-[2px] border border-ink-border bg-white px-2 text-xs font-semibold text-zinc-700 transition-colors hover:bg-ink-well"
                                 >
                                   <ArrowUUpLeft size={13} aria-hidden="true" /> Đổi
+                                </button>
+                              </div>
+                            ) : canReschedule && firstPending ? (
+                              <div className="flex flex-wrap items-center justify-end gap-1">
+                                <select
+                                  aria-label={`Dời ngày chụp mã ${g.styleCode}`}
+                                  value={draftDateByReq[`move:${g.key}`] || selectedDay}
+                                  onChange={(e) => setDraftDateByReq((p) => ({ ...p, [`move:${g.key}`]: e.target.value }))}
+                                  className="h-8 min-w-0 max-w-[144px] flex-1 rounded-[2px] border border-ink-border bg-white px-1.5 font-mono text-[11px]"
+                                >
+                                  {dayLoadSummaries.map((d) => (
+                                    <option key={d.date} value={d.date}>
+                                      {formatVnDateFull(d.date)} ({d.total}/{d.capacity})
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  disabled={(draftDateByReq[`move:${g.key}`] || selectedDay) === selectedDay}
+                                  onClick={() => handleMoveGroupDate(g, draftDateByReq[`move:${g.key}`] || selectedDay)}
+                                  className="inline-flex h-8 shrink-0 items-center rounded-[2px] bg-ink-cobalt px-2.5 text-xs font-bold text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
+                                >
+                                  Dời ngày
                                 </button>
                               </div>
                             ) : (

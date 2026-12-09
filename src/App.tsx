@@ -128,7 +128,13 @@ const AppContent: React.FC = () => {
               />
             )}
             {activeTab === 'inspection' && perms.allowedTabs.includes('inspection') && <InspectionView />}
-            {activeTab === 'schedule' && perms.allowedTabs.includes('schedule') && <ScheduleView />}
+            {activeTab === 'schedule' && perms.allowedTabs.includes('schedule') && (
+              <ScheduleView
+                onOpenAdHoc={() => {
+                  if (perms.canCreateAdHoc) setAdHocOpen(true);
+                }}
+              />
+            )}
             {activeTab === 'disposal' && perms.allowedTabs.includes('disposal') && <DisposalView />}
             {activeTab === 'reports' && perms.allowedTabs.includes('reports') && <ReportsView />}
             {activeTab === 'api' && perms.allowedTabs.includes('api') && <ApiImportsView />}
