@@ -105,7 +105,7 @@ export function getMachineTechnology(machine?: string | null): string {
   return getMachineTechnologies(machine)[0];
 }
 
-export function buildRollingDays(startIso: string, count = 5): DayCapacityConfig[] {
+export function buildRollingDays(startIso: string, count = 6): DayCapacityConfig[] {
   const result: DayCapacityConfig[] = [];
   let offset = 0;
   while (result.length < count) {
@@ -186,7 +186,7 @@ export const INITIAL_SETTINGS: SystemSettings = {
   reorderWindowMonths: 3,
 };
 
-export const INITIAL_DAYS: DayCapacityConfig[] = buildRollingDays(TODAY, 5);
+export const INITIAL_DAYS: DayCapacityConfig[] = buildRollingDays(TODAY, 6);
 
 // Dữ liệu thật: bắt đầu trống, nạp từ API Kế hoạch (kehoach.inkava.com.vn), file SharePoint Phòng Mẫu
 // hoặc do người dùng thao tác trực tiếp trên hệ thống.

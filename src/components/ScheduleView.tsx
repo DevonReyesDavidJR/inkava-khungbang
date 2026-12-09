@@ -213,8 +213,9 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
   });
   const [selectedDay, setSelectedDay] = useState<string>(() => {
     const paramDay = new URLSearchParams(window.location.search).get('day');
+    if (paramDay === 'WEEK') return 'WEEK';
     if (paramDay && days.some((d) => d.date === paramDay)) return paramDay;
-    return days[0]?.date ?? TODAY;
+    return 'WEEK';
   });
   const [typeFilter, setTypeFilter] = useState<'ALL' | WorkOrderType>(() => {
     const t = new URLSearchParams(window.location.search).get('type');
@@ -407,9 +408,24 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
   const waitingGroups = groupRequestsByStyle(waitingList, false);
   const waitingCount = requests.filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled).length;
 
+  const weekDateSet = new Set(dayLoadSummaries.map((d) => d.date));
+  const weekTotalFrames = dayLoadSummaries.reduce((s, d) => s + d.total, 0);
+
   const dayList = requests
-    .filter((r) => (r.status === 'DA_XEP' || r.status === 'DA_XONG') && r.plannedDate === selectedDay && matchesFilters(r))
-    .sort((a, b) => getPrepPriority(a) - getPrepPriority(b) || a.styleCode.localeCompare(b.styleCode));
+    .filter((r) => {
+      if (r.status !== 'DA_XEP' && r.status !== 'DA_XONG') return false;
+      if (!matchesFilters(r)) return false;
+      if (selectedDay === 'WEEK') {
+        return !r.plannedDate || weekDateSet.has(r.plannedDate);
+      }
+      return r.plannedDate === selectedDay;
+    })
+    .sort(
+      (a, b) =>
+        (a.plannedDate || '9999-99-99').localeCompare(b.plannedDate || '9999-99-99') ||
+        getPrepPriority(a) - getPrepPriority(b) ||
+        a.styleCode.localeCompare(b.styleCode)
+    );
 
   const dayGroups = groupRequestsByStyle(dayList, false);
 
@@ -975,11 +991,29 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
         </section>
       )}
 
-      {/* VIEW 2: SCHEDULE BY DAY */}
+      {/* VIEW 2: SCHEDULE BY DAY / FULL WEEK (1 WEEK T2-T7) */}
       {(!canManageSchedule || viewMode === 'BY_DAY') && (
         <div className="space-y-3">
-          {/* Compact 5-Day Date Selector */}
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          {/* 1-Week Selector: Cả tuần + T2..T7 */}
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-7">
+            <button
+              type="button"
+              onClick={() => setSelectedDay('WEEK')}
+              className={`flex items-center justify-between gap-1.5 rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                selectedDay === 'WEEK'
+                  ? 'border-ink-cobalt bg-ink-cobalt text-white shadow-xs'
+                  : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-paper'
+              }`}
+            >
+              <span className="truncate text-xs font-bold">Cả tuần (6 ngày)</span>
+              <span
+                className={`shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                  selectedDay === 'WEEK' ? 'bg-white/20 text-white' : 'bg-ink-cobalt-soft text-ink-cobalt'
+                }`}
+              >
+                {weekTotalFrames}
+              </span>
+            </button>
             {dayLoadSummaries.map((d) => {
               const active = d.date === selectedDay;
               return (
@@ -987,7 +1021,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                   key={d.date}
                   type="button"
                   onClick={() => setSelectedDay(d.date)}
-                  className={`flex items-center justify-between gap-1.5 rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                  className={`flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-2.5 text-left transition-colors ${
                     active
                       ? 'border-ink-cobalt bg-ink-cobalt text-white shadow-xs'
                       : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-paper'
@@ -1012,7 +1046,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
               {dayGroups.length === 0 ? (
                 <div className="p-6 text-center text-sm text-ink-muted">
                   <EmptyFrameIllustration compact />
-                  Chưa có khung nào được xếp vào ngày {formatVnDateFull(selectedDay)}.
+                  Chưa có khung nào được xếp {selectedDay === 'WEEK' ? 'trong tuần này' : `vào ngày ${formatVnDateFull(selectedDay)}`}.
                 </div>
               ) : (
                 dayGroups.map((g) => {
@@ -1051,6 +1085,11 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                       </div>
 
                       <div className="text-xs text-ink-muted">
+                        {selectedDay === 'WEEK' && g.requests[0]?.plannedDate && (
+                          <span className="mr-1.5 font-mono font-semibold text-ink-cobalt">
+                            [{formatVnDateFull(g.requests[0].plannedDate)}]
+                          </span>
+                        )}
                         {g.customer} · {g.machines.join(', ')}
                       </div>
 
@@ -1113,7 +1152,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                           <div className="flex w-full items-center gap-1.5">
                             <select
                               aria-label={`Dời ngày chụp mã ${g.styleCode}`}
-                              value={draftDateByReq[`move:${g.key}`] || selectedDay}
+                              value={draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY}
                               onChange={(e) => setDraftDateByReq((p) => ({ ...p, [`move:${g.key}`]: e.target.value }))}
                               className="min-h-[38px] min-w-0 flex-1 rounded-[2px] border border-ink-border bg-white px-2 font-mono text-xs"
                             >
@@ -1125,8 +1164,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                             </select>
                             <button
                               type="button"
-                              disabled={(draftDateByReq[`move:${g.key}`] || selectedDay) === selectedDay}
-                              onClick={() => handleMoveGroupDate(g, draftDateByReq[`move:${g.key}`] || selectedDay)}
+                              disabled={(draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY) === g.requests[0]?.plannedDate}
+                              onClick={() => handleMoveGroupDate(g, draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY)}
                               className="inline-flex min-h-[38px] shrink-0 items-center rounded-[2px] bg-ink-cobalt px-3 text-xs font-bold text-white disabled:opacity-45"
                             >
                               Dời ngày
@@ -1160,7 +1199,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                     <tr>
                       <td colSpan={3} className="px-4 py-8 text-center text-sm text-ink-muted">
                         <EmptyFrameIllustration compact />
-                        Chưa có khung nào được xếp vào ngày {formatVnDateFull(selectedDay)}.
+                        Chưa có khung nào được xếp {selectedDay === 'WEEK' ? 'trong tuần này' : `vào ngày ${formatVnDateFull(selectedDay)}`}.
                       </td>
                     </tr>
                   ) : (
@@ -1214,6 +1253,11 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                               title={`${g.customer} · ${g.poNumber} · ${g.machines.join(', ')}`}
                               className="mt-1 truncate text-xs text-ink-muted"
                             >
+                              {selectedDay === 'WEEK' && g.requests[0]?.plannedDate && (
+                                <span className="mr-1.5 font-mono font-semibold text-ink-cobalt">
+                                  [{formatVnDateFull(g.requests[0].plannedDate)}]
+                                </span>
+                              )}
                               {g.customer} · {g.machines.join(', ')}
                             </div>
                           </td>
@@ -1286,7 +1330,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                               <div className="flex flex-wrap items-center justify-end gap-1">
                                 <select
                                   aria-label={`Dời ngày chụp mã ${g.styleCode}`}
-                                  value={draftDateByReq[`move:${g.key}`] || selectedDay}
+                                  value={draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY}
                                   onChange={(e) => setDraftDateByReq((p) => ({ ...p, [`move:${g.key}`]: e.target.value }))}
                                   className="h-8 min-w-0 max-w-[144px] flex-1 rounded-[2px] border border-ink-border bg-white px-1.5 font-mono text-[11px]"
                                 >
@@ -1298,8 +1342,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                                 </select>
                                 <button
                                   type="button"
-                                  disabled={(draftDateByReq[`move:${g.key}`] || selectedDay) === selectedDay}
-                                  onClick={() => handleMoveGroupDate(g, draftDateByReq[`move:${g.key}`] || selectedDay)}
+                                  disabled={(draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY) === g.requests[0]?.plannedDate}
+                                  onClick={() => handleMoveGroupDate(g, draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY)}
                                   className="inline-flex h-8 shrink-0 items-center rounded-[2px] bg-ink-cobalt px-2.5 text-xs font-bold text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
                                 >
                                   Dời ngày
