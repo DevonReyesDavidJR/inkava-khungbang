@@ -54,9 +54,12 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
   );
 
   const totalTodayFrames = todayPlanned.reduce((s, r) => s + r.framesCount, 0);
-  const doneTodayFrames = todayPlanned
-    .filter((r) => r.status === 'DA_XONG')
-    .reduce((s, r) => s + r.framesCount, 0);
+  const doneTodayFrames = todayPlanned.reduce(
+    (s, r) => s + (r.status === 'DA_XONG' ? r.framesCount : (r.completedFrameIndices?.length ?? 0)),
+    0
+  );
+  const todayProgressPct =
+    totalTodayFrames > 0 ? Math.round((doneTodayFrames / totalTodayFrames) * 100) : 0;
 
   const groupedToday = useMemo(() => {
     const map = new Map<
@@ -137,10 +140,25 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
             )}
           </div>
           <p className="mt-0.5 text-xs text-ink-muted">
-            Ưu tiên: <strong>Khẩn / Quá hạn → Bản Chốt → Book → Mẫu</strong> · Tổng hôm nay{' '}
-            <strong className="font-mono text-ink-cobalt">{totalTodayFrames}/{todayCap} khung</strong> (đã xong{' '}
-            <strong className="font-mono text-emerald-800">{doneTodayFrames}</strong>).
+            Hôm nay cần chụp{' '}
+            <strong className="font-mono text-ink-cobalt">{totalTodayFrames}/{todayCap} khung</strong> · Tiến độ{' '}
+            <strong className="font-mono text-emerald-800">
+              {doneTodayFrames}/{totalTodayFrames} khung ({todayProgressPct}%)
+            </strong>
           </p>
+          <div className="mt-2 flex items-center gap-2">
+            <div className="h-2 flex-1 overflow-hidden rounded-[2px] bg-slate-200">
+              <div
+                className={`h-full transition-[width] duration-300 ${
+                  todayProgressPct === 100 && totalTodayFrames > 0 ? 'bg-emerald-600' : 'bg-ink-cobalt'
+                }`}
+                style={{ width: `${todayProgressPct}%` }}
+              />
+            </div>
+            <span className="shrink-0 font-mono text-[11px] font-bold text-ink-charcoal tabular-nums">
+              {todayProgressPct}%
+            </span>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">

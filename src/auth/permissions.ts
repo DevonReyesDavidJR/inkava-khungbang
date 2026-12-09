@@ -63,8 +63,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canManageAccounts: false,
   },
   PLANNER: {
-    defaultTab: 'schedule',
-    allowedTabs: ['schedule', 'disposal'],
+    defaultTab: 'dashboard',
+    allowedTabs: ['dashboard', 'schedule', 'disposal'],
     canCreateAdHoc: true,
     canInspectWarehouse: false,
     canEditKhsx: false,

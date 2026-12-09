@@ -48,8 +48,8 @@ const ROLE_DASHBOARD_COPY: Record<UserRole, { title: string; subtitle: string }>
     subtitle: 'Kiểm kho mã sắp lên máy, xác nhận đủ khung sau căng và gỡ bản thu hồi khung.',
   },
   PLANNER: {
-    title: 'Cân đối kế hoạch & năng lực khung',
-    subtitle: 'Kiểm soát ngày quá tải, tăng ca, hạn mức mẫu và duyệt hủy khung OK theo chu kỳ 3 tháng.',
+    title: 'Kế hoạch - Tiến độ chụp khung hôm nay',
+    subtitle: 'Theo dõi hôm nay cần chụp khung gì, tiến độ hoàn thành bao nhiêu, dời lịch, báo in khẩn và duyệt hủy khung.',
   },
   SAMPLE_TEAM: {
     title: 'Tiến độ khung mẫu',
@@ -130,6 +130,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
   const todaySummary = dayLoadSummaries.find((d) => d.date === TODAY) ?? dayLoadSummaries[0];
   const overloadDays = dayLoadSummaries.filter((d) => d.over > 0);
 
+  // Today's shooting progress (used by PLANNER dashboard)
+  const todayScheduledReqs = activeRequests.filter(
+    (r) => r.status !== 'CHO_XEP' && r.plannedDate === TODAY
+  );
+  const todayPlannedFrames = todayScheduledReqs.reduce((s, r) => s + r.framesCount, 0);
+  const todayDoneFrames = todayScheduledReqs.reduce(
+    (s, r) => s + (r.status === 'DA_XONG' ? r.framesCount : (r.completedFrameIndices?.length ?? 0)),
+    0
+  );
+  const todayRemainingFrames = Math.max(0, todayPlannedFrames - todayDoneFrames);
+  const todayProgressPct =
+    todayPlannedFrames > 0 ? Math.round((todayDoneFrames / todayPlannedFrames) * 100) : 0;
+  const todayStyleCount = new Set(todayScheduledReqs.map((r) => r.styleCode)).size;
+
   // Disposals segmented by ownership
   const pendingNgDisposals = disposals.filter((d) => d.status === 'CHO_DUYET_NG');
   const pendingOkDisposals = disposals.filter((d) => d.status === 'CHO_DUYET_OK');
@@ -180,9 +194,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
 
   const showCapacityLedger =
     currentRole === 'CANH_KHUNG_LEAD' ||
-    currentRole === 'PLANNER' ||
     currentRole === 'MANAGER' ||
     currentRole === 'ADMIN';
+  const showTodayShootList = showCapacityLedger || currentRole === 'PLANNER';
 
   const kpiSectionRef = useRef<HTMLElement | null>(null);
   const capacitySectionRef = useRef<HTMLElement | null>(null);
@@ -354,18 +368,37 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
       case 'PLANNER':
         return [
           {
-            label: 'Ngày quá tải',
-            value: overloadDays.length,
-            unit: '/ 5 ngày',
-            meta:
-              overloadDays.length > 0 ? (
-                <span className="font-semibold text-red-700">
-                  Vượt {overloadDays.reduce((s, d) => s + d.over, 0)} khung - cân nhắc tăng ca
-                </span>
-              ) : (
-                <span className="text-emerald-800">Năng lực 5 ngày ổn định</span>
-              ),
-            accentClass: overloadDays.length > 0 ? 'border-t-red-600' : 'border-t-emerald-600',
+            label: 'Cần chụp hôm nay',
+            value: todayPlannedFrames,
+            unit: `khung (${todayStyleCount} mã)`,
+            meta: (
+              <span className="text-ink-muted">
+                Ngày {formatVnDateFull(TODAY)}
+              </span>
+            ),
+            accentClass: 'border-t-ink-cobalt',
+          },
+          {
+            label: 'Tiến độ hôm nay',
+            value: `${todayProgressPct}%`,
+            unit: `${todayDoneFrames}/${todayPlannedFrames}`,
+            meta: (
+              <span className={todayProgressPct === 100 && todayPlannedFrames > 0 ? 'font-semibold text-emerald-800' : 'text-ink-muted'}>
+                {todayProgressPct === 100 && todayPlannedFrames > 0 ? 'Đã hoàn thành lịch hôm nay' : `Đã xong ${todayDoneFrames} khung`}
+              </span>
+            ),
+            accentClass: todayProgressPct === 100 && todayPlannedFrames > 0 ? 'border-t-emerald-600' : 'border-t-sky-500',
+          },
+          {
+            label: 'Còn lại hôm nay',
+            value: todayRemainingFrames,
+            unit: 'khung',
+            meta: (
+              <span className="text-ink-muted">
+                Chưa xác nhận hoàn thành
+              </span>
+            ),
+            accentClass: todayRemainingFrames > 0 ? 'border-t-amber-500' : 'border-t-emerald-600',
           },
           {
             label: 'Chờ duyệt hủy OK (3T)',
@@ -380,34 +413,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
               ) : (
                 <span className="text-ink-muted">Xét reorder trong 3 tháng</span>
               ),
-            accentClass: overdueOkDisposals.length > 0 ? 'border-t-red-600' : 'border-t-amber-500',
-          },
-          {
-            label: 'Mã chưa kiểm kho',
-            value: uncheckedDemands.length,
-            unit: 'mã hàng',
-            meta: (
-              <span className="text-ink-muted">
-                Đôn đốc Tổ SX kiểm trước ngày lên máy
-              </span>
-            ),
-            accentClass: uncheckedDemands.length > 0 ? 'border-t-amber-500' : 'border-t-sky-500',
-          },
-          {
-            label: 'Tải hôm nay',
-            value: (
-              <>
-                {todaySummary?.total ?? 0}
-                <span className="text-sm font-normal text-ink-muted">/{todaySummary?.capacity ?? 50}</span>
-              </>
-            ),
-            unit: `${todaySummary?.utilizationPct ?? 0}%`,
-            meta: (
-              <span className="text-ink-muted">
-                Hạn mức mẫu {settings.sampleMaxPercent}% ({todaySummary?.sampleCap ?? 0} khung)
-              </span>
-            ),
-            accentClass: 'border-t-ink-cobalt',
+            accentClass: overdueOkDisposals.length > 0 ? 'border-t-red-600' : 'border-t-zinc-800',
           },
         ];
 
@@ -688,7 +694,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
       </section>
 
       {/* Today Shoot Suggestions from live /api/public/khung-can-chup */}
-      {showCapacityLedger && (
+      {showTodayShootList && (
         <TodayShootSuggestions onOpenSchedule={() => onNavigate('schedule')} />
       )}
 
@@ -1225,92 +1231,56 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
         </div>
       )}
 
-      {/* 3. PLANNER: OK Disposal Approval (3M) + Unchecked Demands */}
+      {/* 3. PLANNER: OK Disposal Approval (3M) only */}
       {currentRole === 'PLANNER' && (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <section className="rounded-[2px] border border-ink-border bg-white">
-            <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
-              <h2 className="text-sm font-bold text-ink-charcoal">
-                Đề nghị hủy khung OK chờ duyệt - xét reorder 3T ({pendingOkDisposals.length})
-              </h2>
-              <button
-                type="button"
-                onClick={() => onNavigate('disposal')}
-                className="ink-link-arrow inline-flex items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
-              >
-                Duyệt ngay <ArrowRight size={14} aria-hidden="true" />
-              </button>
-            </div>
-            <div className="divide-y divide-zinc-200">
-              {pendingOkDisposals.length === 0 ? (
-                <div className="p-6 text-center text-sm text-ink-muted">
-                  Không có phiếu hủy khung OK nào đang chờ Kế hoạch duyệt.
-                </div>
-              ) : (
-                pendingOkDisposals.slice(0, 5).map((d) => (
-                  <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="rounded-[2px] bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-950">
-                          Khung OK
-                        </span>
-                        <span className="font-mono text-sm font-bold text-ink-charcoal">{d.styleCode}</span>
-                        <span className="text-xs text-ink-muted">{d.groupSize}</span>
-                      </div>
-                      <div title={d.reason} className="mt-0.5 truncate text-xs text-zinc-600">
-                        {d.reason}
-                      </div>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <span className="inline-block rounded-[2px] bg-ink-well px-2 py-0.5 text-[11px] font-semibold text-zinc-800">
-                        Chờ Kế hoạch
+        <section className="rounded-[2px] border border-ink-border bg-white">
+          <div className="flex items-center justify-between gap-2 border-b border-ink-border px-4 py-3">
+            <h2 className="text-sm font-bold text-ink-charcoal">
+              Đề nghị hủy khung OK chờ duyệt - xét reorder 3T ({pendingOkDisposals.length})
+            </h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('disposal')}
+              className="ink-link-arrow inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
+            >
+              Duyệt ngay <ArrowRight size={14} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="divide-y divide-zinc-200">
+            {pendingOkDisposals.length === 0 ? (
+              <div className="p-5 text-center text-sm text-ink-muted">
+                Không có phiếu hủy khung OK nào đang chờ Kế hoạch duyệt.
+              </div>
+            ) : (
+              pendingOkDisposals.slice(0, 5).map((d) => (
+                <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-[2px] bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-950">
+                        Khung OK
                       </span>
-                      {(d.hoursWaiting ?? 0) >= 24 && (
-                        <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-red-700">
-                          <ClockCountdown size={12} aria-hidden="true" /> Quá 24h (giữ khung)
-                        </div>
-                      )}
+                      <span className="font-mono text-sm font-bold text-ink-charcoal">{d.styleCode}</span>
+                      <span className="text-xs text-ink-muted">{d.groupSize}</span>
+                    </div>
+                    <div title={d.reason} className="mt-0.5 truncate text-xs text-zinc-600">
+                      {d.reason}
                     </div>
                   </div>
-                ))
-              )}
-            </div>
-          </section>
-
-          <section className="rounded-[2px] border border-amber-300 border-l-2 border-l-amber-600 bg-amber-50/50">
-            <div className="flex items-center justify-between border-b border-amber-200 px-4 py-3">
-              <h2 className="text-sm font-bold text-amber-950">
-                Mã sắp lên máy chưa kiểm kho ({uncheckedDemands.length})
-              </h2>
-              <button
-                type="button"
-                onClick={() => onNavigate('inspection')}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-amber-950 hover:underline"
-              >
-                Xem KHSX &amp; kiểm kho <ArrowRight size={14} aria-hidden="true" />
-              </button>
-            </div>
-            <div className="divide-y divide-amber-200 bg-white">
-              {uncheckedDemands.length === 0 ? (
-                <div className="p-6 text-center text-sm text-ink-muted">
-                  Tất cả mã hàng sắp lên máy đã được Tổ SX kiểm kho.
+                  <div className="shrink-0 text-right">
+                    <span className="inline-block rounded-[2px] bg-ink-well px-2 py-0.5 text-[11px] font-semibold text-zinc-800">
+                      Chờ Kế hoạch
+                    </span>
+                    {(d.hoursWaiting ?? 0) >= 24 && (
+                      <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-red-700">
+                        <ClockCountdown size={12} aria-hidden="true" /> Quá 24h (giữ khung)
+                      </div>
+                    )}
+                  </div>
                 </div>
-              ) : (
-                uncheckedDemands.slice(0, 6).map((d) => (
-                  <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
-                    <div className="min-w-0">
-                      <span className="font-mono font-bold text-ink-charcoal">{d.styleCode}</span>
-                      <span className="ml-2 text-zinc-700">{d.customer} ({d.machine})</span>
-                    </div>
-                    <div className="shrink-0 font-mono font-semibold text-amber-900">
-                      {d.productionDate || 'Chưa gắn ngày'}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </section>
-        </div>
+              ))
+            )}
+          </div>
+        </section>
       )}
 
       {/* 4. SAMPLE_TEAM: 5-Day Sample Quota + Sample Requests Progress */}
