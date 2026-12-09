@@ -423,11 +423,25 @@ function parseFlexibleDate(val: unknown): string {
 
 const SCREEN_ROOM_SHEETS: ScreenRoomSheet[] = ['NANG-LUC-CHUP-BANG', 'CANG_THEO_MA_HANG'];
 
+function isGreenFillCell(cell?: import('xlsx').CellObject): boolean {
+  const style = cell?.s as { patternType?: string; fgColor?: { rgb?: string }; bgColor?: { rgb?: string } } | undefined;
+  if (!style || style.patternType === 'none') return false;
+  const raw = String(style.fgColor?.rgb ?? style.bgColor?.rgb ?? '').replace(/^#/, '').trim();
+  const hex = raw.length === 8 ? raw.slice(2) : raw;
+  if (!/^[0-9a-fA-F]{6}$/.test(hex)) return false;
+  const r = parseInt(hex.slice(0, 2), 16);
+  const g = parseInt(hex.slice(2, 4), 16);
+  const b = parseInt(hex.slice(4, 6), 16);
+  // Excel green highlights (e.g. #00B050, #92D050, #C6EFCE, #00FF00)
+  return g >= 120 && g > r + 30 && g > b + 20;
+}
+
 export async function parseScreenRoomWorkbook(file: File): Promise<ScreenRoomPlanRow[]> {
   const XLSX = await import('xlsx');
   const workbook = XLSX.read(await file.arrayBuffer(), {
     type: 'array',
     sheets: SCREEN_ROOM_SHEETS,
+    cellStyles: true,
     cellFormula: false,
     cellHTML: false,
     sheetRows: MAX_SAMPLE_ROWS + 1,
@@ -469,6 +483,8 @@ export async function parseScreenRoomWorkbook(file: File): Promise<ScreenRoomPla
       };
       const ref = text('MA HANG');
       if (!ref || ref === '0' || /^(MA HANG|TONG|TONG CONG|TOTAL)$/.test(normalizeHeaderKey(ref))) continue;
+      const isGreenShot = isPlan && (isGreenFillCell(getCell('MA HANG')) || isGreenFillCell(getCell(dateColumn)));
+      const rawStatus = text(statusColumn);
       rows.push({
         sheet: name,
         row: r + 1,
@@ -483,8 +499,9 @@ export async function parseScreenRoomWorkbook(file: File): Promise<ScreenRoomPla
         detail: text('CHI TIET'),
         date: date(dateColumn),
         neededDate: isPlan ? date('NGAY CAN') : '',
-        shotDate: isPlan ? '' : date('NGAY DA CHUP'),
-        status: text(statusColumn),
+        shotDate: isPlan ? (isGreenShot ? date(dateColumn) : '') : date('NGAY DA CHUP'),
+        status: rawStatus || (isGreenShot ? 'Đã chụp (tích xanh)' : ''),
+        shotCompleted: isGreenShot || undefined,
       });
     }
   }

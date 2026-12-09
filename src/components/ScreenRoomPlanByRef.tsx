@@ -36,11 +36,19 @@ export function ScreenRoomPlanByRef({ plan, error, samples = [], historical = fa
               .sort((a, b) => Number(b.matchesSample) - Number(a.matchesSample) || b.row.row - a.row.row);
             if (!sheetRows.length) return null;
             const label = isPlan ? 'Kế hoạch chụp bảng' : 'Căng theo mã hàng';
+            const shotGreenCount = isPlan ? sheetRows.filter(({ row }) => Boolean(row.shotCompleted)).length : 0;
             const headings = ['Dòng', 'Khách hàng', 'Công nghệ', 'Mùa / Mã code', 'Màu vải', 'PO', 'Group size', 'Số khung',
-              isPlan ? 'Ngày chụp' : 'Ngày', isPlan ? 'Ngày cần' : 'Ngày đã chụp', isPlan ? 'File mềm' : 'Tình trạng', 'Chi tiết'];
+              isPlan ? 'Ngày chụp' : 'Ngày', isPlan ? 'Ngày cần' : 'Ngày đã chụp', isPlan ? 'Trạng thái / File mềm' : 'Tình trạng', 'Chi tiết'];
             return (
               <section key={sheet}>
-                <h3 className="mb-1.5 text-xs font-bold text-ink-charcoal">{label} · {sheetRows.length} dòng</h3>
+                <h3 className="mb-1.5 flex flex-wrap items-center gap-2 text-xs font-bold text-ink-charcoal">
+                  <span>{label} · {sheetRows.length} dòng</span>
+                  {shotGreenCount > 0 && (
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-900">
+                      ✓ {shotGreenCount} dòng đã chụp (tích xanh)
+                    </span>
+                  )}
+                </h3>
                 <div role="region" tabIndex={0} aria-label={label} className="overflow-x-auto rounded-lg border border-ink-border">
                   <table className="w-full min-w-max text-left text-xs text-ink-charcoal">
                     <thead className="border-b border-ink-border bg-ink-paper">
@@ -48,10 +56,17 @@ export function ScreenRoomPlanByRef({ plan, error, samples = [], historical = fa
                     </thead>
                     <tbody className="divide-y divide-ink-border">
                       {sheetRows.map(({ row, matchesSample }) => {
+                        const statusCell = row.shotCompleted ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                            ✓ Đã chụp{row.status && !row.status.startsWith('Đã chụp') ? ` · ${row.status}` : ''}
+                          </span>
+                        ) : (
+                          row.status || '-'
+                        );
                         const cells = [row.row, row.customer, row.technology, row.season, row.color, row.po, row.groupSize, row.frames,
-                          displayDate(row.date), displayDate(isPlan ? row.neededDate : row.shotDate), row.status, row.detail];
-                        return <tr key={row.row} className={matchesSample ? 'bg-emerald-50' : 'even:bg-ink-paper/60'}>
-                          {cells.map((cell, index) => <td key={headings[index]} className="max-w-56 break-words px-2.5 py-2 align-top">{cell || '—'}</td>)}
+                          displayDate(row.date), displayDate(isPlan ? row.neededDate : row.shotDate), statusCell, row.detail];
+                        return <tr key={row.row} className={row.shotCompleted ? 'bg-emerald-50/70' : matchesSample ? 'bg-emerald-50' : 'even:bg-ink-paper/60'}>
+                          {cells.map((cell, index) => <td key={headings[index]} className="max-w-56 break-words px-2.5 py-2 align-top">{cell || '-'}</td>)}
                         </tr>;
                       })}
                     </tbody>

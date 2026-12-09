@@ -37,6 +37,7 @@ export interface ScreenRoomPlanRow {
   neededDate: string;
   shotDate: string;
   status: string;
+  shotCompleted?: boolean;
 }
 
 export type InspectionStatus = 'CHUA_KIEM' | 'DU_KHUNG' | 'CAN_CANH';

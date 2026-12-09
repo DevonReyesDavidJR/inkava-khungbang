@@ -10,6 +10,7 @@ import {
   ImportSource,
   OkReorderDecision,
   PrepRequest,
+  ScreenRoomPlanRow,
   ShiftType,
   SystemSettings,
   UserRole,
@@ -206,6 +207,7 @@ interface KhungBanContextValue extends KhungBanState {
   importSampleRows: (rows: SampleExcelRow[], format: SampleParseMeta['format'], viaApi: boolean) => { count: number; frames: number };
   importDemandOrdersFromApi: (imports: KehoachDemandImport[], sourceLabel?: string) => number;
   saveImportSourceUrl: (source: ImportSource, url: string) => void;
+  reconcileScreenRoomShotRows: (rows: ScreenRoomPlanRow[]) => number;
   realtimeSync: {
     loading: boolean;
     lastSyncAt: string | null;
@@ -1639,6 +1641,79 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
+  const reconcileScreenRoomShotRows: KhungBanContextValue['reconcileScreenRoomShotRows'] = (rows) => {
+    const todayIso = getVietnamDate();
+    const [y, m, d] = todayIso.split('-').map(Number);
+    const cutoffIso = new Date(Date.UTC(y, m - 1, d - 14)).toISOString().slice(0, 10);
+
+    const recentGreenRows = rows.filter(
+      (row) =>
+        row.sheet === 'NANG-LUC-CHUP-BANG' &&
+        row.shotCompleted &&
+        (!row.date || !/^\d{4}-\d{2}-\d{2}$/.test(row.date) || row.date >= cutoffIso)
+    );
+    if (recentGreenRows.length === 0) return 0;
+
+    const shotEntries: Array<{ tokens: string[]; tech: string; date: string }> = [];
+    for (const row of recentGreenRows) {
+      const tokens = row.ref
+        .split(/[+,/]|\s+_\s+/)
+        .map((part) => normalizeStyleKey(part))
+        .filter((part) => part.length >= 3);
+      shotEntries.push({
+        tokens,
+        tech: row.technology ? getMachineTechnology(row.technology) : '',
+        date: row.date,
+      });
+    }
+
+    let matchedCount = 0;
+    const completedAtTs = nowStr();
+    setState((prev) => {
+      const requests = prev.requests.map((req) => {
+        if (req.status === 'DA_XONG' || req.orderCancelled || isDamagedOrReplacementRequest(req)) return req;
+        const reqStyle = normalizeStyleKey(req.styleCode);
+        const reqBase = reqStyle.split('-')[0];
+        const reqTech = getMachineTechnology(req.machine);
+
+        const match = shotEntries.find((entry) => {
+          const refMatches = entry.tokens.some(
+            (tok) =>
+              tok === reqStyle ||
+              tok === reqBase ||
+              (tok.length >= 4 && reqStyle.endsWith(tok))
+          );
+          if (!refMatches) return false;
+          if (entry.tech && entry.tech !== 'Chưa gán máy' && reqTech !== 'Chưa gán máy' && entry.tech !== reqTech) {
+            return false;
+          }
+          return true;
+        });
+
+        if (!match) return req;
+        matchedCount += 1;
+        return {
+          ...req,
+          status: 'DA_XONG' as const,
+          completedFrameIndices: Array.from({ length: req.framesCount }, (_, i) => i),
+          partialNote: undefined,
+          completedAt: match.date ? formatVnDateFull(match.date) : completedAtTs,
+          completedBy: 'Phòng Bảng (Tích xanh NANG-LUC-CHUP-BANG)',
+        };
+      });
+
+      if (matchedCount === 0) return prev;
+      const extra = pushLogAndNotif(prev, {
+        action: 'Đối chiếu tích xanh Phòng Bảng',
+        entity: 'NANG-LUC-CHUP-BANG',
+        detail: `Tự động chuyển Đã xong cho ${matchedCount} lệnh khớp các ô tích xanh đã chụp trong file Phòng Bảng.`,
+      });
+      return { ...prev, requests, ...extra };
+    });
+
+    return matchedCount;
+  };
+
   const simulateKhsxChange: KhungBanContextValue['simulateKhsxChange'] = (demandId, action) => {
     setState((prev) => {
       const target = prev.demands.find((d) => d.id === demandId);
@@ -1937,6 +2012,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     importSampleRows,
     importDemandOrdersFromApi,
     saveImportSourceUrl,
+    reconcileScreenRoomShotRows,
     realtimeSync,
     kehoachAssignments,
     triggerRealtimeSync,

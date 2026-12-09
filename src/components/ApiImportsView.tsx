@@ -327,16 +327,21 @@ function SharePointLinkInput({
   );
 }
 
-async function readScreenRoomWorkbook(url: string) {
+async function readScreenRoomWorkbook(
+  url: string,
+  reconcileShotRows: (rows: import('../types/khungban').ScreenRoomPlanRow[]) => number
+) {
   const file = await fetchSharePointFile(url, 'phong-bang', AbortSignal.timeout(SHAREPOINT_TIMEOUT_MS));
   const rows = await parseScreenRoomWorkbook(file);
   const saved = await saveScreenRoomPlan(file.name, rows);
-  return `Đã đồng bộ ${saved.rows.toLocaleString('vi-VN')} dòng cho ${saved.refs.toLocaleString('vi-VN')} mã hàng từ ${file.name}.`;
+  const greenCount = rows.filter((row) => row.shotCompleted).length;
+  const reconciled = reconcileShotRows(rows);
+  return `Đã đồng bộ ${saved.rows.toLocaleString('vi-VN')} dòng (${greenCount.toLocaleString('vi-VN')} dòng tích xanh đã chụp) cho ${saved.refs.toLocaleString('vi-VN')} mã hàng từ ${file.name}.${reconciled > 0 ? ` Đã tự động chuyển Đã xong ${reconciled} lệnh khớp trên kế hoạch.` : ''}`;
 }
 
 export function ApiImportsView() {
   const { sharePointSampleUrl } = getDataSourceInfo();
-  const { realtimeSync, triggerRealtimeSync } = useKhungBan();
+  const { realtimeSync, triggerRealtimeSync, reconcileScreenRoomShotRows } = useKhungBan();
   const [openingJson, setOpeningJson] = useState(false);
   const [jsonError, setJsonError] = useState('');
 
@@ -472,7 +477,12 @@ export function ApiImportsView() {
             Đồng bộ workbook SharePoint để đối chiếu theo mã hàng với lịch và yêu cầu mẫu.
           </p>
         </div>
-        <SharePointLinkInput source="phong-bang" label="Phòng Bảng" useServerDefault onSyncNow={readScreenRoomWorkbook} />
+        <SharePointLinkInput
+          source="phong-bang"
+          label="Phòng Bảng"
+          useServerDefault
+          onSyncNow={(url) => readScreenRoomWorkbook(url, reconcileScreenRoomShotRows)}
+        />
       </section>
 
       <SampleFileImport title="Phát Triển Mẫu (Chỉ đọc từ file SharePoint)">
