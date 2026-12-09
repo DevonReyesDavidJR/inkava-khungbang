@@ -116,7 +116,7 @@ export function ApiImportsView() {
                 href={KEHOACH_CAN_CHUP_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="font-mono font-semibold text-ink-cobalt hover:underline"
+                className="break-all font-mono font-semibold text-ink-cobalt hover:underline"
               >
                 {KEHOACH_CAN_CHUP_URL}
               </a>

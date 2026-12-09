@@ -355,7 +355,86 @@ export const AccountsView: React.FC = () => {
           </h2>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Stacked Cards (< md) */}
+        <div className="divide-y divide-zinc-200 md:hidden">
+          {accounts.map((acc) => {
+            const eff = resolvePermissions(acc.role, acc.customPermissions);
+            const isSelf = currentUser?.id === acc.id;
+            return (
+              <div key={acc.id} className={`space-y-2.5 p-3.5 ${!acc.active ? 'bg-zinc-50 opacity-75' : ''}`}>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono text-sm font-bold text-ink-charcoal">{acc.username}</span>
+                      {acc.isRootAdmin && (
+                        <span className="rounded-[2px] bg-ink-cobalt px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          Cấp cao nhất
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 text-xs font-semibold text-ink-charcoal">{acc.displayName}</div>
+                    <div className="text-xs text-ink-muted">
+                      {acc.department} · {ROLES[acc.role].shortLabel} ({eff.allowedTabs.length} màn hình)
+                    </div>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-[2px] px-2 py-0.5 text-[11px] font-semibold ${
+                      acc.active ? 'bg-emerald-100 text-emerald-900' : 'bg-red-100 text-red-800'
+                    }`}
+                  >
+                    {acc.active ? 'Hoạt động' : 'Đã khóa'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => openPermissionEditor(acc)}
+                    className="rounded-[2px] border border-ink-cobalt bg-ink-cobalt-soft px-2.5 py-1.5 text-xs font-semibold text-ink-cobalt"
+                  >
+                    Phân quyền
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetPwdTarget(acc);
+                      setResetPwdValue('');
+                    }}
+                    className="inline-flex items-center gap-1 rounded-[2px] border border-ink-border bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-700"
+                  >
+                    <Key size={13} aria-hidden="true" /> Mật khẩu
+                  </button>
+                  {!acc.isRootAdmin && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await toggleAccountActive(acc.id);
+                          if (!res.ok) setFeedback({ type: 'error', text: res.error ?? 'Lỗi' });
+                        }}
+                        className="inline-flex items-center rounded-[2px] border border-ink-border bg-white p-1.5 text-zinc-700"
+                        aria-label={acc.active ? 'Khóa tài khoản' : 'Mở khóa tài khoản'}
+                      >
+                        {acc.active ? <LockSimple size={15} aria-hidden="true" /> : <LockSimpleOpen size={15} aria-hidden="true" />}
+                      </button>
+                      {!isSelf && (
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(acc)}
+                          className="inline-flex items-center rounded-[2px] border border-red-200 bg-white p-1.5 text-red-700"
+                          aria-label="Xóa tài khoản"
+                        >
+                          <Trash size={15} aria-hidden="true" />
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-ink-border bg-ink-paper text-xs font-semibold text-zinc-700">

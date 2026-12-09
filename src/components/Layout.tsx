@@ -201,14 +201,14 @@ export const Layout: React.FC<LayoutProps> = ({
   const hasMoreMobileTabs = visibleNavItems.length > mobilePrimaryLimit;
 
   return (
-    <div className="min-h-screen bg-ink-paper text-ink-charcoal flex flex-col">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-ink-paper text-ink-charcoal flex flex-col">
       {/* FIXED Top Command & Telemetry Status Bar - locked identically across all roles & devices */}
       <header className="tech-chrome fixed top-0 inset-x-0 z-40 border-b border-tech-border bg-tech-bar text-slate-100 pt-[env(safe-area-inset-top)]">
         {/* Top 2px precision accent hairline */}
         <div className="h-[2px] w-full bg-gradient-to-r from-ink-cobalt via-sky-400 to-ink-cobalt" aria-hidden="true" />
 
         {/* Row 1: Fixed 3-Column Grid on Desktop (1fr / auto / 1fr) so center & right NEVER shift on role switch */}
-        <div className="mx-auto flex h-12 max-w-[1600px] items-center justify-between gap-2 px-3 sm:px-6 lg:grid lg:h-14 lg:grid-cols-[1fr_auto_1fr] lg:px-8">
+        <div className="mx-auto flex h-12 max-w-[1600px] items-center justify-between gap-1.5 px-2.5 sm:px-6 lg:grid lg:h-14 lg:grid-cols-[1fr_auto_1fr] lg:gap-2 lg:px-8">
           {/* Col 1 (Left): Brand Mark + Active Screen */}
           <div className="flex h-9 items-center gap-2 min-w-0">
             <a
@@ -306,9 +306,9 @@ export const Layout: React.FC<LayoutProps> = ({
           </div>
 
           {/* Col 3 (Right): Role Switcher + Notif + Logout */}
-          <div className="flex items-center justify-end gap-1.5 sm:gap-2">
-            {/* Fixed width across all roles so nothing shifts when switching */}
-            <div className="relative flex h-9 w-[160px] items-center sm:w-[205px]">
+          <div className="flex min-w-0 items-center justify-end gap-1 sm:gap-2">
+            {/* Compact on narrow mobile so Row 1 always fits inside 360px */}
+            <div className="relative flex h-9 w-[124px] min-w-0 items-center sm:w-[205px]">
               <UserCircle
                 size={16}
                 weight="fill"
@@ -430,7 +430,7 @@ export const Layout: React.FC<LayoutProps> = ({
               onClick={logout}
               title="Đăng xuất tài khoản"
               aria-label="Đăng xuất tài khoản"
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[2px] border border-tech-border bg-tech-surface px-2.5 text-xs font-semibold text-slate-300 transition-colors hover:border-slate-500 hover:text-white"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-[2px] border border-tech-border bg-tech-surface text-xs font-semibold text-slate-300 transition-colors hover:border-slate-500 hover:text-white xl:w-auto xl:px-2.5"
             >
               <SignOut size={16} aria-hidden="true" />
               <span className="hidden xl:inline">Đăng xuất</span>
@@ -441,18 +441,18 @@ export const Layout: React.FC<LayoutProps> = ({
         {/* Row 2 (Mobile & Tablet < lg): FIXED 3-column Equal-Width Telemetry Status Bar */}
         <div
           aria-label="Thanh trạng thái di động"
-          className="grid h-10 grid-cols-3 divide-x divide-tech-border border-t border-tech-border bg-tech-surface text-xs lg:hidden"
+          className="grid h-10 grid-cols-3 divide-x divide-tech-border border-t border-tech-border bg-tech-surface text-[11px] sm:text-xs lg:hidden"
         >
           <button
             type="button"
             onClick={() => onChangeTab('dashboard')}
-            className="flex items-center justify-center gap-1.5 px-2 active:bg-slate-800"
+            className="flex min-w-0 items-center justify-center gap-1 px-1 active:bg-slate-800"
           >
             <span className="text-slate-400">Tải</span>
-            <span className="font-mono font-bold text-white tabular-nums">
+            <span className="truncate font-mono font-bold text-white tabular-nums">
               {todaySummary?.total ?? 0}/{todaySummary?.capacity ?? 50}
             </span>
-            <span className="font-mono text-[11px] font-bold text-sky-400 tabular-nums">
+            <span className="hidden font-mono text-[11px] font-bold text-sky-400 tabular-nums xs:inline sm:inline">
               {todayPct}%
             </span>
           </button>
@@ -462,13 +462,13 @@ export const Layout: React.FC<LayoutProps> = ({
             onClick={() => {
               if (perms.allowedTabs.includes('schedule')) onChangeTab('schedule');
             }}
-            className="flex items-center justify-center gap-1.5 px-2 active:bg-slate-800"
+            className="flex min-w-0 items-center justify-center gap-1 px-1 active:bg-slate-800"
           >
             <span className="text-slate-400">Chờ</span>
             <span className="font-mono font-bold text-white tabular-nums">{waitingCount}</span>
             {urgentCount > 0 && (
-              <span className="rounded-[2px] bg-red-600 px-1 py-0.5 font-mono text-[10px] font-bold text-white">
-                {urgentCount} khẩn
+              <span className="truncate rounded-[2px] bg-red-600 px-1 py-0.5 font-mono text-[10px] font-bold text-white">
+                {urgentCount}K
               </span>
             )}
           </button>
@@ -476,7 +476,7 @@ export const Layout: React.FC<LayoutProps> = ({
           <button
             type="button"
             onClick={() => onChangeTab('dashboard')}
-            className="flex items-center justify-center gap-1 px-2 active:bg-slate-800"
+            className="flex min-w-0 items-center justify-center gap-1 px-1 active:bg-slate-800"
           >
             {overloadCount > 0 ? (
               <span className="inline-flex items-center gap-1 font-mono font-bold text-amber-400 tabular-nums">
@@ -501,7 +501,7 @@ export const Layout: React.FC<LayoutProps> = ({
       )}
 
       {/* Main Shell - exact top offset for fixed header (mobile 90px / desktop 58px) */}
-      <div className="mx-auto flex w-full max-w-[1600px] flex-1 px-3.5 sm:px-6 lg:px-8 pt-[102px] lg:pt-[76px] pb-24 lg:pb-14 gap-7">
+      <div className="mx-auto flex w-full max-w-[1600px] flex-1 overflow-x-clip px-3 sm:px-6 lg:px-8 pt-[102px] lg:pt-[76px] pb-24 lg:pb-14 gap-7">
         {/* Desktop Sidebar */}
         <aside className="hidden lg:flex lg:w-56 lg:shrink-0 lg:flex-col lg:gap-5">
           <nav className="sticky top-[76px] space-y-5" aria-label="Điều hướng chính">

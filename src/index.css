@@ -26,13 +26,18 @@
 }
 
 @layer base {
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
   body {
     font-family: var(--font-sans);
     font-optical-sizing: auto;
     font-feature-settings: "cv02" 1, "cv03" 1, "cv04" 1, "cv11" 1;
     background-color: var(--color-ink-paper);
     color: var(--color-ink-charcoal);
-    overflow-x: hidden;
   }
 
   .font-mono {

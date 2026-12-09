@@ -129,20 +129,20 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
       </div>
 
       {/* Shift Filter Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper/70 px-4 py-2 text-xs">
-        <div className="inline-flex rounded-[2px] border border-ink-border bg-white p-0.5 font-semibold">
+      <div className="flex flex-col gap-2 border-b border-ink-border bg-ink-paper/70 px-3 py-2 text-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-4">
+        <div className="grid w-full grid-cols-3 rounded-[2px] border border-ink-border bg-white p-0.5 font-semibold sm:inline-flex sm:w-auto">
           {(
             [
               { id: 'ALL', label: `Cả ngày (${todayPlanned.length})` },
-              { id: 'CA_1', label: `Ca 1 - Ưu tiên (${ca1Items.length})` },
-              { id: 'CA_2', label: `Ca 2 - Tiếp nối (${ca2Items.length})` },
+              { id: 'CA_1', label: `Ca 1 (${ca1Items.length})` },
+              { id: 'CA_2', label: `Ca 2 (${ca2Items.length})` },
             ] as const
           ).map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setShiftFilter(tab.id)}
-              className={`rounded-[2px] px-2.5 py-1 transition-colors ${
+              className={`rounded-[2px] px-2 py-1.5 text-center transition-colors sm:px-2.5 sm:py-1 ${
                 shiftFilter === tab.id ? 'bg-ink-cobalt text-white' : 'text-zinc-700 hover:bg-ink-paper'
               }`}
             >
@@ -177,7 +177,65 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
         </div>
       ) : (
         <>
-          <div className="overflow-x-auto">
+          {/* Mobile Stacked Cards (< md) - Zero Horizontal Overflow */}
+          <div className="divide-y divide-zinc-200 md:hidden">
+            {visibleRows.map((r) => {
+              const priority = getPrepPriority(r, TODAY);
+              const tier = getPrepTierLabel(priority);
+              const shiftLabel = r.plannedShift === 'CA_2' ? 'Ca 2' : 'Ca 1';
+              return (
+                <div
+                  key={r.id}
+                  className={`space-y-1.5 p-3 border-l-2 ${
+                    r.status === 'DA_XONG'
+                      ? 'border-l-emerald-600 bg-emerald-50/35'
+                      : priority === 0
+                        ? 'border-l-red-700 bg-red-50/30'
+                        : 'border-l-ink-cobalt'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        className={`shrink-0 rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                          shiftLabel === 'Ca 1' ? 'bg-ink-cobalt text-white' : 'bg-sky-100 text-sky-900'
+                        }`}
+                      >
+                        {shiftLabel}
+                      </span>
+                      {priority === 0 && (
+                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          <Lightning size={10} weight="fill" aria-hidden="true" /> Khẩn
+                        </span>
+                      )}
+                      <span className="truncate font-mono text-xs font-bold text-ink-cobalt">{r.groupSize}</span>
+                    </div>
+                    {r.status === 'DA_XONG' ? (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-[2px] bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-900">
+                        <CheckCircle size={11} weight="fill" aria-hidden="true" /> Xong
+                      </span>
+                    ) : (
+                      <span className="shrink-0 rounded-[2px] bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-900">
+                        {tier}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="truncate font-mono font-semibold text-ink-charcoal">
+                      {r.styleCode} · {r.machine}
+                    </span>
+                    <span className="shrink-0 font-mono text-[11px] text-ink-muted">{r.neededDate}</span>
+                  </div>
+                  <div className="truncate text-xs text-ink-muted">
+                    {r.customer} · {r.artworkCode}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table (md+) */}
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full border-collapse text-left text-xs sm:text-sm">
               <thead>
                 <tr className="border-b border-ink-border bg-ink-paper text-xs font-semibold text-zinc-700">

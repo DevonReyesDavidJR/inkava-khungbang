@@ -202,7 +202,7 @@ export const ReportsView: React.FC = () => {
               Xuất đầy đủ 6 sheet: Tổng hợp, Kế hoạch căng khung, Kiểm kho KHSX, Hủy khung, Đồng bộ API và Nhật ký thay đổi.
             </p>
           </div>
-          <div className="inline-flex rounded-[2px] border border-ink-border bg-ink-paper p-0.5 text-xs font-semibold">
+          <div className="grid w-full grid-cols-2 rounded-[2px] border border-ink-border bg-ink-paper p-0.5 text-xs font-semibold sm:inline-flex sm:w-auto">
             {(
               [
                 { id: 'DAY', label: 'Theo ngày' },
@@ -323,7 +323,7 @@ export const ReportsView: React.FC = () => {
             </>
           )}
 
-          <div className="ml-auto flex flex-wrap items-center gap-3">
+          <div className="flex w-full flex-wrap items-center justify-between gap-2.5 sm:ml-auto sm:w-auto sm:justify-end">
             <span className="inline-flex items-center gap-1.5 font-mono text-xs text-ink-muted">
               <CalendarBlank size={14} aria-hidden="true" />
               {formatVnDateFull(resolvedRange.from)} → {formatVnDateFull(resolvedRange.to)}
