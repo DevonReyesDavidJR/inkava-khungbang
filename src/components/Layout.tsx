@@ -201,9 +201,9 @@ export const Layout: React.FC<LayoutProps> = ({
   const hasMoreMobileTabs = visibleNavItems.length > mobilePrimaryLimit;
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-ink-paper text-ink-charcoal flex flex-col">
+    <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-ink-paper text-ink-charcoal flex flex-col">
       {/* FIXED Top Command & Telemetry Status Bar - locked identically across all roles & devices */}
-      <header className="tech-chrome fixed top-0 inset-x-0 z-40 border-b border-tech-border bg-tech-bar text-slate-100 pt-[env(safe-area-inset-top)]">
+      <header className="tech-chrome fixed top-0 inset-x-0 z-40 w-full max-w-[100vw] border-b border-tech-border bg-tech-bar text-slate-100 pt-[env(safe-area-inset-top)]">
         {/* Top 2px precision accent hairline */}
         <div className="h-[2px] w-full bg-gradient-to-r from-ink-cobalt via-sky-400 to-ink-cobalt" aria-hidden="true" />
 
@@ -501,7 +501,7 @@ export const Layout: React.FC<LayoutProps> = ({
       )}
 
       {/* Main Shell - exact top offset for fixed header (mobile 90px / desktop 58px) */}
-      <div className="mx-auto flex w-full max-w-[1600px] flex-1 overflow-x-clip px-3 sm:px-6 lg:px-8 pt-[102px] lg:pt-[76px] pb-24 lg:pb-14 gap-7">
+      <div className="mx-auto flex w-full max-w-[1600px] flex-1 overflow-x-clip px-2.5 sm:px-6 lg:px-8 pt-[100px] lg:pt-[76px] pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-14 lg:gap-7">
         {/* Desktop Sidebar */}
         <aside className="hidden lg:flex lg:w-56 lg:shrink-0 lg:flex-col lg:gap-5">
           <nav className="sticky top-[76px] space-y-5" aria-label="Điều hướng chính">
@@ -620,7 +620,7 @@ export const Layout: React.FC<LayoutProps> = ({
         )}
 
         {/* Main Content */}
-        <main className="min-w-0 flex-1">{children}</main>
+        <main className="w-full min-w-0 max-w-full flex-1">{children}</main>
       </div>
 
       {/* Pinned Desktop Tech System Status Bar */}
@@ -657,7 +657,7 @@ export const Layout: React.FC<LayoutProps> = ({
       {/* Mobile-First Fixed Bottom Navigation Dock (with safe-area inset + direct Ad-hoc button when permitted) */}
       <nav
         aria-label="Điều hướng nhanh di động"
-        className="tech-chrome fixed bottom-0 inset-x-0 z-30 flex border-t border-tech-border bg-tech-bar text-slate-400 pb-[env(safe-area-inset-bottom)] lg:hidden"
+        className="tech-chrome fixed bottom-0 inset-x-0 z-30 flex w-full max-w-[100vw] border-t border-tech-border bg-tech-bar text-slate-400 pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         {mobileBottomTabs.map((item) => {
           const active = activeTab === item.id;
@@ -667,7 +667,7 @@ export const Layout: React.FC<LayoutProps> = ({
               href={`#${item.id}`}
               aria-current={active ? 'page' : undefined}
               onClick={(e) => handleNavClick(e, item.id)}
-              className={`relative flex flex-1 min-h-[60px] flex-col items-center justify-center gap-1 border-t-2 px-1 py-2 text-[11px] font-semibold transition-colors ${
+              className={`relative flex min-w-0 flex-1 min-h-[60px] flex-col items-center justify-center gap-1 border-t-2 px-1 py-2 text-[11px] font-semibold transition-colors ${
                 active
                   ? 'border-sky-400 bg-tech-surface text-white'
                   : 'border-transparent text-slate-400 active:bg-slate-900'

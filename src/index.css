@@ -27,8 +27,11 @@
 
 @layer base {
   html,
-  body {
+  body,
+  #root {
+    width: 100%;
     max-width: 100%;
+    min-height: 100dvh;
     overflow-x: clip;
   }
 
@@ -38,6 +41,16 @@
     font-feature-settings: "cv02" 1, "cv03" 1, "cv04" 1, "cv11" 1;
     background-color: var(--color-ink-paper);
     color: var(--color-ink-charcoal);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  /* Prevent iOS Safari auto-zoom when focusing inputs/selects (< 16px) */
+  @media (max-width: 767px) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
   }
 
   .font-mono {

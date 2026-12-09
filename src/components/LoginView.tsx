@@ -27,7 +27,7 @@ export const LoginView: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-ink-paper text-ink-charcoal flex flex-col">
+    <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-ink-paper text-ink-charcoal flex flex-col">
       {/* Top Dark Brand Strip */}
       <header className="tech-chrome border-b border-tech-border bg-tech-bar text-slate-100">
         <div className="h-[2px] w-full bg-gradient-to-r from-ink-cobalt via-sky-400 to-ink-cobalt" aria-hidden="true" />

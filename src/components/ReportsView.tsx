@@ -480,7 +480,28 @@ export const ReportsView: React.FC = () => {
             <CheckCircle size={13} weight="fill" aria-hidden="true" /> {auditLogs.length} bản ghi
           </span>
         </div>
-        <div className="overflow-x-auto">
+        {/* Mobile Stacked Cards (< md) */}
+        <div className="divide-y divide-zinc-200 md:hidden">
+          {auditLogs.length === 0 ? (
+            <div className="p-5 text-center text-xs text-ink-muted">Chưa có bản ghi nhật ký nào.</div>
+          ) : (
+            auditLogs.map((log) => (
+              <div key={log.id} className="space-y-1 p-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-ink-cobalt">{log.action}</span>
+                  <span className="shrink-0 font-mono text-[11px] text-ink-muted">{log.timestamp}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-semibold text-ink-charcoal">{log.actor}</span>
+                  <span className="shrink-0 font-mono font-semibold text-zinc-700">{log.entity}</span>
+                </div>
+                <p className="text-zinc-700 leading-relaxed">{log.detail}</p>
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[760px] border-collapse text-left text-[13px]">
             <thead>
               <tr className="border-b border-ink-border bg-ink-paper text-xs font-semibold text-zinc-700">
