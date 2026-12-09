@@ -14,7 +14,7 @@ import {
   Siren,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
-import { formatVnDateFull } from '../data/seedData';
+import { addIsoDays, buildWeekDays, formatVnDateFull, TODAY } from '../data/seedData';
 import { DemandOrder, GroupSizeDemand } from '../types/khungban';
 import { getPermissions } from '../auth/permissions';
 import { FeatureIcon } from './FeatureIcon';
@@ -33,7 +33,8 @@ export const InspectionView: React.FC = () => {
   } = useKhungBan();
 
   const [search, setSearch] = useState('');
-  const [filterMode, setFilterMode] = useState<'ALL' | 'UNCHECKED' | 'NEED_PREP' | 'AWAITING_CONFIRM'>('ALL');
+  const [filterMode, setFilterMode] = useState<'THIS_WEEK' | 'UNCHECKED' | 'NEED_PREP' | 'AWAITING_CONFIRM' | 'ALL'>('THIS_WEEK');
+  const [selectedWeekDay, setSelectedWeekDay] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<DemandOrder | null>(null);
   const [activeEditGs, setActiveEditGs] = useState<{ demandId: string; gsId: string } | null>(null);
   const [framesCount, setFramesCount] = useState(1);
@@ -96,31 +97,55 @@ export const InspectionView: React.FC = () => {
     }
   };
 
-  const filteredDemands = demands.filter((d) => {
-    const q = search.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      d.styleCode.toLowerCase().includes(q) ||
-      d.customer.toLowerCase().includes(q) ||
-      d.poNumber.toLowerCase().includes(q) ||
-      d.machine.toLowerCase().includes(q);
-    if (!matchesSearch) return false;
-    if (filterMode === 'UNCHECKED') return d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM');
-    if (filterMode === 'NEED_PREP') return d.groupSizes.some((g) => g.inspectionStatus === 'CAN_CANH');
-    if (filterMode === 'AWAITING_CONFIRM') return d.groupSizes.some((g) => g.awaitingFinalConfirm);
-    return true;
-  });
+  const weekEnd = addIsoDays(TODAY, 6);
+  const weekDays = buildWeekDays(TODAY, 7);
+
+  const isInThisWeek = (d: DemandOrder) => {
+    const target = d.productionDate || d.neededDate;
+    if (!target) return true;
+    return target >= TODAY && target <= weekEnd;
+  };
+
+  const weeklyDemands = demands.filter((d) => !d.orderCancelled && isInThisWeek(d));
+
+  const filteredDemands = demands
+    .filter((d) => {
+      const q = search.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        d.styleCode.toLowerCase().includes(q) ||
+        d.customer.toLowerCase().includes(q) ||
+        d.poNumber.toLowerCase().includes(q) ||
+        d.machine.toLowerCase().includes(q);
+      if (!matchesSearch) return false;
+      if (filterMode === 'THIS_WEEK') {
+        if (d.orderCancelled || !isInThisWeek(d)) return false;
+        if (selectedWeekDay) {
+          return (d.productionDate || d.neededDate) === selectedWeekDay;
+        }
+        return true;
+      }
+      if (filterMode === 'UNCHECKED') return d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM');
+      if (filterMode === 'NEED_PREP') return d.groupSizes.some((g) => g.inspectionStatus === 'CAN_CANH');
+      if (filterMode === 'AWAITING_CONFIRM') return d.groupSizes.some((g) => g.awaitingFinalConfirm);
+      return true;
+    })
+    .sort((a, b) => {
+      const da = a.productionDate || a.neededDate || '9999-99-99';
+      const db = b.productionDate || b.neededDate || '9999-99-99';
+      return da.localeCompare(db) || a.styleCode.localeCompare(b.styleCode);
+    });
 
   return (
     <div className="w-full min-w-0 max-w-full space-y-5 overflow-x-hidden">
-      <div className="flex items-start gap-3 rounded-[2px] border border-ink-border bg-white p-3.5 sm:p-4">
+      <div className="flex items-start gap-3 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
         <FeatureIcon name="inspection" />
         <div className="min-w-0 space-y-1">
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink-charcoal">
-            Kiểm tra khung tại kho
+            Lịch SX tuần này &amp; kiểm khung tại kho
           </h1>
           <p className="text-xs sm:text-sm text-ink-muted">
-            Kiểm tra thực tế độ căng lụa, tình trạng bản in, phiên bản rập và xác nhận đủ khung hoặc báo cần căng.
+            Xem trước các mã lên máy tuần này ({formatVnDateFull(TODAY)} - {formatVnDateFull(weekEnd)}) từ Kế hoạch để chủ động đi kiểm khung và báo phòng bảng sớm.
           </p>
         </div>
       </div>
@@ -128,7 +153,7 @@ export const InspectionView: React.FC = () => {
       {feedbackBanner && (
         <div
           role="status"
-          className={`flex items-start gap-2.5 rounded-[2px] border p-3.5 text-sm ${
+          className={`flex items-start gap-2.5 rounded-xl border p-3.5 text-sm ${
             feedbackBanner.type === 'warning'
               ? 'border-amber-300 bg-amber-50 text-amber-950'
               : 'border-emerald-300 bg-emerald-50 text-emerald-950'
@@ -147,46 +172,89 @@ export const InspectionView: React.FC = () => {
       )}
 
       {/* Search & Filter bar */}
-      <div className="flex flex-col gap-3 rounded-[2px] border border-ink-border bg-white p-3.5 md:flex-row md:items-center md:justify-between">
-        <div className="relative flex-1 max-w-md">
-          <label htmlFor="inspection-search" className="sr-only">
-            Tìm mã hàng, PO, khách hàng hoặc máy in
-          </label>
-          <MagnifyingGlass
-            size={18}
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
-            aria-hidden="true"
-          />
-          <input
-            id="inspection-search"
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm mã hàng, Model, khách hàng, máy..."
-            className="w-full rounded-[2px] border border-ink-border bg-ink-paper/50 py-2.5 pl-9 pr-3 text-base sm:text-sm"
-          />
+      <div className="space-y-3 rounded-xl border border-ink-border bg-white p-3.5 shadow-2xs">
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <div className="relative flex-1 max-w-md">
+            <label htmlFor="inspection-search" className="sr-only">
+              Tìm mã hàng, PO, khách hàng hoặc máy in
+            </label>
+            <MagnifyingGlass
+              size={18}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
+            <input
+              id="inspection-search"
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Tìm mã hàng, khách hàng, máy..."
+              className="w-full rounded-lg border border-ink-border bg-ink-paper/50 py-2 pl-9 pr-3 text-base sm:text-sm"
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { id: 'THIS_WEEK', label: `Tuần này (${weeklyDemands.length})` },
+              { id: 'UNCHECKED', label: 'Chưa kiểm' },
+              { id: 'NEED_PREP', label: 'Đã báo phòng bảng' },
+              { id: 'AWAITING_CONFIRM', label: 'Chờ xác nhận đủ' },
+              { id: 'ALL', label: 'Tất cả' },
+            ].map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => {
+                  setFilterMode(f.id as typeof filterMode);
+                  if (f.id !== 'THIS_WEEK') setSelectedWeekDay(null);
+                }}
+                className={`min-h-[38px] rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  filterMode === f.id
+                    ? 'border-ink-cobalt bg-ink-cobalt text-white'
+                    : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="flex flex-wrap gap-1.5">
-          {[
-            { id: 'ALL', label: 'Tất cả mã' },
-            { id: 'UNCHECKED', label: 'Chưa kiểm kho' },
-            { id: 'NEED_PREP', label: 'Cần căng khung' },
-            { id: 'AWAITING_CONFIRM', label: 'Chờ xác nhận đủ khung' },
-          ].map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setFilterMode(f.id as typeof filterMode)}
-              className={`min-h-[42px] rounded-[2px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                filterMode === f.id
-                  ? 'border-ink-cobalt bg-ink-cobalt text-white'
-                  : 'border-ink-border bg-white text-zinc-700 hover:bg-ink-well'
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+
+        {/* 7-Day Weekly Production Strip */}
+        {filterMode === 'THIS_WEEK' && (
+          <div className="grid grid-cols-2 gap-1.5 border-t border-ink-border pt-3 sm:grid-cols-4 lg:grid-cols-7">
+            {weekDays.map((wd) => {
+              const dayOrders = weeklyDemands.filter((d) => (d.productionDate || d.neededDate) === wd.date);
+              const dayUnchecked = dayOrders.filter((d) =>
+                d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM')
+              ).length;
+              const active = selectedWeekDay === wd.date;
+              return (
+                <button
+                  key={wd.date}
+                  type="button"
+                  onClick={() => setSelectedWeekDay((prev) => (prev === wd.date ? null : wd.date))}
+                  className={`rounded-lg border px-2.5 py-2 text-left transition-colors ${
+                    active
+                      ? 'border-ink-cobalt bg-ink-cobalt text-white'
+                      : dayUnchecked > 0
+                        ? 'border-amber-200 bg-amber-50/50 text-ink-charcoal hover:bg-amber-50'
+                        : 'border-ink-border bg-ink-paper/50 text-ink-charcoal hover:bg-ink-well'
+                  }`}
+                >
+                  <div className="truncate text-[11px] font-bold">{wd.shortLabel}</div>
+                  <div className={`mt-0.5 font-mono text-[11px] tabular-nums ${active ? 'text-sky-100' : 'text-ink-muted'}`}>
+                    {dayOrders.length} mã
+                    {dayUnchecked > 0 && (
+                      <span className={`ml-1 font-bold ${active ? 'text-amber-200' : 'text-amber-800'}`}>
+                        · {dayUnchecked} chưa kiểm
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Demand Orders */}
@@ -225,7 +293,7 @@ export const InspectionView: React.FC = () => {
           return (
             <article
               key={demand.id}
-              className={`overflow-hidden rounded-[2px] border bg-white ${
+              className={`overflow-hidden rounded-xl border bg-white shadow-2xs ${
                 demand.orderCancelled
                   ? 'border-zinc-300 opacity-75'
                   : demand.artworkChangedWarning
@@ -461,7 +529,7 @@ export const InspectionView: React.FC = () => {
                                   }`}
                                 >
                                   <Wrench size={18} weight="bold" aria-hidden="true" />
-                                  Cần căng khung
+                                  Báo phòng bảng
                                 </button>
                               </>
                             )}

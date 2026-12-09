@@ -21,10 +21,24 @@ const WEEKDAY_LABELS = [
   'Thứ Bảy',
 ];
 
-function addIsoDays(isoDate: string, offset: number): string {
+export function addIsoDays(isoDate: string, offset: number): string {
   const [y, m, d] = isoDate.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + offset));
   return dt.toISOString().slice(0, 10);
+}
+
+export function buildWeekDays(startIso: string, count = 7): Array<{ date: string; shortLabel: string; fullLabel: string }> {
+  return Array.from({ length: count }, (_, idx) => {
+    const date = addIsoDays(startIso, idx);
+    const [y, m, d] = date.split('-').map(Number);
+    const weekday = WEEKDAY_LABELS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+    const prefix = idx === 0 ? 'Hôm nay' : idx === 1 ? 'Ngày mai' : weekday;
+    return {
+      date,
+      shortLabel: `${prefix} (${formatVnDateShort(date)})`,
+      fullLabel: `${prefix} (${formatVnDateFull(date)})`,
+    };
+  });
 }
 
 export function formatVnDateShort(isoDate: string): string {

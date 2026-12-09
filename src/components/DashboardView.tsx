@@ -14,7 +14,7 @@ import {
   PlugsConnected,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
-import { formatVnDateFull, ROLES, TODAY } from '../data/seedData';
+import { addIsoDays, formatVnDateFull, ROLES, TODAY } from '../data/seedData';
 import { MOTION, useReducedMotion } from '../motion/motionTokens';
 import { LOAD_BAR_THRESHOLD_LABEL, TechLoadBar } from './TechLoadBar';
 import { getPermissions } from '../auth/permissions';
@@ -44,8 +44,8 @@ const ROLE_DASHBOARD_COPY: Record<UserRole, { title: string; subtitle: string }>
     subtitle: 'Theo dõi tải căng 5 ngày, yêu cầu chờ xếp lịch và phiếu hủy khung NG cần xử lý.',
   },
   SX_LEAD: {
-    title: 'Sẵn sàng khung - Tổ sản xuất',
-    subtitle: 'Kiểm kho mã sắp lên máy, xác nhận đủ khung sau căng và gỡ bản thu hồi khung.',
+    title: 'Tổ trưởng sản xuất - Kế hoạch tuần này & kiểm khung',
+    subtitle: 'Xem trước các mã lên máy tuần này từ Kế hoạch để sắp xếp đi kiểm khung và báo phòng bảng sớm.',
   },
   PLANNER: {
     title: 'Kế hoạch - Tiến độ chụp khung hôm nay',
@@ -155,9 +155,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
   const canhKhungDisposals = [...pendingNgDisposals, ...awaitingStripDisposals];
   const sxDisposals = [...awaitingStripDisposals, ...pendingNgDisposals.filter((d) => d.requestedRole === 'SX_LEAD')];
 
-  // Demands & SX readiness
+  // Demands & SX readiness (including 7-day weekly production plan)
   const activeDemands = demands.filter((d) => !d.orderCancelled);
+  const weekEndDate = addIsoDays(TODAY, 6);
+  const weeklyDemands = activeDemands
+    .filter((d) => {
+      const target = d.productionDate || d.neededDate;
+      if (!target) return true;
+      return target >= TODAY && target <= weekEndDate;
+    })
+    .sort((a, b) => (a.productionDate || a.neededDate || '9999-99-99').localeCompare(b.productionDate || b.neededDate || '9999-99-99'));
   const uncheckedDemands = activeDemands.filter((d) =>
+    d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM')
+  );
+  const weeklyUncheckedDemands = weeklyDemands.filter((d) =>
     d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM')
   );
   const awaitingFinalConfirmItems = activeDemands.flatMap((d) =>
@@ -314,31 +325,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
       case 'SX_LEAD':
         return [
           {
-            label: 'Mã chưa kiểm kho',
-            value: uncheckedDemands.length,
+            label: 'Mã SX tuần này',
+            value: weeklyDemands.length,
             unit: 'mã hàng',
-            meta:
-              uncheckedDemands.length > 0 ? (
-                <span className="font-semibold text-amber-900">Cần kiểm trước khi lên máy</span>
-              ) : (
-                <span className="text-emerald-800">Đã kiểm đủ mã hiện có</span>
-              ),
-            accentClass: uncheckedDemands.length > 0 ? 'border-t-amber-500' : 'border-t-emerald-600',
+            meta: (
+              <span className="text-ink-muted">
+                {formatVnDateFull(TODAY)} - {formatVnDateFull(weekEndDate)}
+              </span>
+            ),
+            accentClass: 'border-t-ink-cobalt',
           },
           {
-            label: 'Chờ xác nhận đủ khung',
-            value: awaitingFinalConfirmItems.length,
-            unit: 'nhóm size',
+            label: 'Chưa kiểm khung',
+            value: weeklyUncheckedDemands.length,
+            unit: 'mã tuần này',
             meta:
-              awaitingFinalConfirmItems.length > 0 ? (
-                <span className="font-semibold text-ink-cobalt">Tổ căng báo xong - chờ SX kiểm lại</span>
+              weeklyUncheckedDemands.length > 0 ? (
+                <span className="font-semibold text-amber-900">Sắp xếp đi kiểm để báo phòng bảng</span>
               ) : (
-                <span className="text-ink-muted">Chưa có bộ khung chờ nhận</span>
+                <span className="text-emerald-800">Đã kiểm đủ mã tuần này</span>
               ),
-            accentClass: awaitingFinalConfirmItems.length > 0 ? 'border-t-ink-cobalt' : 'border-t-sky-500',
+            accentClass: weeklyUncheckedDemands.length > 0 ? 'border-t-amber-500' : 'border-t-emerald-600',
           },
           {
-            label: 'Khung SX đang căng',
+            label: 'Đã báo phòng bảng',
             value: sxActiveRequests.length,
             unit: `(${sxActiveRequests.reduce((s, r) => s + r.framesCount, 0)} khung)`,
             meta:
@@ -348,20 +358,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                   {sxActiveRequests.filter((r) => r.urgent).length} đột xuất / khẩn
                 </span>
               ) : (
-                <span className="text-ink-muted">Theo dõi tiến độ trên lịch căng</span>
+                <span className="text-ink-muted">Đang chờ / đang chụp khung</span>
               ),
-            accentClass: sxActiveRequests.some((r) => r.urgent) ? 'border-t-red-600' : 'border-t-ink-cobalt',
+            accentClass: sxActiveRequests.some((r) => r.urgent) ? 'border-t-red-600' : 'border-t-sky-500',
           },
           {
-            label: 'Chờ gỡ bản thu hồi',
-            value: awaitingStripDisposals.length,
-            unit: 'phiếu',
-            meta: (
-              <span className="text-ink-muted">
-                {pendingNgDisposals.filter((d) => d.requestedRole === 'SX_LEAD').length} phiếu NG chờ duyệt
-              </span>
-            ),
-            accentClass: awaitingStripDisposals.length > 0 ? 'border-t-zinc-800' : 'border-t-emerald-600',
+            label: 'Chờ xác nhận đủ khung',
+            value: awaitingFinalConfirmItems.length,
+            unit: 'nhóm size',
+            meta:
+              awaitingFinalConfirmItems.length > 0 ? (
+                <span className="font-semibold text-ink-cobalt">Phòng bảng báo xong - chờ SX kiểm lại</span>
+              ) : (
+                <span className="text-ink-muted">Chưa có bộ khung chờ nhận</span>
+              ),
+            accentClass: awaitingFinalConfirmItems.length > 0 ? 'border-t-ink-cobalt' : 'border-t-emerald-600',
           },
         ];
 
@@ -1063,40 +1074,63 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
       {currentRole === 'SX_LEAD' && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <div className="space-y-5">
-            <section className="rounded-[2px] border border-amber-300 border-l-2 border-l-amber-600 bg-amber-50/50">
-              <div className="flex items-center justify-between border-b border-amber-200 px-4 py-3">
-                <h2 className="text-sm font-bold text-amber-950">
-                  Mã sắp lên máy cần kiểm kho ({uncheckedDemands.length})
-                </h2>
+            <section className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
+              <div className="flex items-center justify-between gap-2 border-b border-ink-border bg-ink-paper/60 px-4 py-3">
+                <div>
+                  <h2 className="text-sm font-bold text-ink-charcoal">
+                    Kế hoạch SX tuần này ({weeklyDemands.length} mã)
+                  </h2>
+                  <p className="text-[11px] text-ink-muted">
+                    Từ {formatVnDateFull(TODAY)} đến {formatVnDateFull(weekEndDate)} · {weeklyUncheckedDemands.length} mã chưa kiểm khung
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={() => onNavigate('inspection')}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-amber-950 hover:underline"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-ink-cobalt px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-ink-cobalt-hover"
                 >
-                  Vào kiểm kho <ArrowRight size={14} aria-hidden="true" />
+                  Đi kiểm khung <ArrowRight size={13} aria-hidden="true" />
                 </button>
               </div>
-              <div className="divide-y divide-amber-200 bg-white">
-                {uncheckedDemands.length === 0 ? (
+              <div className="divide-y divide-slate-100 bg-white">
+                {weeklyDemands.length === 0 ? (
                   <div className="p-5 text-center text-sm text-ink-muted">
                     <EmptyFrameIllustration compact />
-                    Tất cả mã hàng hiện có đã được kiểm kho.
+                    Chưa có mã sản xuất nào trong tuần này từ Kế hoạch.
                   </div>
                 ) : (
-                  uncheckedDemands.slice(0, 6).map((d) => (
-                    <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
-                      <div className="min-w-0">
-                        <span className="font-mono text-sm font-bold text-ink-charcoal">{d.styleCode}</span>
-                        <span className="ml-2 text-zinc-700">{d.customer} ({d.machine})</span>
-                        <div className="mt-0.5 text-ink-muted">
-                          {d.groupSizes.filter((g) => g.inspectionStatus === 'CHUA_KIEM').length}/{d.groupSizes.length} nhóm size chưa kiểm
+                  weeklyDemands.slice(0, 10).map((d) => {
+                    const uncheckedGs = d.groupSizes.filter((g) => g.inspectionStatus === 'CHUA_KIEM').length;
+                    const needPrepGs = d.groupSizes.filter((g) => g.inspectionStatus === 'CAN_CANH').length;
+                    return (
+                      <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-sm font-bold text-ink-charcoal">{d.styleCode}</span>
+                            <span className="truncate text-slate-600">{d.customer} · {d.machine}</span>
+                          </div>
+                          <div className="mt-0.5 text-ink-muted">
+                            Lên máy: <strong className="font-mono text-ink-charcoal">{formatVnDateFull(d.productionDate || d.neededDate) || 'Chưa gắn ngày'}</strong>
+                          </div>
                         </div>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                            uncheckedGs > 0
+                              ? 'bg-amber-100 text-amber-900'
+                              : needPrepGs > 0
+                                ? 'bg-sky-100 text-sky-900'
+                                : 'bg-emerald-100 text-emerald-900'
+                          }`}
+                        >
+                          {uncheckedGs > 0
+                            ? `Chưa kiểm (${uncheckedGs}/${d.groupSizes.length})`
+                            : needPrepGs > 0
+                              ? `Đã báo phòng bảng`
+                              : 'Đủ khung'}
+                        </span>
                       </div>
-                      <div className="shrink-0 text-right font-mono font-semibold text-amber-900">
-                        {formatVnDateFull(d.productionDate) || 'Chưa gắn ngày'}
-                      </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </section>
