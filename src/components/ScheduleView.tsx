@@ -429,18 +429,53 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const visibleRequests = isSampleTeam
     ? requests.filter((r) => r.type === 'MAU' || r.createdBy === ROLES.SAMPLE_TEAM.userName)
     : requests;
-  const scopedRequests = searchedAssignments.length ? visibleRequests.flatMap((request) => {
-    if (request.type !== 'SAN_XUAT') return [request];
+
+  // Always prefer live Planning API machine/technology over stale values (e.g. old "Bàn" moved to "Oval (OV18)")
+  const syncedRequests = useMemo(() => {
+    if (!kehoachAssignments.length) return visibleRequests;
+    return visibleRequests.map((request) => {
+      const byRequestId = request.id.startsWith('KCC-REQ:')
+        ? kehoachAssignments.filter((entry) => entry.requestId === request.id)
+        : [];
+      const byStyle = byRequestId.length
+        ? byRequestId
+        : findKehoachAssignmentsForStyle(kehoachAssignments, request.styleCode);
+      if (!byStyle.length) return request;
+      const currentTech = getKehoachTechnology(request.machine);
+      const sameTech = currentTech ? byStyle.filter((entry) => entry.technology === currentTech) : [];
+      const chosen = sameTech.length ? sameTech : byStyle;
+      const liveMachine = getKehoachPlannedMachineLabel(chosen);
+      if (!liveMachine) return request;
+      return {
+        ...request,
+        machine: liveMachine,
+        productionDate: chosen[0]?.day || request.productionDate,
+      };
+    });
+  }, [visibleRequests, kehoachAssignments]);
+
+  const scopedRequests = searchedAssignments.length ? syncedRequests.flatMap((request) => {
+    const byReqId = request.id.startsWith('KCC-REQ:')
+      ? searchedAssignments.filter((entry) => entry.requestId === request.id)
+      : [];
+    const byStyle = byReqId.length
+      ? byReqId
+      : findKehoachAssignmentsForStyle(searchedAssignments, request.styleCode);
+    if (!byStyle.length) {
+      return request.type === 'SAN_XUAT' ? [] : [request];
+    }
     const technology = getKehoachTechnology(request.machine);
-    const assignments = findKehoachAssignmentsForStyle(searchedAssignments, request.styleCode)
-      .filter((entry) => entry.technology === technology);
+    const sameTech = technology ? byStyle.filter((entry) => entry.technology === technology) : [];
+    const assignments = sameTech.length ? sameTech : byStyle;
     const first = assignments[0];
-    return first ? [{
+    if (!first) return [];
+    return [{
       ...request,
-      machine: getKehoachPlannedMachineLabel(assignments) || 'Chưa gán máy',
-      productionDate: first.day,
-    }] : [];
-  }) : visibleRequests;
+      styleCode: first.ref || request.styleCode,
+      machine: getKehoachPlannedMachineLabel(assignments) || request.machine || 'Chưa gán máy',
+      productionDate: first.day || request.productionDate,
+    }];
+  }) : syncedRequests;
 
   const matchesFilters = (r: (typeof requests)[number]) => {
     if (!isSampleTeam && typeFilter !== 'ALL' && r.type !== typeFilter) return false;
@@ -453,7 +488,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       r.customer.toLowerCase().includes(q) ||
       r.poNumber.toLowerCase().includes(q) ||
       r.groupSize.toLowerCase().includes(q) ||
-      r.machine.toLowerCase().includes(q)
+      r.machine.toLowerCase().includes(q) ||
+      (r.note ?? '').toLowerCase().includes(q)
     );
   };
 
@@ -1554,26 +1590,45 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         </>
       )}
 
-      {frameList && <KehoachFrameListDialog
-        key={frameList.ref}
-        styleCode={frameList.ref}
-        requests={frameListGroup?.requests.filter((request) => request.status === 'DA_XEP' && !request.orderCancelled)}
-        approvalTechnology={frameListGroup ? getKehoachTechnology(frameListGroup.machineTech) : undefined}
-        samples={frameListGroup?.requests.filter((request) => request.type === 'MAU').map((request) => ({
-          customer: request.customer, technology: request.machine, neededDate: request.neededDate,
-        }))}
-        onClose={closeFrameList}
-        onApprove={canConfirmFrames && frameListGroup?.requests.some((req) => req.status === 'DA_XEP' && !req.orderCancelled) ? (requestIds) => {
-          const members = new Set(requestIds);
-          const latest = requests.filter((req) => members.has(req.id) && req.status === 'DA_XEP' && !req.orderCancelled);
-          const assignments = findKehoachAssignmentsForStyle(kehoachAssignments, frameList.ref).filter((entry) => entry.requestId && members.has(entry.requestId));
-          closeFrameList();
-          if (latest.some((req) => req.status === 'DA_XEP')) {
-            const machines = [...new Set(assignments.flatMap((entry) => entry.machine ? [entry.machine] : []))];
-            openConfirmGroupModal({ ...frameListGroup, styleCode: frameList.ref, machines: machines.length ? machines : frameListGroup.machines, requests: latest });
-          }
-        } : undefined}
-      />}
+      {frameList && (() => {
+        const dialogAssignments = findKehoachAssignmentsForStyle(kehoachAssignments, frameList.ref);
+        const dialogReqIds = new Set(dialogAssignments.map((entry) => entry.requestId).filter(Boolean));
+        const dialogRequests = frameListGroup
+          ? frameListGroup.requests.filter((request) => request.status === 'DA_XEP' && !request.orderCancelled)
+          : syncedRequests.filter((request) => !request.orderCancelled && request.status !== 'DA_XONG' && dialogReqIds.has(request.id));
+        const canApproveFromDialog = canConfirmFrames && dialogRequests.length > 0;
+        return (
+          <KehoachFrameListDialog
+            key={frameList.ref}
+            styleCode={frameList.ref}
+            requests={dialogRequests}
+            approvalTechnology={frameListGroup ? getKehoachTechnology(frameListGroup.machineTech) : undefined}
+            samples={frameListGroup?.requests.filter((request) => request.type === 'MAU').map((request) => ({
+              customer: request.customer, technology: request.machine, neededDate: request.neededDate,
+            }))}
+            onClose={closeFrameList}
+            onApprove={canApproveFromDialog ? (requestIds) => {
+              const members = new Set(requestIds);
+              const latest = syncedRequests.filter((req) => members.has(req.id) && req.status !== 'DA_XONG' && !req.orderCancelled);
+              const assignments = dialogAssignments.filter((entry) => entry.requestId && members.has(entry.requestId));
+              closeFrameList();
+              if (latest.length > 0) {
+                const machines = [...new Set(assignments.flatMap((entry) => entry.machine ? [entry.machine] : []))];
+                const baseGroup = frameListGroup ?? groupRequestsByStyle(latest, false)[0];
+                if (baseGroup) {
+                  openConfirmGroupModal({
+                    ...baseGroup,
+                    styleCode: frameList.ref,
+                    machineTech: assignments[0]?.technologyLabel || baseGroup.machineTech,
+                    machines: machines.length ? machines : baseGroup.machines,
+                    requests: latest,
+                  });
+                }
+              }
+            } : undefined}
+          />
+        );
+      })()}
 
       {/* Frame Checklist Confirmation Modal for Screen Room Lead - Shows ALL Frames in Style Code */}
       {confirmingGroup && (

@@ -62,13 +62,21 @@ export function KehoachFrameListDialog({ styleCode, samples = [], requests = [],
   const planConfirmed = Boolean(realtimeSync.lastSyncAt && !realtimeSync.error);
   const plannedTechnologies = getKehoachAssignedTechnologies(currentAssignments);
   const lists = getPlannedKehoachFrameLists(result, plannedTechnologies);
-  const approvalList = lists.find((list) => list.technology === approvalTechnology &&
-    list.ref.trim().toUpperCase() === styleCode.trim().toUpperCase());
+  const approvalList =
+    lists.find((list) => list.technology === approvalTechnology &&
+      list.ref.trim().toUpperCase() === styleCode.trim().toUpperCase()) ??
+    lists.find((list) => list.ref.trim().toUpperCase() === styleCode.trim().toUpperCase()) ??
+    lists[0];
   const approvalRequests = requests.filter((request) => currentAssignments.some((assignment) =>
     assignment.ref === approvalList?.ref && assignment.technology === approvalList?.technology && assignment.requestId === request.id));
   const approvalCount = approvalRequests.reduce((sum, request) => sum + request.framesCount, 0);
-  const canOpenApproval = onApprove && planConfirmed && approvalCount > 0 &&
-    approvalList?.framesToShoot === approvalCount && approvalList.detailCount === approvalCount;
+  const canOpenApproval = Boolean(
+    onApprove &&
+    planConfirmed &&
+    approvalRequests.length > 0 &&
+    approvalCount > 0 &&
+    (approvalList?.framesToShoot ?? approvalCount) > 0
+  );
 
   const exportForApproval = async () => {
     setExporting(true);
@@ -98,7 +106,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], requests = [],
           <button type="button" aria-label="Đóng danh sách khung" onClick={onClose} className="order-last rounded-lg p-2 text-ink-muted hover:bg-ink-well hover:text-ink-charcoal">
             <X size={18} aria-hidden="true" />
           </button>
-          {canOpenApproval && (
+          {canOpenApproval && onApprove && (
             <button type="button" onClick={() => onApprove(approvalRequests.map(({ id }) => id))} className="min-h-9 rounded-lg bg-ink-cobalt px-3 text-xs font-bold text-white hover:bg-ink-cobalt-hover">
               Kiểm &amp; duyệt khung đã xếp
             </button>

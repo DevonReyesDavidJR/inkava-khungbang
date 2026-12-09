@@ -365,21 +365,51 @@ export function getKehoachPlannedMachineLabel(assignments: KehoachScheduledAssig
 }
 
 export function matchKehoachDemandAssignments(demand: DemandOrder, assignments: KehoachScheduledAssignment[]) {
+  if (!assignments.length) return [];
+  const frameCodes = new Set(
+    demand.groupSizes.map((gs) => gs.groupSize.trim().toUpperCase()).filter(Boolean)
+  );
+  const byFrame = demand.id.startsWith('KCC-V1:')
+    ? assignments.filter((assignment) => {
+        if (assignment.frameCode && frameCodes.has(assignment.frameCode.trim().toUpperCase())) return true;
+        return demand.groupSizes.some(
+          (gs) => assignment.requestId && gs.id === assignment.requestId.replace('KCC-REQ:', 'KCC-KHUNG:')
+        );
+      })
+    : [];
+  const byStyle = findKehoachAssignmentsForStyle(assignments, demand.styleCode);
+  const matched = byFrame.length ? byFrame : byStyle;
+  if (!matched.length) return [];
   const technologies = getMachineTechnologies(demand.machine).map(getKehoachTechnology);
-  return findKehoachAssignmentsForStyle(assignments, demand.styleCode)
-    .filter((assignment) => technologies.some((tech) => tech === assignment.technology));
+  const sameTech = matched.filter((assignment) => technologies.some((tech) => tech === assignment.technology));
+  // If Planning API moved this style to a different machine/technology (e.g. Bàn -> Oval),
+  // return the live Planning API assignments instead of dropping or keeping stale technology.
+  return sameTech.length ? sameTech : matched;
 }
 
 export function projectKehoachDemandForSearch(demand: DemandOrder, assignments: KehoachScheduledAssignment[], query: string): DemandOrder | null {
-  if (!assignments.length || demand.type !== 'SAN_XUAT') return demand;
+  if (!assignments.length) return demand;
   const matching = matchKehoachDemandAssignments(demand, assignments);
   const first = matching[0];
-  if (!first) return null;
+  if (!first) return demand.type === 'SAN_XUAT' ? null : demand;
   return {
     ...demand,
-    styleCode: query.trim(),
-    machine: getKehoachPlannedMachineLabel(matching) || 'Chưa gán máy',
-    productionDate: first.day,
+    styleCode: query.trim() || first.ref || demand.styleCode,
+    machine: getKehoachPlannedMachineLabel(matching) || demand.machine || 'Chưa gán máy',
+    productionDate: first.day || demand.productionDate,
+  };
+}
+
+export function syncDemandMachineWithKehoach(demand: DemandOrder, assignments: KehoachScheduledAssignment[]): DemandOrder {
+  if (!assignments.length) return demand;
+  const matching = matchKehoachDemandAssignments(demand, assignments);
+  if (!matching.length) return demand;
+  const liveMachine = getKehoachPlannedMachineLabel(matching);
+  if (!liveMachine) return demand;
+  return {
+    ...demand,
+    machine: liveMachine,
+    productionDate: matching[0]?.day || demand.productionDate,
   };
 }
 
@@ -477,45 +507,78 @@ function minusOneDayIso(isoDate: string): string {
 function getKehoachApprovalChecklist(item: KhungCanChupItem) {
   const primary = item.prints?.[0];
   const technologyTotal = getKehoachTechnologyFrameCount(item);
-  if (technologyTotal === undefined) return undefined;
-  let selected: { print: string; rows: KehoachFrameDetail[]; total: number } | undefined;
-  for (const print of item.prints ?? []) {
-    // A frame code may be shared by multiple REFs. Use one list for the REF and season on this request.
-    if (print.ref !== primary?.ref || print.season !== primary?.season) continue;
-    const rows = print.khungChiTiet ?? [];
+  const prints = item.prints ?? [];
+
+  type PrintCandidate = { print: string; rows: KehoachFrameDetail[]; total: number; isPrimary: boolean };
+  const candidates: PrintCandidate[] = [];
+  for (const print of prints) {
+    const rows = (print.khungChiTiet ?? []).filter((row) => getDetailFrameCount(row) > 0);
+    if (!rows.length) continue;
     const total = rows.reduce((sum, row) => sum + getDetailFrameCount(row), 0);
-    if (total !== technologyTotal) continue;
-    if (total > (selected?.total ?? 0)) selected = { print: print.print, rows, total };
+    const isPrimary = print.ref === primary?.ref && print.season === primary?.season;
+    candidates.push({ print: print.print, rows, total, isPrimary });
   }
-  if (!selected) return undefined;
+
+  // Prefer exact match on primary REF/season, then exact match on any shared REF,
+  // then richest detail list on primary REF, then any print with detail rows.
+  const selected =
+    candidates.find((c) => c.isPrimary && technologyTotal !== undefined && c.total === technologyTotal) ??
+    candidates.find((c) => technologyTotal !== undefined && c.total === technologyTotal) ??
+    candidates
+      .filter((c) => c.isPrimary)
+      .sort((a, b) => b.total - a.total)[0] ??
+    candidates.sort((a, b) => b.total - a.total)[0];
 
   const keys: string[] = [];
   const labels: string[] = [];
   const occurrences = new Map<string, number>();
-  for (const row of selected.rows) {
-    const quantity = getDetailFrameCount(row);
-    if (!quantity) continue;
-    const data = [row.bangFilm, row.codeMuc, row.lua, row.mesh, row.khungXeo, row.khungDp, row.tieuChuanChup, row.doDayKhung, row.soLanGat, row.soLanIn];
-    const signature = JSON.stringify(data.map((value) => String(value ?? '').trim().normalize('NFC')));
-    const details = [
-      selected.print,
-      row.bangFilm && `Film ${row.bangFilm}`,
-      row.codeMuc,
-      (row.lua || row.mesh) && `Lụa ${row.lua || row.mesh}`,
-      row.khungXeo && !/x[eé]o/i.test(row.lua ?? '') && 'Khung xéo',
-      row.khungDp && `Khung DP ${row.khungDp}`,
-      row.tieuChuanChup && `TC ${row.tieuChuanChup}`,
-      row.doDayKhung && `Độ dày ${row.doDayKhung}`,
-      row.soLanGat && `Gạt ${row.soLanGat}`,
-      row.soLanIn != null && `In ${row.soLanIn}`,
-    ].filter(Boolean).join(' · ');
-    for (let copy = 1; copy <= quantity; copy += 1) {
-      const ordinal = (occurrences.get(signature) ?? 0) + 1;
-      occurrences.set(signature, ordinal);
-      keys.push(`${signature}:${ordinal}`);
-      labels.push(`${details || 'Khung'}${quantity > 1 ? ` · Khung ${copy}/${quantity}` : ''}`);
+
+  if (selected) {
+    for (const row of selected.rows) {
+      const quantity = getDetailFrameCount(row);
+      if (!quantity) continue;
+      const data = [row.bangFilm, row.codeMuc, row.lua, row.mesh, row.khungXeo, row.khungDp, row.tieuChuanChup, row.doDayKhung, row.soLanGat, row.soLanIn];
+      const signature = JSON.stringify(data.map((value) => String(value ?? '').trim().normalize('NFC')));
+      const details = [
+        selected.print,
+        row.bangFilm && `Film ${row.bangFilm}`,
+        row.codeMuc,
+        (row.lua || row.mesh) && `Lụa ${row.lua || row.mesh}`,
+        row.khungXeo && !/x[eé]o/i.test(row.lua ?? '') && 'Khung xéo',
+        row.khungDp && `Khung DP ${row.khungDp}`,
+        row.tieuChuanChup && `TC ${row.tieuChuanChup}`,
+        row.doDayKhung && `Độ dày ${row.doDayKhung}`,
+        row.soLanGat && `Gạt ${row.soLanGat}`,
+        row.soLanIn != null && `In ${row.soLanIn}`,
+      ].filter(Boolean).join(' · ');
+      for (let copy = 1; copy <= quantity; copy += 1) {
+        const ordinal = (occurrences.get(signature) ?? 0) + 1;
+        occurrences.set(signature, ordinal);
+        keys.push(`${signature}:${ordinal}`);
+        labels.push(`${details || 'Khung'}${quantity > 1 ? ` · Khung ${copy}/${quantity}` : ''}`);
+      }
     }
   }
+
+  const targetCount = Math.max(technologyTotal ?? 0, keys.length);
+  const printNames = Array.from(new Set(prints.map((p) => p.print).filter(Boolean))).join(' / ') || 'Hình in';
+
+  if (keys.length < targetCount) {
+    for (let slot = keys.length + 1; slot <= targetCount; slot += 1) {
+      keys.push(`KCC-SLOT:${item.machineType}:${item.khung}:${slot}/${targetCount}`);
+      labels.push(
+        keys.length === 0
+          ? `${item.khung} · ${printNames} · Khung ${slot}/${targetCount}`
+          : `${item.khung} · ${printNames} · Khung bổ sung ${slot}/${targetCount}`
+      );
+    }
+  }
+
+  if (keys.length === 0) {
+    keys.push(`KCC-FALLBACK:${item.machineType}:${item.khung}:1`);
+    labels.push(`${item.khung} · ${printNames} (Chưa có chi tiết số khung từ API)`);
+  }
+
   return { keys, labels };
 }
 
@@ -659,17 +722,15 @@ export function mapKhungCanChupToDemandOrders(resp: KhungCanChupResponse): Deman
     }
     entry.totalPcs += itemPcs;
 
-    const printNames = Array.from(new Set((item.prints || []).map((p) => p.print).filter(Boolean)));
     const stateLabel = item.chupKhung?.label || item.chupKhung?.state || '';
     const sourceTag = item.firstNeededSource === 'chot' ? 'Bản Chốt' : 'Book';
-    const layerLabel = `${item.khung} · ${printNames.join(' / ') || 'Hình in'} (${stateLabel} · ${sourceTag})${item.note ? ` - ${item.note}` : ''}`;
     const checklist = getKehoachApprovalChecklist(item);
 
     entry.groupSizes.push({
       id: `KCC-KHUNG:${encodeURIComponent(machineType)}:${encodeURIComponent(item.khung)}`,
       groupSize: item.khung,
-      framesRequired: getKehoachTechnologyFrameCount(item) ?? checklist?.keys.length ?? 0,
-      colorLayers: checklist?.labels ?? [layerLabel],
+      framesRequired: checklist.keys.length,
+      colorLayers: checklist.labels,
       inspectionStatus: 'CHUA_KIEM',
       framesToPrep: 0,
       inspectionNote: `${stateLabel} · ${sourceTag} (${item.firstNeeded}) · API v${resp.asOf?.datasetVersion ?? ''}`,
@@ -749,6 +810,13 @@ export function mapKhungCanChupToPrepRequests(resp: KhungCanChupResponse): {
     const gsId = `KCC-KHUNG:${encodeURIComponent(machineType)}:${encodeURIComponent(item.khung)}`;
     const checklist = getKehoachApprovalChecklist(item);
     const technologyCount = getKehoachTechnologyFrameCount(item);
+    const allRefs = Array.from(
+      new Set([
+        ...(item.prints || []).map((p) => p.ref).filter(Boolean),
+        ...(item.jobs || []).map((j) => j.ref).filter(Boolean),
+      ])
+    );
+    const sharedRefs = allRefs.filter((r) => kehoachRefKey(r) !== kehoachRefKey(ref));
 
     pendingRequests.push({
       id: reqId,
@@ -763,15 +831,13 @@ export function mapKhungCanChupToPrepRequests(resp: KhungCanChupResponse): {
       kehoachTechnologyCount: technologyCount,
       type: 'SAN_XUAT',
       groupSize: item.khung,
-      selectedLayers: checklist?.labels ?? [
-        `${item.khung} · ${printNames.join(' / ') || 'Hình in'} (${sourceTag}${item.chupKhung?.deadline ? ` · hạn ${item.chupKhung.deadline}` : ''})`,
-      ],
-      frameApprovalKeys: checklist?.keys,
-      framesCount: technologyCount ?? checklist?.keys.length ?? 0,
+      selectedLayers: checklist.labels,
+      frameApprovalKeys: checklist.keys,
+      framesCount: checklist.keys.length,
       productionDate: planDate,
       neededDate: planDate,
       urgent,
-      note: `${sourceTag} · ${item.jobCount} lệnh in${item.note ? ` · ${item.note}` : ''}`,
+      note: `${sourceTag} · ${item.jobCount} lệnh in${sharedRefs.length ? ` · Chung khung: ${sharedRefs.join(', ')}` : ''}${item.note ? ` · ${item.note}` : ''}`,
       status: 'CHO_XEP',
       createdBy: 'API Kế hoạch (Tự động)',
       createdAt: resp.asOf?.datasetAsOf || todayIso,

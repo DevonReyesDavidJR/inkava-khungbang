@@ -36,8 +36,12 @@ import {
   mergeKehoachRequestProgress,
   isKehoachChecklistMissing,
   isKehoachFrameOutOfPlan,
+  findKehoachAssignmentsForStyle,
   getFrameApprovalVersion,
+  getKehoachPlannedMachineLabel,
   getKehoachScheduledAssignments,
+  getKehoachTechnology,
+  syncDemandMachineWithKehoach,
   type KehoachDemandImport,
   type KehoachScheduledAssignment,
 } from '../services/kehoachApi';
@@ -384,21 +388,38 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           });
 
           const incomingIds = new Set(mergedIncoming.map((d) => d.id));
-          const preservedOther = prev.demands.filter((d) => !incomingIds.has(d.id));
+          const preservedOther = prev.demands
+            .filter((d) => !incomingIds.has(d.id))
+            .map((d) => syncDemandMachineWithKehoach(d, assignments));
 
           const incomingReqIds = new Set(mergedKccReqs.map((r) => r.id));
           const preservedReqs: PrepRequest[] = prev.requests
             .filter((r) => !incomingReqIds.has(r.id))
             .map((r) => {
+              let updated = r;
               if (completedIds.has(r.id) && r.status !== 'DA_XONG') {
-                return {
-                  ...r,
+                updated = {
+                  ...updated,
                   status: 'DA_XONG',
                   completedAt: r.completedAt ?? nowStr(),
                   completedBy: r.completedBy ?? 'API Kế hoạch (Đạt)',
                 };
               }
-              return r;
+              const liveForStyle = findKehoachAssignmentsForStyle(assignments, updated.styleCode);
+              if (liveForStyle.length > 0) {
+                const currentTech = getKehoachTechnology(updated.machine);
+                const sameTech = currentTech ? liveForStyle.filter((a) => a.technology === currentTech) : [];
+                const chosen = sameTech.length ? sameTech : liveForStyle;
+                const liveMachine = getKehoachPlannedMachineLabel(chosen);
+                if (liveMachine && liveMachine !== updated.machine) {
+                  updated = {
+                    ...updated,
+                    machine: liveMachine,
+                    productionDate: chosen[0]?.day || updated.productionDate,
+                  };
+                }
+              }
+              return updated;
             });
 
           const combinedReqs = [...mergedKccReqs, ...preservedReqs];

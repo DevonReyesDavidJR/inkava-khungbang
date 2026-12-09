@@ -27,7 +27,7 @@ import { EmptyFrameIllustration } from './ScreenMotif';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { KehoachMachineSchedule } from './KehoachMachineSchedule';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
-import { findKehoachAssignmentsForStyle, projectKehoachDemandForSearch } from '../services/kehoachApi';
+import { findKehoachAssignmentsForStyle, projectKehoachDemandForSearch, syncDemandMachineWithKehoach } from '../services/kehoachApi';
 
 interface InspectionFrameItem {
   key: string;
@@ -222,11 +222,16 @@ export const InspectionView: React.FC = () => {
 
   const weeklyDemands = demands.filter((d) => !d.orderCancelled && isInThisWeek(d));
 
+  const syncedDemands = useMemo(
+    () => (kehoachAssignments.length ? demands.map((d) => syncDemandMachineWithKehoach(d, kehoachAssignments)) : demands),
+    [demands, kehoachAssignments]
+  );
+
   const searchedAssignments = useMemo(() => findKehoachAssignmentsForStyle(kehoachAssignments, search), [kehoachAssignments, search]);
-  const scopedDemands = searchedAssignments.length ? demands.flatMap((demand) => {
+  const scopedDemands = searchedAssignments.length ? syncedDemands.flatMap((demand) => {
     const projected = projectKehoachDemandForSearch(demand, searchedAssignments, search);
     return projected ? [projected] : [];
-  }) : demands;
+  }) : syncedDemands;
 
   const baseFilteredDemands = scopedDemands
     .filter((d) => {
