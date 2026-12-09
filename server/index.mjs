@@ -740,6 +740,75 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, records: rows });
     }
 
+    // Export database records by date range (?from=YYYY-MM-DD&to=YYYY-MM-DD)
+    if (route === '/export' && method === 'GET') {
+      const caller = authenticateRequest(req);
+      if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
+
+      const fromIso = (url.searchParams.get('from') || '').trim();
+      const toIso = (url.searchParams.get('to') || '').trim();
+      const isoRe = /^\d{4}-\d{2}-\d{2}$/;
+      if (!isoRe.test(fromIso) || !isoRe.test(toIso) || fromIso > toIso) {
+        return sendJson(res, 400, { ok: false, error: 'Khoảng ngày xuất báo cáo không hợp lệ (YYYY-MM-DD).' });
+      }
+
+      const toIsoDateFromVn = (val) => {
+        if (!val) return '';
+        const str = String(val).trim();
+        if (isoRe.test(str.slice(0, 10))) return str.slice(0, 10);
+        const m = str.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+        if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+        return '';
+      };
+
+      const inRange = (...candidates) => {
+        const valid = candidates.map(toIsoDateFromVn).filter(Boolean);
+        if (valid.length === 0) return false;
+        return valid.some((d) => d >= fromIso && d <= toIso);
+      };
+
+      const demands = db
+        .prepare('SELECT payload_json, production_date, needed_date, updated_at FROM demands_records')
+        .all()
+        .filter((row) => inRange(row.production_date, row.needed_date, row.updated_at))
+        .map((row) => JSON.parse(row.payload_json));
+
+      const requests = db
+        .prepare('SELECT payload_json, planned_date, needed_date, updated_at FROM prep_requests_records')
+        .all()
+        .filter((row) => inRange(row.planned_date, row.needed_date, row.updated_at))
+        .map((row) => JSON.parse(row.payload_json));
+
+      const disposals = db
+        .prepare('SELECT payload_json, updated_at FROM disposal_records')
+        .all()
+        .filter((row) => {
+          const obj = JSON.parse(row.payload_json);
+          return inRange(obj.requestedAt, obj.approvedAt, obj.executedAt, row.updated_at);
+        })
+        .map((row) => JSON.parse(row.payload_json));
+
+      const auditLogs = db
+        .prepare('SELECT id, timestamp, actor, role, action, entity, detail FROM audit_logs_records ORDER BY rowid DESC')
+        .all()
+        .filter((row) => inRange(row.timestamp));
+
+      const apiSyncs = db
+        .prepare('SELECT id, source, ref_code, season, sync_run, item_count, imported_by, synced_at FROM api_sync_records ORDER BY rowid DESC')
+        .all()
+        .filter((row) => inRange(row.synced_at));
+
+      return sendJson(res, 200, {
+        ok: true,
+        range: { from: fromIso, to: toIso },
+        demands,
+        requests,
+        disposals,
+        auditLogs,
+        apiSyncs,
+      });
+    }
+
     // Operational state GET
     if (route === '/state' && method === 'GET') {
       const caller = authenticateRequest(req);

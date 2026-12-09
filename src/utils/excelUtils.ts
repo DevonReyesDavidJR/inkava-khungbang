@@ -1,4 +1,4 @@
-import { PrepRequest } from '../types/khungban';
+import type { AuditLogEntry, DemandOrder, DisposalRequest, PrepRequest } from '../types/khungban';
 
 export interface SampleExcelRow {
   maMau: string;
@@ -118,6 +118,196 @@ export async function exportScheduleToExcel(requests: PrepRequest[], filename = 
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'KeHoachCangKhung');
   XLSX.writeFile(workbook, filename);
+}
+
+export interface ApiSyncLogRow {
+  id: string;
+  source: string;
+  ref_code: string | null;
+  season: string | null;
+  sync_run: number | null;
+  item_count: number;
+  imported_by: string;
+  synced_at: string;
+}
+
+export interface DatabaseExportPayload {
+  demands: DemandOrder[];
+  requests: PrepRequest[];
+  disposals: DisposalRequest[];
+  auditLogs: AuditLogEntry[];
+  apiSyncs: ApiSyncLogRow[];
+}
+
+export async function exportDatabaseReportToExcel(
+  payload: DatabaseExportPayload,
+  meta: { periodLabel: string; fromIso: string; toIso: string }
+): Promise<string> {
+  const XLSX = await import('xlsx');
+  const workbook = XLSX.utils.book_new();
+
+  const statusMap: Record<string, string> = {
+    CHO_XEP: 'Chờ xếp',
+    DA_XEP: 'Đã xếp',
+    DA_XONG: 'Đã xong',
+  };
+  const typeMap: Record<string, string> = {
+    SAN_XUAT: 'Sản xuất',
+    MAU: 'Mẫu',
+    AD_HOC: 'Đột xuất',
+  };
+  const shiftMap: Record<string, string> = {
+    CA_1: 'Ca 1',
+    CA_2: 'Ca 2',
+  };
+  const disposalStatusMap: Record<string, string> = {
+    CHO_DUYET_NG: 'Chờ TT căng khung duyệt (NG)',
+    CHO_DUYET_OK: 'Chờ Kế hoạch duyệt (OK 3T)',
+    DA_DUYET_CHO_HUY: 'Đã duyệt - chờ gỡ bản',
+    DA_HUY: 'Đã gỡ bản thu hồi khung',
+    TU_CHOI_GIU_KHUNG: 'Từ chối hủy - giữ khung',
+  };
+
+  const totalFrames = payload.requests.reduce((s, r) => s + (r.framesCount || 0), 0);
+  const doneReqs = payload.requests.filter((r) => r.status === 'DA_XONG').length;
+  const urgentReqs = payload.requests.filter((r) => r.urgent || r.type === 'AD_HOC').length;
+
+  // Sheet 1: TongHop
+  const summaryRows = [
+    { 'Chỉ tiêu': 'Kỳ báo cáo', 'Giá trị': sanitizeExcelCell(meta.periodLabel) },
+    { 'Chỉ tiêu': 'Từ ngày', 'Giá trị': meta.fromIso },
+    { 'Chỉ tiêu': 'Đến ngày', 'Giá trị': meta.toIso },
+    { 'Chỉ tiêu': 'Tổng mã hàng (KHSX / Kiểm kho)', 'Giá trị': payload.demands.length },
+    { 'Chỉ tiêu': 'Tổng phiếu căng khung', 'Giá trị': payload.requests.length },
+    { 'Chỉ tiêu': 'Tổng số khung trong kỳ', 'Giá trị': totalFrames },
+    { 'Chỉ tiêu': 'Phiếu đã hoàn tất', 'Giá trị': doneReqs },
+    { 'Chỉ tiêu': 'Phiếu đột xuất / khẩn', 'Giá trị': urgentReqs },
+    { 'Chỉ tiêu': 'Tổng phiếu hủy khung (NG + OK)', 'Giá trị': payload.disposals.length },
+    { 'Chỉ tiêu': 'Lượt đồng bộ dữ liệu từ API', 'Giá trị': payload.apiSyncs.length },
+    { 'Chỉ tiêu': 'Tổng dòng nhật ký thay đổi', 'Giá trị': payload.auditLogs.length },
+  ];
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(summaryRows), 'TongHop');
+
+  // Sheet 2: KeHoachCangKhung
+  const reqRows = payload.requests.map((r, idx) => ({
+    STT: idx + 1,
+    'Mã phiếu': sanitizeExcelCell(r.id),
+    'Loại': typeMap[r.type] ?? r.type,
+    'Khẩn': r.urgent ? 'KHẨN' : '',
+    'Mã hàng / Mẫu': sanitizeExcelCell(r.styleCode),
+    'PO / Model': sanitizeExcelCell(r.poNumber),
+    'Khách hàng': sanitizeExcelCell(r.customer),
+    'Hình in': sanitizeExcelCell(r.artworkCode),
+    'Máy in': sanitizeExcelCell(r.machine),
+    'Group size': sanitizeExcelCell(r.groupSize),
+    'Số khung': r.framesCount,
+    'Đã chụp tạm': r.completedFrameIndices?.length ?? 0,
+    'Ngày lên máy': r.productionDate,
+    'Ngày cần khung': r.neededDate,
+    'Ngày căng dự kiến': r.plannedDate ?? 'Chưa xếp',
+    'Ca': r.plannedShift ? shiftMap[r.plannedShift] : '-',
+    'Trạng thái': statusMap[r.status] ?? r.status,
+    'Hoàn tất lúc': r.completedAt ?? '',
+    'Ghi chú': sanitizeExcelCell(r.partialNote || r.note || ''),
+    'Người gửi': sanitizeExcelCell(r.createdBy),
+  }));
+  XLSX.utils.book_append_sheet(
+    workbook,
+    XLSX.utils.json_to_sheet(reqRows.length > 0 ? reqRows : [{ 'Ghi chú': 'Không có phiếu căng khung trong kỳ.' }]),
+    'KeHoachCangKhung'
+  );
+
+  // Sheet 3: KiemKho_KHSX
+  const demandRows: Record<string, string | number>[] = [];
+  let demandIdx = 1;
+  for (const d of payload.demands) {
+    for (const gs of d.groupSizes || []) {
+      demandRows.push({
+        STT: demandIdx++,
+        'Mã hàng': sanitizeExcelCell(d.styleCode),
+        'PO / Model': sanitizeExcelCell(d.poNumber),
+        'Khách hàng': sanitizeExcelCell(d.customer),
+        'Hình in': sanitizeExcelCell(d.artworkCode),
+        'Phiên bản': sanitizeExcelCell(d.artworkVersion),
+        'Máy in': sanitizeExcelCell(d.machine),
+        'Ngày lên máy': d.productionDate,
+        'Ngày cần khung': d.neededDate,
+        'Group size': sanitizeExcelCell(gs.groupSize),
+        'Số khung yêu cầu': gs.framesRequired,
+        'Trạng thái kiểm kho': gs.inspectionStatus,
+        'Số khung cần căng': gs.framesToPrep,
+        'Người kiểm': sanitizeExcelCell(gs.inspectedBy ?? ''),
+        'Ghi chú kiểm kho': sanitizeExcelCell(gs.inspectionNote ?? ''),
+      });
+    }
+  }
+  XLSX.utils.book_append_sheet(
+    workbook,
+    XLSX.utils.json_to_sheet(demandRows.length > 0 ? demandRows : [{ 'Ghi chú': 'Không có dữ liệu kiểm kho trong kỳ.' }]),
+    'KiemKho_KHSX'
+  );
+
+  // Sheet 4: HuyKhung
+  const disposalRows = payload.disposals.map((d, idx) => ({
+    STT: idx + 1,
+    'Mã phiếu': sanitizeExcelCell(d.id),
+    'Tình trạng': `Khung ${d.condition}`,
+    'Mã hàng': sanitizeExcelCell(d.styleCode),
+    'Khách hàng': sanitizeExcelCell(d.customer),
+    'Group size': sanitizeExcelCell(d.groupSize),
+    'Màu / Lớp in': sanitizeExcelCell(d.colorLayer),
+    'Lý do': sanitizeExcelCell(d.reason),
+    'Trạng thái': disposalStatusMap[d.status] ?? d.status,
+    'Người đề nghị': sanitizeExcelCell(d.requestedBy),
+    'Ngày đề nghị': d.requestedAt,
+    'Người duyệt': sanitizeExcelCell(d.approvedBy ?? ''),
+    'Người gỡ bản': sanitizeExcelCell(d.executedBy ?? ''),
+    'Ghi chú duyệt': sanitizeExcelCell(d.approvalNote ?? ''),
+  }));
+  XLSX.utils.book_append_sheet(
+    workbook,
+    XLSX.utils.json_to_sheet(disposalRows.length > 0 ? disposalRows : [{ 'Ghi chú': 'Không có phiếu hủy khung trong kỳ.' }]),
+    'HuyKhung'
+  );
+
+  // Sheet 5: DongBoAPI
+  const syncRows = payload.apiSyncs.map((s, idx) => ({
+    STT: idx + 1,
+    'Mã đồng bộ': sanitizeExcelCell(s.id),
+    'Nguồn': sanitizeExcelCell(s.source),
+    'Mã hàng / File': sanitizeExcelCell(s.ref_code ?? ''),
+    'Mùa / Định dạng': sanitizeExcelCell(s.season ?? ''),
+    'SyncRun': s.sync_run ?? '',
+    'Số mục nạp': s.item_count,
+    'Người thao tác': sanitizeExcelCell(s.imported_by),
+    'Thời điểm': s.synced_at,
+  }));
+  XLSX.utils.book_append_sheet(
+    workbook,
+    XLSX.utils.json_to_sheet(syncRows.length > 0 ? syncRows : [{ 'Ghi chú': 'Không có lượt đồng bộ API trong kỳ.' }]),
+    'DongBoAPI'
+  );
+
+  // Sheet 6: NhatKyThayDoi
+  const logRows = payload.auditLogs.map((l, idx) => ({
+    STT: idx + 1,
+    'Thời điểm': l.timestamp,
+    'Người thực hiện': sanitizeExcelCell(l.actor),
+    'Vai trò': sanitizeExcelCell(l.role),
+    'Hành động': sanitizeExcelCell(l.action),
+    'Đối tượng': sanitizeExcelCell(l.entity),
+    'Chi tiết': sanitizeExcelCell(l.detail),
+  }));
+  XLSX.utils.book_append_sheet(
+    workbook,
+    XLSX.utils.json_to_sheet(logRows.length > 0 ? logRows : [{ 'Ghi chú': 'Không có nhật ký thay đổi trong kỳ.' }]),
+    'NhatKyThayDoi'
+  );
+
+  const rangeSuffix = meta.fromIso === meta.toIso ? meta.fromIso : `${meta.fromIso}_den_${meta.toIso}`;
+  const filename = `Inkava_ScreenOps_BaoCao_${rangeSuffix}.xlsx`;
+  XLSX.writeFile(workbook, filename);
+  return filename;
 }
 
 function normalizeHeaderKey(key: string): string {
