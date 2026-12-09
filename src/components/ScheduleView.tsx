@@ -239,78 +239,140 @@ export const ScheduleView: React.FC = () => {
   const [draftShiftByReq, setDraftShiftByReq] = useState<Record<string, ShiftType>>({});
   const [alertMsg, setAlertMsg] = useState<{ type: 'error' | 'warning' | 'success'; text: string } | null>(null);
   const [expandedReqIds, setExpandedReqIds] = useState<Record<string, boolean>>({});
-  const [confirmingReq, setConfirmingReq] = useState<PrepRequest | null>(null);
-  const [activeConfirmGroupKey, setActiveConfirmGroupKey] = useState<string>('');
-  const [checkedFrames, setCheckedFrames] = useState<Record<number, boolean>>({});
+  const [confirmingGroup, setConfirmingGroup] = useState<StyleRequestGroup | null>(null);
+  const [activeConfirmFilter, setActiveConfirmFilter] = useState<string>('ALL');
+  const [checkedFrames, setCheckedFrames] = useState<Record<string, boolean>>({});
   const [partialNote, setPartialNote] = useState('');
   const confirmModalRef = useRef<HTMLDivElement | null>(null);
 
-  useFocusTrap(Boolean(confirmingReq), confirmModalRef, () => setConfirmingReq(null));
+  useFocusTrap(Boolean(confirmingGroup), confirmModalRef, () => setConfirmingGroup(null));
 
   const toggleExpandFrames = (reqId: string) => {
     setExpandedReqIds((prev) => ({ ...prev, [reqId]: !prev[reqId] }));
   };
 
-  const openConfirmModal = (req: PrepRequest, initialGroupKey?: string) => {
-    const groups = getFramesByGroupSize(req);
-    setConfirmingReq(req);
-    setActiveConfirmGroupKey(initialGroupKey && groups.some((g) => g.key === initialGroupKey) ? initialGroupKey : groups[0]?.key ?? '');
-    const initialChecked: Record<number, boolean> = {};
-    (req.completedFrameIndices ?? []).forEach((idx) => {
-      initialChecked[idx] = true;
-    });
-    setCheckedFrames(initialChecked);
-    setPartialNote(req.partialNote ?? '');
+  interface ModalFrameItem {
+    key: string;
+    reqId: string;
+    reqStatus: PrepRequest['status'];
+    groupKey: string;
+    groupLabel: string;
+    globalIndex: number;
+    label: string;
+  }
+
+  const buildGroupModalItems = (group: StyleRequestGroup): ModalFrameItem[] => {
+    const items: ModalFrameItem[] = [];
+    for (const req of group.requests) {
+      const subGroups = getFramesByGroupSize(req);
+      for (const sg of subGroups) {
+        const gKey = `${req.id}::${sg.key}`;
+        for (const frame of sg.items) {
+          items.push({
+            key: `${req.id}::${frame.globalIndex}`,
+            reqId: req.id,
+            reqStatus: req.status,
+            groupKey: gKey,
+            groupLabel: sg.label,
+            globalIndex: frame.globalIndex,
+            label: sg.items.length === 1 ? `${sg.label} · ${frame.label}` : frame.label,
+          });
+        }
+      }
+    }
+    return items;
   };
 
-  const confirmGroups = confirmingReq ? getFramesByGroupSize(confirmingReq) : [];
-  const activeConfirmGroup =
-    confirmGroups.find((g) => g.key === activeConfirmGroupKey) ?? confirmGroups[0] ?? null;
-  const totalConfirmFrames = confirmGroups.reduce((sum, g) => sum + g.items.length, 0);
-  const checkedIndices = confirmGroups
-    .flatMap((g) => g.items.map((item) => item.globalIndex))
-    .filter((idx) => Boolean(checkedFrames[idx]));
-  const checkedCount = checkedIndices.length;
+  const openConfirmGroupModal = (group: StyleRequestGroup, initialReqId?: string) => {
+    const items = buildGroupModalItems(group);
+    setConfirmingGroup(group);
+    setActiveConfirmFilter(initialReqId ? `${initialReqId}::${group.requests.find((r) => r.id === initialReqId)?.groupSize ?? ''}` : 'ALL');
+    const initialChecked: Record<string, boolean> = {};
+    for (const req of group.requests) {
+      const reqItems = items.filter((it) => it.reqId === req.id);
+      if (req.status === 'DA_XONG') {
+        reqItems.forEach((it) => {
+          initialChecked[it.key] = true;
+        });
+      } else {
+        const doneSet = new Set(req.completedFrameIndices ?? []);
+        reqItems.forEach((it) => {
+          if (doneSet.has(it.globalIndex)) initialChecked[it.key] = true;
+        });
+      }
+    }
+    setCheckedFrames(initialChecked);
+    const firstNote = group.requests.find((r) => r.partialNote)?.partialNote ?? '';
+    setPartialNote(firstNote);
+  };
+
+  const modalAllItems = confirmingGroup ? buildGroupModalItems(confirmingGroup) : [];
+  const modalSubGroups = (() => {
+    const map = new Map<string, { key: string; label: string; items: ModalFrameItem[] }>();
+    for (const it of modalAllItems) {
+      const ex = map.get(it.groupKey);
+      if (!ex) map.set(it.groupKey, { key: it.groupKey, label: it.groupLabel, items: [it] });
+      else ex.items.push(it);
+    }
+    return Array.from(map.values());
+  })();
+  const visibleModalItems =
+    activeConfirmFilter === 'ALL'
+      ? modalAllItems
+      : modalAllItems.filter((it) => it.groupKey === activeConfirmFilter);
+  const totalConfirmFrames = modalAllItems.length;
+  const checkedCount = modalAllItems.filter((it) => Boolean(checkedFrames[it.key])).length;
   const allFramesChecked = totalConfirmFrames > 0 && checkedCount === totalConfirmFrames;
+  const visibleCheckedCount = visibleModalItems.filter((it) => Boolean(checkedFrames[it.key])).length;
+  const visibleAllChecked = visibleModalItems.length > 0 && visibleCheckedCount === visibleModalItems.length;
 
-  const activeGroupCheckedCount = activeConfirmGroup
-    ? activeConfirmGroup.items.filter((item) => Boolean(checkedFrames[item.globalIndex])).length
-    : 0;
-  const activeGroupAllChecked =
-    Boolean(activeConfirmGroup) &&
-    activeConfirmGroup.items.length > 0 &&
-    activeGroupCheckedCount === activeConfirmGroup.items.length;
-
-  const toggleActiveGroupFrames = () => {
-    if (!activeConfirmGroup) return;
+  const toggleVisibleModalFrames = () => {
     setCheckedFrames((prev) => {
       const next = { ...prev };
-      activeConfirmGroup.items.forEach((item) => {
-        next[item.globalIndex] = !activeGroupAllChecked;
+      visibleModalItems.forEach((item) => {
+        if (item.reqStatus === 'DA_XONG') return;
+        next[item.key] = !visibleAllChecked;
       });
       return next;
     });
   };
 
   const handleSavePartial = () => {
-    if (!confirmingReq || checkedCount === 0 || allFramesChecked) return;
-    const remaining = Math.max(0, confirmingReq.framesCount - checkedCount);
-    savePartialProgress(confirmingReq.id, checkedIndices, partialNote);
+    if (!confirmingGroup || checkedCount === 0 || allFramesChecked) return;
+    let completedReqs = 0;
+    for (const req of confirmingGroup.requests) {
+      if (req.status === 'DA_XONG') continue;
+      const reqItems = modalAllItems.filter((it) => it.reqId === req.id);
+      const checkedIdx = reqItems
+        .filter((it) => Boolean(checkedFrames[it.key]))
+        .map((it) => it.globalIndex);
+      if (checkedIdx.length === reqItems.length && reqItems.length > 0) {
+        markRequestDone(req.id);
+        completedReqs += 1;
+      } else if (checkedIdx.length > 0) {
+        savePartialProgress(req.id, checkedIdx, partialNote);
+      }
+    }
+    const remaining = Math.max(0, totalConfirmFrames - checkedCount);
     setAlertMsg({
       type: 'warning',
-      text: `Xác nhận tạm mã ${confirmingReq.styleCode} (${confirmingReq.groupSize}): khung chụp chưa xong, chưa xác nhận đủ khung (${checkedCount}/${confirmingReq.framesCount} khung, còn thiếu ${remaining} khung).${partialNote.trim() ? ` Lý do: ${partialNote.trim()}.` : ''}`,
+      text: `Xác nhận tạm mã ${confirmingGroup.styleCode}: đã duyệt ${checkedCount}/${totalConfirmFrames} khung${completedReqs > 0 ? ` (${completedReqs} bộ rập xong)` : ''}, còn thiếu ${remaining} khung.${partialNote.trim() ? ` Lý do: ${partialNote.trim()}.` : ''}`,
     });
-    setConfirmingReq(null);
+    setConfirmingGroup(null);
   };
 
   const handleConfirmComplete = () => {
-    if (!confirmingReq || !allFramesChecked) return;
-    markRequestDone(confirmingReq.id);
+    if (!confirmingGroup || !allFramesChecked) return;
+    for (const req of confirmingGroup.requests) {
+      if (req.status !== 'DA_XONG') {
+        markRequestDone(req.id);
+      }
+    }
     setAlertMsg({
       type: 'success',
-      text: `Đã xác nhận hoàn tất đủ ${confirmingReq.framesCount}/${confirmingReq.framesCount} khung cho mã ${confirmingReq.styleCode} (${confirmingReq.groupSize}).`,
+      text: `Đã xác nhận hoàn tất đủ ${totalConfirmFrames}/${totalConfirmFrames} khung cho mã ${confirmingGroup.styleCode}.`,
     });
-    setConfirmingReq(null);
+    setConfirmingGroup(null);
   };
 
   const perms = getPermissions(currentRole);
@@ -878,7 +940,7 @@ export const ScheduleView: React.FC = () => {
                               type="button"
                               onClick={() =>
                                 canManageSchedule && !reqDone
-                                  ? openConfirmModal(req)
+                                  ? openConfirmGroupModal(g)
                                   : toggleExpandFrames(g.key)
                               }
                               className={`inline-flex min-h-[32px] max-w-full items-center gap-1 rounded-[2px] border px-2 py-0.5 font-mono text-[11px] font-bold ${
@@ -926,7 +988,7 @@ export const ScheduleView: React.FC = () => {
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => openConfirmModal(firstPending)}
+                              onClick={() => openConfirmGroupModal(g)}
                               className={`inline-flex min-h-[38px] items-center gap-1 rounded-[2px] px-3 py-1.5 text-xs font-bold text-white ${
                                 isPartial ? 'bg-amber-600' : 'bg-emerald-700'
                               }`}
@@ -1051,7 +1113,7 @@ export const ScheduleView: React.FC = () => {
                                     type="button"
                                     onClick={() =>
                                       canManageSchedule && !reqDone
-                                        ? openConfirmModal(req)
+                                        ? openConfirmGroupModal(g)
                                         : toggleExpandFrames(g.key)
                                     }
                                     title={canManageSchedule && !reqDone ? `Kiểm & xác nhận ${req.groupSize}` : req.groupSize}
@@ -1090,7 +1152,7 @@ export const ScheduleView: React.FC = () => {
                               <div className="flex flex-wrap items-center justify-end gap-1">
                                 <button
                                   type="button"
-                                  onClick={() => openConfirmModal(firstPending)}
+                                  onClick={() => openConfirmGroupModal(g)}
                                   className={`inline-flex h-8 items-center gap-1 rounded-[2px] px-2.5 text-xs font-bold text-white transition-colors ${
                                     isPartial
                                       ? 'bg-amber-600 hover:bg-amber-700'
@@ -1122,8 +1184,8 @@ export const ScheduleView: React.FC = () => {
         </div>
       )}
 
-      {/* Frame Checklist Confirmation Modal for Screen Room Lead */}
-      {confirmingReq && (
+      {/* Frame Checklist Confirmation Modal for Screen Room Lead - Shows ALL Frames in Style Code */}
+      {confirmingGroup && (
         <div
           className="ink-backdrop-in fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 p-0 sm:p-4"
           role="dialog"
@@ -1135,69 +1197,63 @@ export const ScheduleView: React.FC = () => {
             className="ink-modal-in w-full max-w-lg overflow-hidden rounded-t-[2px] sm:rounded-[2px] border border-ink-border bg-white shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-ink-border bg-tech-bar px-4 py-3.5 text-white">
-              <div>
+              <div className="min-w-0">
                 <h2 id="confirm-frames-title" className="flex items-center gap-2 text-sm font-bold">
                   <FeatureIcon name="inspection" size="section" />
-                  Kiểm & xác nhận từng khung ({confirmingReq.styleCode})
+                  Kiểm &amp; duyệt tất cả khung ({confirmingGroup.styleCode})
                 </h2>
-                <p className="mt-0.5 text-xs text-slate-300">
-                  {confirmingReq.customer} · {confirmingReq.machine} · Tổng{' '}
-                  <strong className="font-mono text-sky-400">{confirmingReq.framesCount} khung</strong>
+                <p className="mt-0.5 truncate text-xs text-slate-300">
+                  {confirmingGroup.customer} · {confirmingGroup.machines.join(', ')} · Tổng{' '}
+                  <strong className="font-mono text-sky-400">{totalConfirmFrames} khung</strong>
                 </p>
               </div>
               <button
                 type="button"
                 aria-label="Đóng hộp xác nhận"
-                onClick={() => setConfirmingReq(null)}
+                onClick={() => setConfirmingGroup(null)}
                 className="rounded-[2px] p-1.5 text-slate-400 hover:bg-tech-surface hover:text-white"
               >
                 <X size={18} aria-hidden="true" />
               </button>
             </div>
 
-            {confirmGroups.length > 1 && (
-              <div className="border-b border-ink-border bg-slate-50 px-4 py-2.5">
-                <div className="mb-1.5 text-[11px] font-semibold text-zinc-600">
-                  Chọn nhóm size của mã {confirmingReq.styleCode} ({confirmGroups.length} nhóm - mỗi nhóm có bộ khung riêng):
-                </div>
-                <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Chọn nhóm size">
-                  {confirmGroups.map((g) => {
-                    const gDone = g.items.filter((item) => Boolean(checkedFrames[item.globalIndex])).length;
-                    const gFull = gDone === g.items.length;
-                    const gPart = gDone > 0 && !gFull;
-                    const isActive = activeConfirmGroup?.key === g.key;
+            {modalSubGroups.length > 1 && (
+              <div className="border-b border-ink-border bg-slate-50 px-4 py-2">
+                <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Lọc theo khung rập">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeConfirmFilter === 'ALL'}
+                    onClick={() => setActiveConfirmFilter('ALL')}
+                    className={`inline-flex min-h-[32px] items-center gap-1 rounded-[2px] border px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
+                      activeConfirmFilter === 'ALL'
+                        ? 'border-ink-cobalt bg-ink-cobalt text-white'
+                        : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
+                    }`}
+                  >
+                    Tất cả ({checkedCount}/{totalConfirmFrames})
+                  </button>
+                  {modalSubGroups.map((sg) => {
+                    const gDone = sg.items.filter((it) => Boolean(checkedFrames[it.key])).length;
+                    const gFull = gDone === sg.items.length;
+                    const isActive = activeConfirmFilter === sg.key;
                     return (
                       <button
-                        key={g.key}
+                        key={sg.key}
                         type="button"
                         role="tab"
                         aria-selected={isActive}
-                        onClick={() => setActiveConfirmGroupKey(g.key)}
-                        className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-[2px] border px-3 py-1.5 font-mono text-xs font-bold transition-colors ${
+                        onClick={() => setActiveConfirmFilter(sg.key)}
+                        className={`inline-flex min-h-[32px] items-center gap-1 rounded-[2px] border px-2 py-1 font-mono text-[11px] font-bold transition-colors ${
                           isActive
                             ? 'border-ink-cobalt bg-ink-cobalt text-white'
                             : gFull
-                              ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
-                              : gPart
-                                ? 'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
-                                : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                              : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
                         }`}
                       >
-                        <span>{g.label}</span>
-                        <span
-                          className={`rounded-[2px] px-1.5 py-0.5 text-[11px] tabular-nums ${
-                            isActive
-                              ? 'bg-white/20 text-white'
-                              : gFull
-                                ? 'bg-emerald-200/80 text-emerald-950'
-                                : gPart
-                                  ? 'bg-amber-200/80 text-amber-950'
-                                  : 'bg-ink-well text-zinc-700'
-                          }`}
-                        >
-                          {gFull ? '✓ ' : ''}
-                          {gDone}/{g.items.length}
-                        </span>
+                        <span>{gFull ? '✓ ' : ''}{sg.label}</span>
+                        <span className="tabular-nums">({gDone}/{sg.items.length})</span>
                       </button>
                     );
                   })}
@@ -1206,51 +1262,46 @@ export const ScheduleView: React.FC = () => {
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper px-4 py-2.5 text-xs">
-              <div className="flex items-center gap-3">
-                <span className="font-semibold text-ink-charcoal">
-                  {confirmGroups.length > 1 && activeConfirmGroup ? `Bộ ${activeConfirmGroup.label}: ` : 'Đã kiểm: '}
-                  <strong className="font-mono text-ink-cobalt tabular-nums">
-                    {activeGroupCheckedCount}/{activeConfirmGroup?.items.length ?? 0}
-                  </strong>{' '}
-                  khung
-                </span>
-                {confirmGroups.length > 1 && (
-                  <span className="font-mono text-[11px] text-ink-muted tabular-nums">
-                    (Tổng mã: {checkedCount}/{totalConfirmFrames})
-                  </span>
-                )}
-              </div>
+              <span className="font-semibold text-ink-charcoal">
+                Đã duyệt:{' '}
+                <strong className="font-mono text-ink-cobalt tabular-nums">
+                  {checkedCount}/{totalConfirmFrames}
+                </strong>{' '}
+                khung
+              </span>
               <button
                 type="button"
-                onClick={toggleActiveGroupFrames}
+                onClick={toggleVisibleModalFrames}
                 className="font-semibold text-ink-cobalt hover:underline"
               >
-                {activeGroupAllChecked
-                  ? confirmGroups.length > 1 && activeConfirmGroup
-                    ? `Bỏ chọn ${activeConfirmGroup.label}`
-                    : 'Bỏ chọn tất cả'
-                  : confirmGroups.length > 1 && activeConfirmGroup
-                    ? `Chọn đủ ${activeConfirmGroup.label} (${activeConfirmGroup.items.length} khung)`
-                    : `Chọn tất cả (${totalConfirmFrames} khung)`}
+                {visibleAllChecked
+                  ? 'Bỏ chọn đang xem'
+                  : `Chọn tất cả (${visibleModalItems.length} khung)`}
               </button>
             </div>
 
-            <div className="max-h-[40vh] divide-y divide-zinc-200 overflow-y-auto">
-              {(activeConfirmGroup?.items ?? []).map((item, localIdx) => {
-                const isChecked = Boolean(checkedFrames[item.globalIndex]);
+            <div className="max-h-[45vh] divide-y divide-zinc-200 overflow-y-auto">
+              {visibleModalItems.map((item, localIdx) => {
+                const isChecked = Boolean(checkedFrames[item.key]);
+                const lockedDone = item.reqStatus === 'DA_XONG';
                 return (
                   <button
-                    key={item.globalIndex}
+                    key={item.key}
                     type="button"
+                    disabled={lockedDone}
                     aria-pressed={isChecked}
                     onClick={() =>
                       setCheckedFrames((prev) => ({
                         ...prev,
-                        [item.globalIndex]: !prev[item.globalIndex],
+                        [item.key]: !prev[item.key],
                       }))
                     }
                     className={`flex min-h-[46px] w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors ${
-                      isChecked ? 'bg-emerald-50/70 text-emerald-950' : 'bg-white text-ink-charcoal hover:bg-ink-paper'
+                      lockedDone
+                        ? 'bg-emerald-50/50 text-emerald-900 opacity-80'
+                        : isChecked
+                          ? 'bg-emerald-50/70 text-emerald-950'
+                          : 'bg-white text-ink-charcoal hover:bg-ink-paper'
                     }`}
                   >
                     {isChecked ? (
@@ -1261,9 +1312,14 @@ export const ScheduleView: React.FC = () => {
                     <span className="font-mono text-xs font-bold text-ink-muted w-6 shrink-0 tabular-nums">
                       #{String(localIdx + 1).padStart(2, '0')}
                     </span>
-                    <span className={`flex-1 text-[13px] ${isChecked ? 'font-semibold' : 'font-medium'}`}>
+                    <span className={`min-w-0 flex-1 break-words text-[13px] ${isChecked ? 'font-semibold' : 'font-medium'}`}>
                       {item.label}
                     </span>
+                    {lockedDone && (
+                      <span className="shrink-0 rounded-[2px] bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-900">
+                        Đã xong
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -1302,7 +1358,7 @@ export const ScheduleView: React.FC = () => {
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-ink-border bg-ink-paper px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               <button
                 type="button"
-                onClick={() => setConfirmingReq(null)}
+                onClick={() => setConfirmingGroup(null)}
                 className="min-h-[44px] rounded-[2px] border border-ink-border bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 hover:bg-ink-well"
               >
                 Hủy
