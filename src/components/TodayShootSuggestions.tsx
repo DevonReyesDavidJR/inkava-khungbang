@@ -164,7 +164,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
               Lịch chụp khung tự động hôm nay ({formatVnDateFull(TODAY)})
             </h2>
             {realtimeSync.datasetVersion && (
-              <span className="rounded-[2px] border border-ink-cobalt/20 bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-cobalt">
+              <span className="rounded-lg border border-ink-cobalt/20 bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-cobalt">
                 API v{realtimeSync.datasetVersion}
               </span>
             )}
@@ -197,7 +197,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
             disabled={realtimeSync.loading}
             onClick={() => void triggerRealtimeSync()}
             title="Cập nhật mới nhất từ API khung-can-chup"
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[2px] border border-ink-border bg-white px-2.5 text-xs font-semibold text-ink-charcoal hover:bg-ink-well disabled:opacity-50"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-ink-border bg-white px-2.5 text-xs font-semibold text-ink-charcoal hover:bg-ink-well disabled:opacity-50"
           >
             <ArrowsClockwise size={14} className={realtimeSync.loading ? 'animate-spin' : ''} aria-hidden="true" />
             Làm mới API
@@ -207,7 +207,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
             <button
               type="button"
               onClick={handleAutoScheduleRemaining}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[2px] bg-ink-cobalt px-3 text-xs font-semibold text-white hover:bg-ink-cobalt-hover"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-ink-cobalt px-3 text-xs font-semibold text-white hover:bg-ink-cobalt-hover"
             >
               <CalendarCheck size={15} weight="bold" aria-hidden="true" />
               Tự động xếp thêm ({nextAutoPlan.assignments.length} phiếu)
@@ -270,7 +270,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-1.5">
                       {g.minPriority === 0 && (
-                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
                           <Lightning size={10} weight="fill" aria-hidden="true" /> Khẩn
                         </span>
                       )}
@@ -278,7 +278,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                       <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
                         {g.machineTech}
                       </span>
-                      <span className="shrink-0 rounded-[2px] bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink-cobalt tabular-nums">
+                      <span className="shrink-0 rounded-lg bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink-cobalt tabular-nums">
                         {g.totalFrames} khung
                       </span>
                     </div>
@@ -288,11 +288,11 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                       </div>
                     )}
                     {allDone ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-[2px] bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-900">
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-900">
                         <CheckCircle size={11} weight="fill" aria-hidden="true" /> Xong
                       </span>
                     ) : (
-                      <span className="shrink-0 rounded-[2px] bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-900">
+                      <span className="shrink-0 rounded-lg bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-900">
                         {tier}
                       </span>
                     )}
@@ -301,7 +301,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                     {g.items.slice(0, 4).map((item) => (
                       <span
                         key={item.id}
-                        className={`max-w-full truncate rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                        className={`max-w-full truncate rounded-lg px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                           item.status === 'DA_XONG'
                             ? 'bg-emerald-100 text-emerald-900'
                             : 'bg-ink-well text-ink-cobalt'
@@ -312,7 +312,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                       </span>
                     ))}
                     {g.items.length > 4 && (
-                      <span className="rounded-[2px] border border-ink-border bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink-muted">
+                      <span className="rounded-lg border border-ink-border bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink-muted">
                         +{g.items.length - 4} khung
                       </span>
                     )}
@@ -363,7 +363,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                       <td className="px-3 py-2.5 align-middle">
                         <div className="flex flex-wrap items-center gap-1.5">
                           {g.minPriority === 0 && (
-                            <span className="inline-flex items-center gap-0.5 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                            <span className="inline-flex items-center gap-0.5 rounded-lg bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
                               <Lightning size={10} weight="fill" aria-hidden="true" /> Khẩn
                             </span>
                           )}
@@ -379,7 +379,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                               Đa công nghệ: {Array.from(styleTechMap.get(g.styleCode) ?? []).join(' + ')}
                             </span>
                           )}
-                          <span className="rounded-[2px] bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt tabular-nums">
+                          <span className="rounded-lg bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt tabular-nums">
                             {g.totalFrames} khung
                           </span>
                         </div>
@@ -393,7 +393,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                             <span
                               key={item.id}
                               title={`${item.groupSize} (${item.framesCount} khung)`}
-                              className={`max-w-full truncate rounded-[2px] px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
+                              className={`max-w-full truncate rounded-lg px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
                                 item.status === 'DA_XONG'
                                   ? 'bg-emerald-100 text-emerald-900'
                                   : 'bg-ink-well text-ink-cobalt'
@@ -404,7 +404,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                             </span>
                           ))}
                           {g.items.length > 5 && (
-                            <span className="rounded-[2px] border border-ink-border bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-muted">
+                            <span className="rounded-lg border border-ink-border bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-muted">
                               +{g.items.length - 5} khung
                             </span>
                           )}
@@ -417,7 +417,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                       <td className="px-3 py-2.5 text-right align-middle">
                         <div className="flex flex-wrap items-center justify-end gap-1">
                           <span
-                            className={`inline-block rounded-[2px] px-1.5 py-0.5 text-[11px] font-semibold ${
+                            className={`inline-block rounded-lg px-1.5 py-0.5 text-[11px] font-semibold ${
                               g.minPriority === 0
                                 ? 'bg-red-100 text-red-800'
                                 : g.minPriority === 1
@@ -430,11 +430,11 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                             {tier}
                           </span>
                           {allDone ? (
-                            <span className="inline-flex items-center gap-1 rounded-[2px] bg-emerald-100 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-900">
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-900">
                               <CheckCircle size={12} weight="fill" aria-hidden="true" /> Xong
                             </span>
                           ) : g.doneFrames > 0 ? (
-                            <span className="inline-block rounded-[2px] bg-amber-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-amber-950">
+                            <span className="inline-block rounded-lg bg-amber-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-amber-950">
                               {g.doneFrames}/{g.totalFrames}
                             </span>
                           ) : null}

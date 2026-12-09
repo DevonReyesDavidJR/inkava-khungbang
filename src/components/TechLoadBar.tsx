@@ -99,7 +99,7 @@ export const TechLoadBar: React.FC<TechLoadBarProps> = ({
     return (
       <span
         key={index}
-        className={`relative flex-1 overflow-hidden rounded-[2px] ${
+        className={`relative flex-1 overflow-hidden rounded-lg ${
           compact ? 'h-3' : 'h-3.5'
         } ${isOverloadZone ? 'bg-red-100/80 ring-1 ring-inset ring-red-200/80' : 'bg-slate-200/90'}`}
       >
@@ -153,7 +153,7 @@ export const TechLoadBar: React.FC<TechLoadBarProps> = ({
 
       {/* Clean Tabular Percentage Readout */}
       <span
-        className={`inline-flex w-12 shrink-0 items-center justify-center rounded-[2px] py-0.5 font-mono text-xs font-bold tabular-nums ${
+        className={`inline-flex w-12 shrink-0 items-center justify-center rounded-lg py-0.5 font-mono text-xs font-bold tabular-nums ${
           isOver
             ? 'bg-red-600 text-white'
             : utilizationPct >= 90
@@ -173,12 +173,12 @@ export const TechLoadBar: React.FC<TechLoadBarProps> = ({
             top: `${coords.top}px`,
             transform: coords.placeBelow ? 'translate(-50%, 0)' : 'translate(-50%, -100%)',
           }}
-          className="pointer-events-none fixed z-50 w-64 rounded-[2px] border border-slate-700 bg-[#080c14] p-3 text-xs text-slate-100 shadow-2xl"
+          className="pointer-events-none fixed z-50 w-64 rounded-lg border border-slate-700 bg-[#080c14] p-3 text-xs text-slate-100 shadow-2xl"
         >
           <div className="flex items-center justify-between border-b border-slate-800 pb-2 mb-2">
             <span className="font-semibold text-white">{dayLabel || 'Chi tiết tải'}</span>
             <span
-              className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+              className={`rounded-lg px-1.5 py-0.5 font-mono text-[10px] font-bold ${
                 isOver ? 'bg-red-600 text-white' : 'bg-emerald-600/25 text-emerald-300'
               }`}
             >

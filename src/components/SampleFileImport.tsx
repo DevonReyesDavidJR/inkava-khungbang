@@ -111,7 +111,7 @@ export function SampleFileImport({ children, title = 'Nhập file Phát Triển 
   };
 
   return (
-    <section className="space-y-4 rounded-[2px] border border-ink-border bg-white p-5">
+    <section className="space-y-4 rounded-lg border border-ink-border bg-white p-5">
       <div className="flex items-center gap-2.5">
         <FeatureIcon name="samples" size="section" />
         <h2 className="text-base font-bold text-ink-charcoal">{title}</h2>
@@ -133,11 +133,11 @@ export function SampleFileImport({ children, title = 'Nhập file Phát Triển 
 
       {!apiUrl && <p className="text-xs text-ink-muted">Gắn link file Excel SharePoint Phát Triển Mẫu ở ô bên trên để đồng bộ.</p>}
       {reading && <p role="status" className="text-sm text-ink-muted">Đang đọc file Phát Triển Mẫu…</p>}
-      {readError && <p role="alert" className="rounded-[2px] border border-red-200 bg-red-50 p-3 text-sm text-red-900">{readError}</p>}
-      {importMessage && <p role="status" className="rounded-[2px] border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950">{importMessage}</p>}
+      {readError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">{readError}</p>}
+      {importMessage && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950">{importMessage}</p>}
 
       {preview && result?.valid && (
-        <div className="space-y-3 rounded-[2px] border border-ink-border bg-ink-paper p-3">
+        <div className="space-y-3 rounded-lg border border-ink-border bg-ink-paper p-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="break-all text-sm font-semibold text-ink-charcoal">{preview.sourceName}{result.meta && ` · Sheet ${result.meta.sheetName}`}</p>
@@ -151,7 +151,7 @@ export function SampleFileImport({ children, title = 'Nhập file Phát Triển 
                 type="button"
                 disabled={!canUpload}
                 onClick={handleImport}
-                className="min-h-10 rounded-[2px] bg-emerald-700 px-3 text-sm font-semibold text-white hover:bg-emerald-800"
+                className="min-h-10 rounded-lg bg-emerald-700 px-3 text-sm font-semibold text-white hover:bg-emerald-800"
               >
                 Nhập vào kế hoạch
               </button>
@@ -190,7 +190,7 @@ export function SampleFileImport({ children, title = 'Nhập file Phát Triển 
       )}
 
       {result && !result.valid && (
-        <div role="alert" className="space-y-2 rounded-[2px] border border-red-200 bg-red-50 p-3 text-xs text-red-900">
+        <div role="alert" className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-900">
           <p className="font-bold">Cần kiểm tra {result.errors.length} lỗi trong file</p>
           <ul className="list-disc space-y-1 pl-4">
             {result.errors.slice(0, 10).map((error, index) => (

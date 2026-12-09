@@ -455,7 +455,6 @@ export const InspectionView: React.FC = () => {
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper/75 px-4 py-2.5">
                 <div className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-full bg-ink-cobalt" aria-hidden="true" />
                   <h2 className="text-sm font-bold text-ink-charcoal">{techName}</h2>
                   <span className="rounded-full border border-ink-border bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt">
                     {techDemands.length} mã
@@ -710,6 +709,7 @@ export const InspectionView: React.FC = () => {
                 </label>
                 <input
                   type="text"
+                  aria-label="Ghi chú gửi phòng bảng"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="Ghi chú gửi phòng bảng (vd: rách lụa, hỏng khung, thiếu màu trắng lót...)"

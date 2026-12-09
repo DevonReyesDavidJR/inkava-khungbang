@@ -8,7 +8,6 @@ import {
   ArrowUUpLeft,
   LockKeyOpen,
   ListChecks,
-  Siren,
   X,
   CheckSquare,
   Square,
@@ -204,7 +203,7 @@ interface ScheduleViewProps {
   onOpenAdHoc?: () => void;
 }
 
-export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
+export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const {
     currentRole,
     requests,
@@ -512,12 +511,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
 
   const typeBadge = (t: WorkOrderType) => {
     if (t === 'SAN_XUAT') {
-      return <span className="rounded-[2px] bg-ink-cobalt-soft px-1.5 py-0.5 text-[11px] font-bold text-ink-cobalt whitespace-nowrap">Sản xuất · ƯT1</span>;
+      return <span className="rounded-lg bg-ink-cobalt-soft px-1.5 py-0.5 text-[11px] font-bold text-ink-cobalt whitespace-nowrap">Sản xuất · ƯT1</span>;
     }
     if (t === 'MAU') {
-      return <span className="rounded-[2px] bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-950 whitespace-nowrap">Mẫu · ƯT2</span>;
+      return <span className="rounded-lg bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-950 whitespace-nowrap">Mẫu · ƯT2</span>;
     }
-    return <span className="rounded-[2px] bg-red-100 px-1.5 py-0.5 text-[11px] font-bold text-red-800 whitespace-nowrap">Đột xuất · Ưu tiên ngay</span>;
+    return <span className="rounded-lg bg-red-100 px-1.5 py-0.5 text-[11px] font-bold text-red-800 whitespace-nowrap">Đột xuất · Ưu tiên ngay</span>;
   };
 
   return (
@@ -545,16 +544,6 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
             >
               <Warning size={16} weight="fill" aria-hidden="true" />
               Báo thiếu khung → Kế hoạch
-            </button>
-          )}
-          {perms.canCreateAdHoc && onOpenAdHoc && (
-            <button
-              type="button"
-              onClick={onOpenAdHoc}
-              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-red-700"
-            >
-              <Siren size={16} weight="fill" aria-hidden="true" />
-              Báo in khẩn
             </button>
           )}
           {perms.canExportSchedule && (
@@ -734,7 +723,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
       {alertMsg && (
         <div
           role="status"
-          className={`flex items-start gap-2.5 rounded-[2px] border border-l-2 p-3.5 text-sm ${
+          className={`flex items-start gap-2.5 rounded-lg border border-l-2 p-3.5 text-sm ${
             alertMsg.type === 'error'
               ? 'border-red-300 border-l-red-700 bg-red-50 text-red-900'
               : alertMsg.type === 'warning'
@@ -809,7 +798,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Lọc mã hàng, PO..."
-              className="w-full rounded-[2px] border border-ink-border bg-ink-paper/50 py-2 pl-8 pr-3 text-base sm:w-44 sm:py-1.5 sm:text-xs"
+              className="w-full rounded-lg border border-ink-border bg-ink-paper/50 py-2 pl-8 pr-3 text-base sm:w-44 sm:py-1.5 sm:text-xs"
             />
           </div>
           {!isSampleTeam && (
@@ -819,7 +808,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                   key={t}
                   type="button"
                   onClick={() => setTypeFilter(t)}
-                  className={`min-h-[36px] min-w-0 truncate rounded-[2px] border px-2 py-1 text-xs font-semibold transition-colors sm:px-2.5 ${
+                  className={`min-h-[36px] min-w-0 truncate rounded-lg border px-2 py-1 text-xs font-semibold transition-colors sm:px-2.5 ${
                     typeFilter === t
                       ? 'border-ink-charcoal bg-ink-charcoal text-white'
                       : 'border-ink-border bg-white text-zinc-700 hover:bg-ink-well'
@@ -872,7 +861,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                         {g.urgent && (
-                          <span className="inline-flex items-center gap-1 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
                             <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
                           </span>
                         )}
@@ -903,7 +892,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
 
                     <div className="flex flex-wrap gap-1">
                       {visible.map((l, idx) => (
-                        <span key={idx} className="max-w-full break-words rounded-[2px] bg-ink-well px-1.5 py-0.5 font-mono text-[11px] text-zinc-800">
+                        <span key={idx} className="max-w-full break-words rounded-lg bg-ink-well px-1.5 py-0.5 font-mono text-[11px] text-zinc-800">
                           {l}
                         </span>
                       ))}
@@ -911,7 +900,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                         <button
                           type="button"
                           onClick={() => toggleExpandFrames(g.key)}
-                          className="rounded-[2px] border border-ink-border bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-cobalt"
+                          className="rounded-lg border border-ink-border bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-cobalt"
                         >
                           +{allLabels.length - 4} khung
                         </button>
@@ -920,7 +909,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                         <button
                           type="button"
                           onClick={() => toggleExpandFrames(g.key)}
-                          className="rounded-[2px] border border-ink-border bg-white px-1.5 py-0.5 text-[11px] font-semibold text-zinc-600"
+                          className="rounded-lg border border-ink-border bg-white px-1.5 py-0.5 text-[11px] font-semibold text-zinc-600"
                         >
                           Thu gọn
                         </button>
@@ -938,7 +927,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                           aria-label={`Chọn ngày căng cho ${g.styleCode}`}
                           value={draftDateByReq[g.key] || defaultDate}
                           onChange={(e) => setDraftDateByReq((p) => ({ ...p, [g.key]: e.target.value }))}
-                          className="min-h-[42px] w-full min-w-0 max-w-full flex-1 rounded-[2px] border border-ink-border bg-white px-2 font-mono text-xs"
+                          className="min-h-[42px] w-full min-w-0 max-w-full flex-1 rounded-lg border border-ink-border bg-white px-2 font-mono text-xs"
                         >
                           {dayLoadSummaries.map((d) => (
                             <option key={d.date} value={d.date}>
@@ -949,7 +938,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                         <button
                           type="button"
                           onClick={() => handleAssignGroup(g, defaultDate)}
-                          className="min-h-[44px] w-full shrink-0 rounded-[2px] bg-ink-cobalt px-4 py-2 text-sm font-bold text-white sm:w-auto"
+                          className="min-h-[44px] w-full shrink-0 rounded-lg bg-ink-cobalt px-4 py-2 text-sm font-bold text-white sm:w-auto"
                         >
                           Xếp lịch ({g.totalFrames} khung)
                         </button>
@@ -1007,11 +996,11 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                         <td className="px-3 py-2.5 align-middle">
                           <div className="flex flex-wrap items-center gap-1">
                             {g.urgent && (
-                              <span className="inline-flex items-center gap-0.5 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                              <span className="inline-flex items-center gap-0.5 rounded-lg bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
                                 <Lightning size={10} weight="fill" aria-hidden="true" /> Khẩn
                               </span>
                             )}
-                            <span className={`rounded-[2px] px-1.5 py-0.5 text-[10px] font-bold ${shortType.cls}`}>
+                            <span className={`rounded-lg px-1.5 py-0.5 text-[10px] font-bold ${shortType.cls}`}>
                               {shortType.label}
                             </span>
                             <span className="font-mono text-xs lg:text-sm font-bold text-ink-charcoal break-all">
@@ -1036,7 +1025,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                             {g.customer} · {g.machines.join(', ')}
                           </div>
                           {!g.allArtworkLocked && (
-                            <div className="mt-1 inline-flex items-center gap-1 rounded-[2px] bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
+                            <div className="mt-1 inline-flex items-center gap-1 rounded-lg bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
                               <LockKeyOpen size={11} aria-hidden="true" /> Chưa chốt rập
                             </div>
                           )}
@@ -1044,7 +1033,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                         <td className="px-3 py-2.5 align-middle">
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="shrink-0 rounded-[2px] bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt tabular-nums">
+                              <span className="shrink-0 rounded-lg bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt tabular-nums">
                                 {g.totalFrames} khung
                               </span>
                               {g.requests.length > 1 && (
@@ -1067,7 +1056,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                                 <span
                                   key={idx}
                                   title={l}
-                                  className="max-w-full truncate rounded-[2px] bg-ink-well px-1.5 py-0.5 font-mono text-[11px] text-zinc-800"
+                                  className="max-w-full truncate rounded-lg bg-ink-well px-1.5 py-0.5 font-mono text-[11px] text-zinc-800"
                                 >
                                   {l}
                                 </span>
@@ -1090,7 +1079,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                                 aria-label={`Chọn ngày căng cho ${g.styleCode}`}
                                 value={draftDateByReq[g.key] || defaultDate}
                                 onChange={(e) => setDraftDateByReq((p) => ({ ...p, [g.key]: e.target.value }))}
-                                className="h-8 min-w-0 max-w-[164px] flex-1 rounded-[2px] border border-ink-border bg-white px-1.5 font-mono text-[11px]"
+                                className="h-8 min-w-0 max-w-[164px] flex-1 rounded-lg border border-ink-border bg-white px-1.5 font-mono text-[11px]"
                               >
                                 {dayLoadSummaries.map((d) => (
                                   <option key={d.date} value={d.date}>
@@ -1101,7 +1090,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                               <button
                                 type="button"
                                 onClick={() => handleAssignGroup(g, defaultDate)}
-                                className="h-8 shrink-0 rounded-[2px] bg-ink-cobalt px-3 text-xs font-bold text-white transition-colors hover:bg-ink-cobalt-hover"
+                                className="h-8 shrink-0 rounded-lg bg-ink-cobalt px-3 text-xs font-bold text-white transition-colors hover:bg-ink-cobalt-hover"
                               >
                                 Xếp
                               </button>
@@ -1228,7 +1217,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                           return (
                             <span
                               key={req.id}
-                              className={`max-w-full truncate rounded-[2px] px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
+                              className={`max-w-full truncate rounded-lg px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
                                 reqDone
                                   ? 'bg-emerald-100 text-emerald-900'
                                   : 'bg-ink-well text-zinc-800'
@@ -1243,7 +1232,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                           <button
                             type="button"
                             onClick={() => toggleExpandFrames(g.key)}
-                            className="rounded-[2px] border border-ink-border bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-cobalt"
+                            className="rounded-lg border border-ink-border bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-cobalt"
                           >
                             +{g.requests.length - 4} khung
                           </button>
@@ -1252,7 +1241,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
 
                       <div className="flex items-center justify-end gap-1.5 pt-1">
                         {allDone ? (
-                          <span className="inline-flex items-center gap-1 rounded-[2px] bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-900">
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-900">
                             <CheckCircle size={14} weight="fill" aria-hidden="true" /> Đã xong
                           </span>
                         ) : canConfirmFrames && firstPending ? (
@@ -1260,7 +1249,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                             <button
                               type="button"
                               onClick={() => openConfirmGroupModal(g)}
-                              className={`inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-[2px] px-3 py-1.5 text-xs font-bold text-white ${
+                              className={`inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-white ${
                                 isPartial ? 'bg-amber-600' : 'bg-emerald-700'
                               }`}
                             >
@@ -1271,7 +1260,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                               <button
                                 type="button"
                                 onClick={() => handleUnscheduleGroup(g)}
-                                className="inline-flex min-h-[38px] items-center gap-1 rounded-[2px] border border-ink-border bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-700"
+                                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-ink-border bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-700"
                               >
                                 <ArrowUUpLeft size={14} aria-hidden="true" /> Đổi
                               </button>
@@ -1283,7 +1272,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                               aria-label={`Dời ngày chụp mã ${g.styleCode}`}
                               value={draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY}
                               onChange={(e) => setDraftDateByReq((p) => ({ ...p, [`move:${g.key}`]: e.target.value }))}
-                              className="min-h-[38px] min-w-0 flex-1 rounded-[2px] border border-ink-border bg-white px-2 font-mono text-xs"
+                              className="min-h-[38px] min-w-0 flex-1 rounded-lg border border-ink-border bg-white px-2 font-mono text-xs"
                             >
                               {dayLoadSummaries.map((d) => (
                                 <option key={d.date} value={d.date}>
@@ -1295,7 +1284,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                               type="button"
                               disabled={(draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY) === g.requests[0]?.plannedDate}
                               onClick={() => handleMoveGroupDate(g, draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY)}
-                              className="inline-flex min-h-[38px] shrink-0 items-center rounded-[2px] bg-ink-cobalt px-3 text-xs font-bold text-white disabled:opacity-45"
+                              className="inline-flex min-h-[38px] shrink-0 items-center rounded-lg bg-ink-cobalt px-3 text-xs font-bold text-white disabled:opacity-45"
                             >
                               Dời ngày
                             </button>
@@ -1358,9 +1347,9 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                           <td className="px-3 py-2.5 align-middle">
                             <div className="flex flex-wrap items-center gap-1">
                               {g.urgent && (
-                                <span className="rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">Khẩn</span>
+                                <span className="rounded-lg bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">Khẩn</span>
                               )}
-                              <span className={`rounded-[2px] px-1.5 py-0.5 text-[10px] font-bold ${shortType.cls}`}>
+                              <span className={`rounded-lg px-1.5 py-0.5 text-[10px] font-bold ${shortType.cls}`}>
                                 {shortType.label}
                               </span>
                               <span className="font-mono text-xs lg:text-sm font-bold text-ink-charcoal break-all">
@@ -1392,7 +1381,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                           </td>
                           <td className="px-3 py-2.5 align-middle">
                             <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                              <span className="rounded-[2px] bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt tabular-nums">
+                              <span className="rounded-lg bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt tabular-nums">
                                 {g.doneFrames}/{g.totalFrames} khung
                               </span>
                               {g.requests.length > 5 && (
@@ -1412,7 +1401,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                                   <span
                                     key={req.id}
                                     title={req.groupSize}
-                                    className={`max-w-full truncate rounded-[2px] px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
+                                    className={`max-w-full truncate rounded-lg px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
                                       reqDone
                                         ? 'bg-emerald-100 text-emerald-900'
                                         : 'bg-ink-well text-zinc-800'
@@ -1427,7 +1416,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                           </td>
                           <td className="px-3 py-2.5 text-right align-middle">
                             {allDone ? (
-                              <span className="inline-flex items-center gap-1 rounded-[2px] bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-900">
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-900">
                                 <CheckCircle size={13} weight="fill" aria-hidden="true" /> Đã xong
                               </span>
                             ) : canConfirmFrames && firstPending ? (
@@ -1435,7 +1424,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                                 <button
                                   type="button"
                                   onClick={() => openConfirmGroupModal(g)}
-                                  className={`inline-flex h-8 items-center gap-1.5 rounded-[2px] px-3 text-xs font-bold text-white transition-colors ${
+                                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-bold text-white transition-colors ${
                                     isPartial
                                       ? 'bg-amber-600 hover:bg-amber-700'
                                       : 'bg-emerald-700 hover:bg-emerald-800'
@@ -1449,7 +1438,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                                     type="button"
                                     onClick={() => handleUnscheduleGroup(g)}
                                     title="Trả các khung chưa xong của mã này về hàng chờ"
-                                    className="inline-flex h-8 items-center gap-1 rounded-[2px] border border-ink-border bg-white px-2 text-xs font-semibold text-zinc-700 transition-colors hover:bg-ink-well"
+                                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-ink-border bg-white px-2 text-xs font-semibold text-zinc-700 transition-colors hover:bg-ink-well"
                                   >
                                     <ArrowUUpLeft size={13} aria-hidden="true" /> Đổi
                                   </button>
@@ -1461,7 +1450,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                                   aria-label={`Dời ngày chụp mã ${g.styleCode}`}
                                   value={draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY}
                                   onChange={(e) => setDraftDateByReq((p) => ({ ...p, [`move:${g.key}`]: e.target.value }))}
-                                  className="h-8 min-w-0 max-w-[144px] flex-1 rounded-[2px] border border-ink-border bg-white px-1.5 font-mono text-[11px]"
+                                  className="h-8 min-w-0 max-w-[144px] flex-1 rounded-lg border border-ink-border bg-white px-1.5 font-mono text-[11px]"
                                 >
                                   {dayLoadSummaries.map((d) => (
                                     <option key={d.date} value={d.date}>
@@ -1473,7 +1462,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                                   type="button"
                                   disabled={(draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY) === g.requests[0]?.plannedDate}
                                   onClick={() => handleMoveGroupDate(g, draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY)}
-                                  className="inline-flex h-8 shrink-0 items-center rounded-[2px] bg-ink-cobalt px-2.5 text-xs font-bold text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
+                                  className="inline-flex h-8 shrink-0 items-center rounded-lg bg-ink-cobalt px-2.5 text-xs font-bold text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
                                 >
                                   Dời ngày
                                 </button>
@@ -1593,7 +1582,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                       {item.label}
                     </span>
                     {lockedDone && (
-                      <span className="shrink-0 rounded-[2px] bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-900">
+                      <span className="shrink-0 rounded-lg bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-900">
                         Đã xong
                       </span>
                     )}
@@ -1614,7 +1603,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                         key={preset}
                         type="button"
                         onClick={() => setPartialNote(preset)}
-                        className="rounded-[2px] border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-medium text-amber-950 hover:bg-amber-100"
+                        className="rounded-lg border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-medium text-amber-950 hover:bg-amber-100"
                       >
                         {preset}
                       </button>
@@ -1627,7 +1616,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                   value={partialNote}
                   onChange={(e) => setPartialNote(e.target.value)}
                   placeholder="Vd: Chèn đơn gấp máy K3, chụp tiếp phần còn lại sau..."
-                  className="h-9 w-full rounded-[2px] border border-ink-border bg-white px-3 text-xs text-ink-charcoal"
+                  className="h-9 w-full rounded-lg border border-ink-border bg-white px-3 text-xs text-ink-charcoal"
                 />
               </div>
             )}
@@ -1636,7 +1625,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
               <button
                 type="button"
                 onClick={() => setConfirmingGroup(null)}
-                className="min-h-[44px] rounded-[2px] border border-ink-border bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 hover:bg-ink-well"
+                className="min-h-[44px] rounded-lg border border-ink-border bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 hover:bg-ink-well"
               >
                 Hủy
               </button>
@@ -1645,7 +1634,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                   type="button"
                   disabled={checkedCount === 0}
                   onClick={handleSavePartial}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[2px] bg-amber-600 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-amber-700 disabled:bg-zinc-300 disabled:text-zinc-500"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-amber-700 disabled:bg-zinc-300 disabled:text-zinc-500"
                 >
                   <PauseCircle size={16} weight="fill" aria-hidden="true" />
                   Xác nhận tạm ({checkedCount}/{totalConfirmFrames})
@@ -1655,7 +1644,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                 type="button"
                 disabled={!allFramesChecked}
                 onClick={handleConfirmComplete}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[2px] bg-emerald-700 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-800 disabled:bg-zinc-300 disabled:text-zinc-500"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-800 disabled:bg-zinc-300 disabled:text-zinc-500"
               >
                 <CheckCircle size={16} weight="fill" aria-hidden="true" />
                 Xác nhận đã xong ({checkedCount}/{totalConfirmFrames})

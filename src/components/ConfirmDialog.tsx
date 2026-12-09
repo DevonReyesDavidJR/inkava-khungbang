@@ -38,7 +38,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     >
       <div
         ref={dialogRef}
-        className="ink-modal-in w-full max-w-md overflow-hidden rounded-[2px] border border-ink-border bg-white shadow-2xl"
+        className="ink-modal-in w-full max-w-md overflow-hidden rounded-lg border border-ink-border bg-white shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3 border-b border-ink-border bg-ink-paper px-4 py-3.5">
           <div className="flex items-center gap-2">
@@ -56,7 +56,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             type="button"
             onClick={onCancel}
             aria-label="Đóng hộp xác nhận"
-            className="rounded-[2px] p-1 text-ink-muted hover:bg-ink-well hover:text-ink-charcoal"
+            className="rounded-lg p-1 text-ink-muted hover:bg-ink-well hover:text-ink-charcoal"
           >
             <X size={16} aria-hidden="true" />
           </button>
@@ -72,14 +72,14 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="min-h-[38px] rounded-[2px] border border-ink-border bg-white px-3.5 py-1.5 text-xs font-semibold text-ink-charcoal transition-colors hover:bg-ink-well"
+            className="min-h-[38px] rounded-lg border border-ink-border bg-white px-3.5 py-1.5 text-xs font-semibold text-ink-charcoal transition-colors hover:bg-ink-well"
           >
             {cancelLabel}
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className={`min-h-[38px] rounded-[2px] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors ${
+            className={`min-h-[38px] rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white transition-colors ${
               danger ? 'bg-red-700 hover:bg-red-800' : 'bg-ink-cobalt hover:bg-ink-cobalt-hover'
             }`}
           >

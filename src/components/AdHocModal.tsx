@@ -265,9 +265,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
       >
         <div className="flex items-center justify-between border-b border-ink-border bg-white px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600">
-              <Siren size={20} weight="fill" aria-hidden="true" />
-            </div>
+            <Siren size={20} weight="fill" className="shrink-0 text-red-600" aria-hidden="true" />
             <div>
               <h2 id="adhoc-modal-title" className="text-base font-bold text-ink-charcoal">
                 Đề nghị căng khung gấp
@@ -414,6 +412,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_170px_90px]">
                 <input
                   type="text"
+                  aria-label="Tên khung hoặc màu cần căng lại"
                   value={manualFrameName}
                   onChange={(e) => setManualFrameName(e.target.value)}
                   placeholder="Tên khung / màu cần căng lại (vd: Trắng lót, Màu 1...)"

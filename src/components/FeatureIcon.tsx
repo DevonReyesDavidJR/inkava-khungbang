@@ -24,5 +24,5 @@ export function FeatureIcon({
   name: keyof typeof iconSources;
   size?: keyof typeof sizes;
 }) {
-  return <img src={iconSources[name]} alt="" className={`shrink-0 rounded-[2px] bg-white object-contain ${sizes[size]}`} />;
+  return <img src={iconSources[name]} alt="" className={`shrink-0 rounded-lg bg-white object-contain ${sizes[size]}`} />;
 }

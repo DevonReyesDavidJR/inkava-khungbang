@@ -207,7 +207,7 @@ export const Layout: React.FC<LayoutProps> = ({
   return (
     <div className="min-h-dvh w-full max-w-full overflow-x-hidden bg-ink-paper text-ink-charcoal flex flex-col">
       {/* Clean Minimalist Light Top Header */}
-      <header className="fixed top-0 inset-x-0 z-40 w-full max-w-full overflow-x-clip border-b border-ink-border bg-white/95 backdrop-blur-sm pt-[env(safe-area-inset-top)]">
+      <header className="fixed top-0 inset-x-0 z-40 w-full max-w-full overflow-x-clip border-b border-ink-border bg-white pt-[env(safe-area-inset-top)]">
         <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-2 px-3 sm:px-6 lg:px-8">
           {/* Left: Crisp Brand Mark */}
           <a
@@ -558,7 +558,7 @@ export const Layout: React.FC<LayoutProps> = ({
       {/* Clean White Mobile Bottom Navigation */}
       <nav
         aria-label="Điều hướng nhanh di động"
-        className="fixed bottom-0 inset-x-0 z-30 flex w-full max-w-full overflow-x-hidden border-t border-ink-border bg-white/95 backdrop-blur-sm text-slate-500 pb-[env(safe-area-inset-bottom)] lg:hidden"
+        className="fixed bottom-0 inset-x-0 z-30 flex w-full max-w-full overflow-x-hidden border-t border-ink-border bg-white text-slate-500 pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         {mobileBottomTabs.map((item) => {
           const active = activeTab === item.id;

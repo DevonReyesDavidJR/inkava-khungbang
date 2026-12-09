@@ -191,7 +191,7 @@ export const ReportsView: React.FC = () => {
       </div>
 
       {/* Database Excel Export Panel (Day / Week / Month / Multi-Month) */}
-      <section className="rounded-[2px] border border-ink-border bg-white p-4 space-y-3.5">
+      <section className="rounded-lg border border-ink-border bg-white p-4 space-y-3.5">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="flex items-center gap-2 text-sm sm:text-base font-bold text-ink-charcoal">
@@ -202,7 +202,7 @@ export const ReportsView: React.FC = () => {
               Xuất đầy đủ 6 sheet: Tổng hợp, Kế hoạch căng khung, Kiểm kho KHSX, Hủy khung, Đồng bộ API và Nhật ký thay đổi.
             </p>
           </div>
-          <div className="grid w-full grid-cols-2 rounded-[2px] border border-ink-border bg-ink-paper p-0.5 text-xs font-semibold sm:inline-flex sm:w-auto">
+          <div className="grid w-full grid-cols-2 rounded-lg border border-ink-border bg-ink-paper p-0.5 text-xs font-semibold sm:inline-flex sm:w-auto">
             {(
               [
                 { id: 'DAY', label: 'Theo ngày' },
@@ -218,7 +218,7 @@ export const ReportsView: React.FC = () => {
                   setPeriodMode(opt.id);
                   setExportFeedback(null);
                 }}
-                className={`rounded-[2px] px-2.5 py-1.5 transition-colors ${
+                className={`rounded-lg px-2.5 py-1.5 transition-colors ${
                   periodMode === opt.id
                     ? 'bg-ink-cobalt text-white'
                     : 'text-zinc-700 hover:bg-white'
@@ -241,7 +241,7 @@ export const ReportsView: React.FC = () => {
                 type="date"
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
-                className="h-10 rounded-[2px] border border-ink-border bg-white px-3 font-mono text-sm"
+                className="h-10 rounded-lg border border-ink-border bg-white px-3 font-mono text-sm"
               />
             </div>
           )}
@@ -256,7 +256,7 @@ export const ReportsView: React.FC = () => {
                 type="month"
                 value={selectedMonth}
                 onChange={(e) => setSelectedMonth(e.target.value)}
-                className="h-10 rounded-[2px] border border-ink-border bg-white px-3 font-mono text-sm"
+                className="h-10 rounded-lg border border-ink-border bg-white px-3 font-mono text-sm"
               />
             </div>
           )}
@@ -272,7 +272,7 @@ export const ReportsView: React.FC = () => {
                   type="month"
                   value={fromMonth}
                   onChange={(e) => setFromMonth(e.target.value)}
-                  className="h-10 rounded-[2px] border border-ink-border bg-white px-3 font-mono text-sm"
+                  className="h-10 rounded-lg border border-ink-border bg-white px-3 font-mono text-sm"
                 />
               </div>
               <div>
@@ -284,7 +284,7 @@ export const ReportsView: React.FC = () => {
                   type="month"
                   value={toMonth}
                   onChange={(e) => setToMonth(e.target.value)}
-                  className="h-10 rounded-[2px] border border-ink-border bg-white px-3 font-mono text-sm"
+                  className="h-10 rounded-lg border border-ink-border bg-white px-3 font-mono text-sm"
                 />
               </div>
               <div className="flex items-center gap-1.5">
@@ -294,7 +294,7 @@ export const ReportsView: React.FC = () => {
                     setFromMonth(shiftMonth(currentYm, -2));
                     setToMonth(currentYm);
                   }}
-                  className="h-10 rounded-[2px] border border-ink-border bg-ink-paper px-2.5 text-xs font-semibold text-zinc-700 hover:bg-ink-well"
+                  className="h-10 rounded-lg border border-ink-border bg-ink-paper px-2.5 text-xs font-semibold text-zinc-700 hover:bg-ink-well"
                 >
                   3 tháng
                 </button>
@@ -304,7 +304,7 @@ export const ReportsView: React.FC = () => {
                     setFromMonth(shiftMonth(currentYm, -5));
                     setToMonth(currentYm);
                   }}
-                  className="h-10 rounded-[2px] border border-ink-border bg-ink-paper px-2.5 text-xs font-semibold text-zinc-700 hover:bg-ink-well"
+                  className="h-10 rounded-lg border border-ink-border bg-ink-paper px-2.5 text-xs font-semibold text-zinc-700 hover:bg-ink-well"
                 >
                   6 tháng
                 </button>
@@ -315,7 +315,7 @@ export const ReportsView: React.FC = () => {
                     setFromMonth(`${y}-01`);
                     setToMonth(`${y}-12`);
                   }}
-                  className="h-10 rounded-[2px] border border-ink-border bg-ink-paper px-2.5 text-xs font-semibold text-zinc-700 hover:bg-ink-well"
+                  className="h-10 rounded-lg border border-ink-border bg-ink-paper px-2.5 text-xs font-semibold text-zinc-700 hover:bg-ink-well"
                 >
                   Cả năm
                 </button>
@@ -332,7 +332,7 @@ export const ReportsView: React.FC = () => {
               type="button"
               disabled={exporting}
               onClick={handleExportExcel}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-[2px] bg-emerald-700 px-4 py-2 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-emerald-800 disabled:opacity-55"
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-emerald-800 disabled:opacity-55"
             >
               <FileXls size={17} weight="bold" aria-hidden="true" />
               {exporting ? 'Đang trích xuất...' : 'Xuất Excel'}
@@ -343,7 +343,7 @@ export const ReportsView: React.FC = () => {
         {exportFeedback && (
           <p
             role={exportFeedback.error ? 'alert' : 'status'}
-            className={`rounded-[2px] border px-3 py-2 text-xs font-semibold ${
+            className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
               exportFeedback.error
                 ? 'border-red-300 bg-red-50 text-red-800'
                 : 'border-emerald-300 bg-emerald-50 text-emerald-900'
@@ -353,7 +353,7 @@ export const ReportsView: React.FC = () => {
           </p>
         )}
       </section>
-      <section className="grid grid-cols-2 divide-x divide-y divide-ink-border rounded-[2px] border border-ink-border bg-white sm:grid-cols-4 sm:divide-y-0">
+      <section className="grid grid-cols-2 divide-x divide-y divide-ink-border rounded-lg border border-ink-border bg-white sm:grid-cols-4 sm:divide-y-0">
         <div className="flex min-h-[96px] flex-col justify-between border-t-2 border-t-sky-500 p-4">
           <div className="text-xs font-medium text-ink-muted">Tỷ lệ dùng năng lực (TB 5 ngày)</div>
           <div className="mt-1.5 flex items-baseline gap-2">
@@ -394,7 +394,7 @@ export const ReportsView: React.FC = () => {
 
       {/* Visual Breakdown Row */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <section className="rounded-[2px] border border-ink-border bg-white p-4 space-y-3">
+        <section className="rounded-lg border border-ink-border bg-white p-4 space-y-3">
           <div className="flex items-center gap-2 text-sm font-bold text-ink-charcoal">
             <ChartBar size={18} weight="fill" className="text-ink-cobalt" aria-hidden="true" />
             Mức sử dụng năng lực theo ngày
@@ -422,7 +422,7 @@ export const ReportsView: React.FC = () => {
           </div>
         </section>
 
-        <section className="rounded-[2px] border border-ink-border bg-white p-4 space-y-4">
+        <section className="rounded-lg border border-ink-border bg-white p-4 space-y-4">
           <div>
             <div className="flex items-center gap-2 text-sm font-bold text-ink-charcoal mb-2">
               <Siren size={18} weight="fill" className="text-red-700" aria-hidden="true" />
@@ -430,7 +430,7 @@ export const ReportsView: React.FC = () => {
             </div>
             <div className="space-y-1.5">
               {Object.entries(adHocByReason).map(([reason, count]) => (
-                <div key={reason} className="flex items-center justify-between rounded-[2px] bg-ink-paper px-3 py-2 text-xs">
+                <div key={reason} className="flex items-center justify-between rounded-lg bg-ink-paper px-3 py-2 text-xs">
                   <span className="font-medium text-ink-charcoal">{reason}</span>
                   <span className="font-mono font-bold text-red-700 tabular-nums">{count} lần</span>
                 </div>
@@ -443,7 +443,7 @@ export const ReportsView: React.FC = () => {
               <ShieldCheck size={18} weight="fill" className="text-emerald-700" aria-hidden="true" />
               Tổng hợp hủy khung ({totalDisposals} phiếu)
             </div>
-            <div className="grid grid-cols-3 divide-x divide-ink-border rounded-[2px] border border-ink-border bg-ink-paper text-center text-xs">
+            <div className="grid grid-cols-3 divide-x divide-ink-border rounded-lg border border-ink-border bg-ink-paper text-center text-xs">
               <div className="p-2.5">
                 <div className="font-mono text-lg font-bold text-red-700 tabular-nums">
                   {disposals.filter((d) => d.condition === 'NG').length}
@@ -468,7 +468,7 @@ export const ReportsView: React.FC = () => {
       </div>
 
       {/* Immutable Audit Log */}
-      <section className="overflow-hidden rounded-[2px] border border-ink-border bg-white">
+      <section className="overflow-hidden rounded-lg border border-ink-border bg-white">
         <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
           <div className="flex items-center gap-2">
             <ClockCounterClockwise size={18} weight="bold" className="text-ink-cobalt" aria-hidden="true" />
@@ -476,7 +476,7 @@ export const ReportsView: React.FC = () => {
               Nhật ký thay đổi & lịch sử kiểm tra (lưu tối thiểu 24 tháng, không xóa cứng)
             </h2>
           </div>
-          <span className="inline-flex items-center gap-1 rounded-[2px] bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-900">
+          <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-900">
             <CheckCircle size={13} weight="fill" aria-hidden="true" /> {auditLogs.length} bản ghi
           </span>
         </div>

@@ -29,7 +29,7 @@ export function KehoachPreviewTable({ data }: { data: KehoachKhungResponse }) {
     ...row, item, key: `${itemIndex}-${rowIndex}`,
   })));
   return (
-    <div role="region" aria-label="Xem trước dạng bảng" tabIndex={0} className="max-h-[28rem] overflow-auto rounded-[2px] border border-ink-border focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink-cobalt">
+    <div role="region" aria-label="Xem trước dạng bảng" tabIndex={0} className="max-h-[28rem] overflow-auto rounded-lg border border-ink-border focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink-cobalt">
       <table className="min-w-full border-separate border-spacing-0 whitespace-nowrap text-left text-xs">
         <caption className="sr-only">Bảng xem trước mã khung REF {data.ref} mùa {data.season}</caption>
         <thead className="sticky top-0 z-20 bg-ink-cobalt-soft text-ink-charcoal">

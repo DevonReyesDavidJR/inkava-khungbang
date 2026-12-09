@@ -2,7 +2,6 @@ import React, { useRef, useState } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import {
-  Siren,
   WarningOctagon,
   ArrowRight,
   CheckCircle,
@@ -12,7 +11,7 @@ import {
   ClipboardText,
   ChartBar,
   PlugsConnected,
-  Sparkle,
+  Plus,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { buildWeekDays, formatVnDateFull, ROLES, TODAY } from '../data/seedData';
@@ -95,7 +94,7 @@ function getDisposalStatusLabel(d: DisposalRequest): string {
   return 'Giữ khung';
 }
 
-export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpenAdHoc }) => {
+export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const {
     currentRole,
     dayLoadSummaries,
@@ -613,25 +612,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
               onClick={() => setSampleModalOpen(true)}
               className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-4 py-2 text-xs sm:text-sm font-bold text-white transition-colors hover:bg-ink-cobalt-hover"
             >
-              <Sparkle size={16} weight="fill" aria-hidden="true" />
+              <Plus size={16} weight="bold" aria-hidden="true" />
               Đề nghị mẫu
-            </button>
-          )}
-          {perms.canCreateAdHoc && (
-            <button
-              type="button"
-              onClick={onOpenAdHoc}
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-[2px] bg-red-700 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-red-800"
-            >
-              <Siren size={16} weight="fill" aria-hidden="true" />
-              Báo đột xuất
             </button>
           )}
           {currentRole === 'SX_LEAD' && perms.allowedTabs.includes('inspection') && (
             <button
               type="button"
               onClick={() => onNavigate('inspection')}
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-[2px] border border-ink-border bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-ink-charcoal transition-colors hover:bg-ink-well"
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-ink-border bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-ink-charcoal transition-colors hover:bg-ink-well"
             >
               <ClipboardText size={16} weight="bold" aria-hidden="true" />
               Kiểm kho khung
@@ -641,7 +630,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
             <button
               type="button"
               onClick={() => onNavigate('reports')}
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-[2px] border border-ink-border bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-ink-charcoal transition-colors hover:bg-ink-well"
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-ink-border bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-ink-charcoal transition-colors hover:bg-ink-well"
             >
               <ChartBar size={16} weight="bold" aria-hidden="true" />
               Báo cáo vận hành
@@ -651,7 +640,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
             <button
               type="button"
               onClick={() => onNavigate('api')}
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-[2px] border border-ink-border bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-ink-charcoal transition-colors hover:bg-ink-well"
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-ink-border bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-ink-charcoal transition-colors hover:bg-ink-well"
             >
               <PlugsConnected size={16} weight="bold" aria-hidden="true" />
               API &amp; nhập dữ liệu
@@ -661,7 +650,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
             <button
               type="button"
               onClick={() => onNavigate('schedule')}
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-[2px] border border-ink-border bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-ink-charcoal transition-colors hover:bg-ink-well"
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-ink-border bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-ink-charcoal transition-colors hover:bg-ink-well"
             >
               <CalendarBlank size={16} weight="bold" aria-hidden="true" />
               Bảng kế hoạch
@@ -884,7 +873,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                       <button
                         type="button"
                         onClick={() => toggleDayOvertime(d.date)}
-                        className={`rounded-[2px] border px-2.5 py-1 text-xs font-semibold ${
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
                           d.overtimeApproved
                             ? 'border-ink-cobalt bg-ink-cobalt text-white'
                             : 'border-ink-border bg-white text-ink-charcoal'
@@ -1003,7 +992,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                             type="button"
                             onClick={() => toggleDayOvertime(d.date)}
                             title="Bật hoặc tắt tăng ca (+10 khung)"
-                            className={`inline-flex min-w-[112px] items-center justify-center rounded-[2px] border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                            className={`inline-flex min-w-[112px] items-center justify-center rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                               d.overtimeApproved
                                 ? 'border-ink-cobalt bg-ink-cobalt text-white hover:bg-ink-cobalt-hover'
                                 : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
@@ -1159,7 +1148,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
               </div>
             </section>
 
-            <section className="rounded-[2px] border border-ink-border bg-white">
+            <section className="rounded-lg border border-ink-border bg-white">
               <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
                 <h2 className="text-sm font-bold text-ink-charcoal">
                   Chờ Tổ SX kiểm lại &amp; xác nhận đủ khung ({awaitingFinalConfirmItems.length})
@@ -1185,7 +1174,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                         <span className="ml-2 font-medium text-zinc-700">{groupSize.groupSize}</span>
                         <div className="mt-0.5 text-ink-muted">{demand.customer} · {demand.machine}</div>
                       </div>
-                      <span className="shrink-0 rounded-[2px] bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-900">
+                      <span className="shrink-0 rounded-lg bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-900">
                         Tổ căng báo xong
                       </span>
                     </div>
@@ -1196,7 +1185,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
           </div>
 
           <div className="space-y-5">
-            <section className="rounded-[2px] border border-ink-border bg-white">
+            <section className="rounded-lg border border-ink-border bg-white">
               <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
                 <h2 className="text-sm font-bold text-ink-charcoal">
                   Tiến độ khung sản xuất &amp; đột xuất ({sxActiveRequests.length})
@@ -1227,7 +1216,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             {r.urgent && (
-                              <span className="inline-flex items-center gap-1 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
                                 <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
                               </span>
                             )}
@@ -1241,7 +1230,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                             {r.machine} - Cần trước <span className="font-mono font-semibold text-ink-charcoal">{formatVnDateFull(r.neededDate)}</span>
                           </div>
                         </div>
-                        <span className={`shrink-0 rounded-[2px] px-2 py-0.5 text-[11px] font-semibold ${st.badgeClass}`}>
+                        <span className={`shrink-0 rounded-lg px-2 py-0.5 text-[11px] font-semibold ${st.badgeClass}`}>
                           {st.label}
                         </span>
                       </div>
@@ -1251,7 +1240,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
               </div>
             </section>
 
-            <section className="rounded-[2px] border border-ink-border bg-white">
+            <section className="rounded-lg border border-ink-border bg-white">
               <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
                 <h2 className="text-sm font-bold text-ink-charcoal">
                   Gỡ bản thu hồi khung ({sxDisposals.length})
@@ -1277,7 +1266,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                         <span className="ml-2 text-ink-muted">{d.groupSize}</span>
                         <div className="mt-0.5 truncate text-zinc-600">{d.reason}</div>
                       </div>
-                      <span className="shrink-0 rounded-[2px] bg-ink-well px-2 py-0.5 text-[11px] font-semibold text-zinc-800">
+                      <span className="shrink-0 rounded-lg bg-ink-well px-2 py-0.5 text-[11px] font-semibold text-zinc-800">
                         {getDisposalStatusLabel(d)}
                       </span>
                     </div>
@@ -1291,7 +1280,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
 
       {/* 3. PLANNER: OK Disposal Approval (3M) only */}
       {currentRole === 'PLANNER' && (
-        <section className="rounded-[2px] border border-ink-border bg-white">
+        <section className="rounded-lg border border-ink-border bg-white">
           <div className="flex items-center justify-between gap-2 border-b border-ink-border px-4 py-3">
             <h2 className="text-sm font-bold text-ink-charcoal">
               Đề nghị hủy khung OK chờ duyệt - xét reorder 3T ({pendingOkDisposals.length})
@@ -1314,7 +1303,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                 <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-[2px] bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-950">
+                      <span className="rounded-lg bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-950">
                         Khung OK
                       </span>
                       <span className="font-mono text-sm font-bold text-ink-charcoal">{d.styleCode}</span>
@@ -1325,7 +1314,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                     </div>
                   </div>
                   <div className="shrink-0 text-right">
-                    <span className="inline-block rounded-[2px] bg-ink-well px-2 py-0.5 text-[11px] font-semibold text-zinc-800">
+                    <span className="inline-block rounded-lg bg-ink-well px-2 py-0.5 text-[11px] font-semibold text-zinc-800">
                       Chờ Kế hoạch
                     </span>
                     {(d.hoursWaiting ?? 0) >= 24 && (
@@ -1350,23 +1339,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
         return (
           <div className="space-y-5">
             <section className="rounded-xl border border-ink-border bg-white shadow-2xs overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border px-4 py-3">
-                <div>
-                  <h2 className="text-sm font-bold text-ink-charcoal">
-                    Mẫu đang chờ (Pending) đợi Phòng bản xác nhận ({pendingSamples.length} mã)
-                  </h2>
-                  <p className="text-xs text-ink-muted">
-                    Các mẫu khẩn được ưu tiên lên đầu - tự động chuyển sang Đã xác nhận ngay khi Phòng bản chụp xong.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSampleModalOpen(true)}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-ink-cobalt px-3.5 py-1.5 text-xs font-bold text-white hover:bg-ink-cobalt-hover"
-                >
-                  <Sparkle size={14} weight="fill" aria-hidden="true" />
-                  + Đề nghị mẫu
-                </button>
+              <div className="border-b border-ink-border px-4 py-3">
+                <h2 className="text-sm font-bold text-ink-charcoal">
+                  Mẫu đang chờ (Pending) đợi Phòng bản xác nhận ({pendingSamples.length} mã)
+                </h2>
+                <p className="text-xs text-ink-muted">
+                  Các mẫu khẩn được ưu tiên lên đầu - tự động chuyển sang Đã xác nhận ngay khi Phòng bản chụp xong.
+                </p>
               </div>
               <div className="divide-y divide-slate-100">
                 {pendingSamples.length === 0 ? (
@@ -1476,7 +1455,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
       {/* 5. MANAGER: Bottlenecks & Alerts + Summary by Work Order Type */}
       {currentRole === 'MANAGER' && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <section className="rounded-[2px] border border-ink-border bg-white">
+          <section className="rounded-lg border border-ink-border bg-white">
             <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
               <h2 className="text-sm font-bold text-ink-charcoal">
                 Điểm nghẽn cần chú ý ({openUrgentRequests.length + overdueOkDisposals.length})
@@ -1502,7 +1481,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                       <div key={r.id} className="flex items-center justify-between gap-3 border-l-2 border-l-red-700 bg-red-50/25 px-4 py-2.5">
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="inline-flex items-center gap-1 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
                               <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
                             </span>
                             <span className="font-mono text-sm font-bold text-ink-charcoal">{r.styleCode}</span>
@@ -1512,7 +1491,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                             {r.customer}, {r.machine} - Cần trước {formatVnDateFull(r.neededDate)}
                           </div>
                         </div>
-                        <span className={`shrink-0 rounded-[2px] px-2 py-0.5 text-[11px] font-semibold ${st.badgeClass}`}>
+                        <span className={`shrink-0 rounded-lg px-2 py-0.5 text-[11px] font-semibold ${st.badgeClass}`}>
                           {st.label}
                         </span>
                       </div>
@@ -1522,7 +1501,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                     <div key={d.id} className="flex items-center justify-between gap-3 border-l-2 border-l-amber-600 bg-amber-50/40 px-4 py-2.5">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="rounded-[2px] bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-950">
+                          <span className="rounded-lg bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-950">
                             Hủy OK quá 24h
                           </span>
                           <span className="font-mono text-sm font-bold text-ink-charcoal">{d.styleCode}</span>
@@ -1543,7 +1522,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
             </div>
           </section>
 
-          <section className="rounded-[2px] border border-ink-border bg-white">
+          <section className="rounded-lg border border-ink-border bg-white">
             <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
               <h2 className="text-sm font-bold text-ink-charcoal">
                 Cơ cấu tiến độ theo loại đơn
@@ -1585,7 +1564,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
       {/* 6. ADMIN: Full Operational Queues */}
       {currentRole === 'ADMIN' && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <section className="rounded-[2px] border border-ink-border bg-white">
+          <section className="rounded-lg border border-ink-border bg-white">
             <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
               <h2 className="text-sm font-bold text-ink-charcoal">
                 Yêu cầu chờ xếp ({waitingRequests.length})
@@ -1615,7 +1594,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         {r.urgent && (
-                          <span className="inline-flex items-center gap-1 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
                             <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
                           </span>
                         )}
@@ -1635,7 +1614,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                     <button
                       type="button"
                       onClick={() => scheduleRequest(r.id, TODAY, 'CA_1')}
-                      className="min-h-[38px] shrink-0 rounded-[2px] bg-ink-cobalt px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-ink-cobalt-hover"
+                      className="min-h-[38px] shrink-0 rounded-lg bg-ink-cobalt px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-ink-cobalt-hover"
                     >
                       Xếp hôm nay
                     </button>
@@ -1646,7 +1625,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
           </section>
 
           <div className="space-y-5">
-            <section className="rounded-[2px] border border-ink-border bg-white">
+            <section className="rounded-lg border border-ink-border bg-white">
               <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
                 <h2 className="text-sm font-bold text-ink-charcoal">
                   Đề nghị hủy khung mở ({pendingDisposals.length})
@@ -1670,7 +1649,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span
-                            className={`rounded-[2px] px-1.5 py-0.5 text-[11px] font-bold ${
+                            className={`rounded-lg px-1.5 py-0.5 text-[11px] font-bold ${
                               d.condition === 'OK' ? 'bg-amber-100 text-amber-950' : 'bg-red-100 text-red-800'
                             }`}
                           >
@@ -1683,7 +1662,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                           {d.reason}
                         </div>
                       </div>
-                      <span className="shrink-0 rounded-[2px] bg-ink-well px-2 py-0.5 text-[11px] font-semibold text-zinc-800">
+                      <span className="shrink-0 rounded-lg bg-ink-well px-2 py-0.5 text-[11px] font-semibold text-zinc-800">
                         {getDisposalStatusLabel(d)}
                       </span>
                     </div>
@@ -1692,7 +1671,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
               </div>
             </section>
 
-            <section className="rounded-[2px] border border-amber-300 border-l-2 border-l-amber-600 bg-amber-50/60 p-4">
+            <section className="rounded-lg border border-amber-300 border-l-2 border-l-amber-600 bg-amber-50/60 p-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-bold text-amber-950">
                   Mã sắp lên máy chưa kiểm kho ({uncheckedDemands.length})
@@ -1705,7 +1684,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                   Vào kiểm kho <ArrowRight size={14} aria-hidden="true" />
                 </button>
               </div>
-              <div className="mt-2.5 divide-y divide-amber-200 rounded-[2px] border border-amber-200 bg-white">
+              <div className="mt-2.5 divide-y divide-amber-200 rounded-lg border border-amber-200 bg-white">
                 {uncheckedDemands.length === 0 ? (
                   <div className="p-4 text-center text-xs text-ink-muted">
                     Không có mã nào chưa kiểm kho.

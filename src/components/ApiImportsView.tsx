@@ -158,7 +158,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
 const SAVED_API_REF = '349874';
 const SAVED_API_SEASONS = ['SS25', 'SS26', 'SS27'];
 const INITIAL_KEHOACH_URL = getKehoachApiLink(SAVED_API_REF, 'SS27');
-const sourceLinkClass = 'inline-flex min-h-10 items-center gap-2 rounded-[2px] border border-ink-border bg-white px-3 text-xs font-semibold text-ink-cobalt hover:border-ink-cobalt hover:bg-ink-cobalt-soft';
+const sourceLinkClass = 'inline-flex min-h-10 items-center gap-2 rounded-lg border border-ink-border bg-white px-3 text-xs font-semibold text-ink-cobalt hover:border-ink-cobalt hover:bg-ink-cobalt-soft';
 
 function ApiSourceInput({ source, label, initialUrl = '', onSave }: { source: ImportSource; label: string; initialUrl?: string; onSave?: (url: string) => void }) {
   const { importSourceUrls, saveImportSourceUrl } = useKhungBan();
@@ -186,7 +186,7 @@ function ApiSourceInput({ source, label, initialUrl = '', onSave }: { source: Im
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-2.5 rounded-[2px] border border-ink-border bg-ink-paper p-3">
+    <form onSubmit={handleSubmit} className="space-y-2.5 rounded-lg border border-ink-border bg-ink-paper p-3">
       <label htmlFor={inputId} className="block text-xs font-semibold text-ink-charcoal">
         Link API <span className="sr-only">{label}</span>
       </label>
@@ -205,12 +205,12 @@ function ApiSourceInput({ source, label, initialUrl = '', onSave }: { source: Im
           spellCheck={false}
           aria-invalid={feedback?.error || undefined}
           aria-describedby={feedback ? `${inputId}-feedback` : undefined}
-          className="h-10 w-full min-w-0 rounded-[2px] border border-ink-border bg-white px-3 font-mono text-sm sm:w-auto sm:flex-1"
+          className="h-10 w-full min-w-0 rounded-lg border border-ink-border bg-white px-3 font-mono text-sm sm:w-auto sm:flex-1"
         />
         <button
           type="submit"
           disabled={draftUrl === savedUrl && (!onSave || !savedUrl)}
-          className="min-h-10 rounded-[2px] bg-ink-cobalt px-4 text-sm font-semibold text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
+          className="min-h-10 rounded-lg bg-ink-cobalt px-4 text-sm font-semibold text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
         >
           {onSave && draftUrl.trim() ? 'Lưu và đọc' : 'Lưu'} <span className="sr-only">link API {label}</span>
         </button>
@@ -221,7 +221,7 @@ function ApiSourceInput({ source, label, initialUrl = '', onSave }: { source: Im
           </a>
         )}
         {savedUrl && (
-          <button type="button" onClick={() => applyLink('')} className="inline-flex min-h-10 items-center gap-2 rounded-[2px] border border-ink-border bg-white px-3 text-xs font-semibold text-red-800 hover:border-red-300 hover:bg-red-50">
+          <button type="button" onClick={() => applyLink('')} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-ink-border bg-white px-3 text-xs font-semibold text-red-800 hover:border-red-300 hover:bg-red-50">
             Xóa link <span className="sr-only">API {label}</span>
           </button>
         )}
@@ -338,7 +338,7 @@ export function ApiImportsView() {
       />
 
       {/* Live Realtime Sync Panel for /api/public/khung-can-chup */}
-      <section className="space-y-3 rounded-[2px] border border-ink-cobalt/35 bg-white p-4">
+      <section className="space-y-3 rounded-lg border border-ink-cobalt/35 bg-white p-4">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="flex items-center gap-2 text-base font-bold text-ink-charcoal">
@@ -377,7 +377,7 @@ export function ApiImportsView() {
               type="button"
               disabled={realtimeSync.loading}
               onClick={() => void triggerRealtimeSync(syncFrom || undefined, syncTo || undefined)}
-              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[2px] bg-ink-cobalt px-3.5 text-xs font-semibold text-white hover:bg-ink-cobalt-hover disabled:opacity-55"
+              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-3.5 text-xs font-semibold text-white hover:bg-ink-cobalt-hover disabled:opacity-55"
             >
               <ArrowsClockwise size={15} className={realtimeSync.loading ? 'animate-spin' : ''} aria-hidden="true" />
               {realtimeSync.loading ? 'Đang đồng bộ...' : 'Đồng bộ ngay'}
@@ -386,26 +386,26 @@ export function ApiImportsView() {
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          <div className="rounded-[2px] border border-ink-border bg-ink-paper px-3 py-2">
+          <div className="rounded-lg border border-ink-border bg-ink-paper px-3 py-2">
             <div className="text-[11px] text-ink-muted">Phiên bản dữ liệu</div>
             <div className="font-mono text-sm font-bold text-ink-charcoal">
               {realtimeSync.datasetVersion ? `v${realtimeSync.datasetVersion} (#${realtimeSync.syncRun ?? 0})` : 'Chưa đồng bộ'}
             </div>
           </div>
-          <div className="rounded-[2px] border border-ink-border bg-ink-paper px-3 py-2">
+          <div className="rounded-lg border border-ink-border bg-ink-paper px-3 py-2">
             <div className="text-[11px] text-ink-muted">Khoảng ngày API</div>
             <div className="font-mono text-xs font-semibold text-ink-charcoal">
               {realtimeSync.from && realtimeSync.to ? `${realtimeSync.from} → ${realtimeSync.to}` : '7 ngày mặc định'}
             </div>
           </div>
-          <div className="rounded-[2px] border border-ink-border bg-ink-paper px-3 py-2">
+          <div className="rounded-lg border border-ink-border bg-ink-paper px-3 py-2">
             <div className="text-[11px] text-ink-muted">Tổng khung / Chưa chụp</div>
             <div className="font-mono text-sm font-bold text-ink-cobalt tabular-nums">
               {realtimeSync.totalItems} <span className="text-xs font-normal text-ink-muted">/</span>{' '}
               <span className="text-amber-800">{realtimeSync.chuaCount} chưa</span>
             </div>
           </div>
-          <div className="rounded-[2px] border border-ink-border bg-ink-paper px-3 py-2">
+          <div className="rounded-lg border border-ink-border bg-ink-paper px-3 py-2">
             <div className="text-[11px] text-ink-muted">Cập nhật gần nhất</div>
             <div className="font-mono text-xs font-semibold text-emerald-800">
               {realtimeSync.lastSyncAt ? realtimeSync.lastSyncAt : 'Đang chờ...'}
@@ -421,7 +421,7 @@ export function ApiImportsView() {
               type="date"
               value={syncFrom}
               onChange={(e) => setSyncFrom(e.target.value)}
-              className="h-9 rounded-[2px] border border-ink-border bg-white px-2.5 font-mono text-xs"
+              className="h-9 rounded-lg border border-ink-border bg-white px-2.5 font-mono text-xs"
             />
           </div>
           <div>
@@ -431,7 +431,7 @@ export function ApiImportsView() {
               type="date"
               value={syncTo}
               onChange={(e) => setSyncTo(e.target.value)}
-              className="h-9 rounded-[2px] border border-ink-border bg-white px-2.5 font-mono text-xs"
+              className="h-9 rounded-lg border border-ink-border bg-white px-2.5 font-mono text-xs"
             />
           </div>
           {(syncFrom || syncTo) && (
@@ -442,7 +442,7 @@ export function ApiImportsView() {
                 setSyncTo('');
                 void triggerRealtimeSync();
               }}
-              className="h-9 rounded-[2px] border border-ink-border bg-ink-paper px-2.5 font-semibold text-zinc-700 hover:bg-ink-well"
+              className="h-9 rounded-lg border border-ink-border bg-ink-paper px-2.5 font-semibold text-zinc-700 hover:bg-ink-well"
             >
               Về 7 ngày mặc định
             </button>
@@ -455,7 +455,7 @@ export function ApiImportsView() {
         </div>
 
         {realtimeSync.error && (
-          <p role="alert" className="rounded-[2px] border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
+          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
             {realtimeSync.error}
           </p>
         )}

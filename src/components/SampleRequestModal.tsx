@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { X, Siren, CheckCircle, Sparkle } from '@phosphor-icons/react';
+import { X, Siren, CheckCircle, Plus } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { FACTORY_MACHINE_GROUPS, TODAY } from '../data/seedData';
 import { useFocusTrap } from '../motion/motionTokens';
@@ -58,9 +58,7 @@ export const SampleRequestModal: React.FC<SampleRequestModalProps> = ({ open, on
       >
         <div className="flex items-center justify-between border-b border-ink-border bg-white px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
-              <Sparkle size={19} weight="fill" aria-hidden="true" />
-            </div>
+            <Plus size={20} weight="bold" className="shrink-0 text-ink-cobalt" aria-hidden="true" />
             <div>
               <h2 id="sample-req-modal-title" className="text-base font-bold text-ink-charcoal">
                 Đề nghị chụp khung mẫu
