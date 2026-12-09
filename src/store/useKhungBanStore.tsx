@@ -362,10 +362,28 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               return r;
             });
 
+          const combinedReqs = [...mergedKccReqs, ...preservedReqs];
+
+          // Automatically schedule newly arrived unshot frames across the 5-day window (Ca 1 / Ca 2)
+          const loadsBeforeAuto = getDayLoadSummaries(prev.days, combinedReqs, prev.settings.sampleMaxPercent);
+          const autoPlan = suggestPrepSchedule(combinedReqs, loadsBeforeAuto, getVietnamDate());
+          const autoById = new Map(autoPlan.assignments.map((a) => [a.requestId, a]));
+
+          const finalReqs: PrepRequest[] = combinedReqs.map((r) => {
+            const assigned = autoById.get(r.id);
+            if (!assigned || r.status !== 'CHO_XEP') return r;
+            return {
+              ...r,
+              status: 'DA_XEP',
+              plannedDate: assigned.date,
+              plannedShift: assigned.shift,
+            };
+          });
+
           return {
             ...prev,
             demands: [...mergedIncoming, ...preservedOther],
-            requests: [...mergedKccReqs, ...preservedReqs],
+            requests: finalReqs,
           };
         });
 
@@ -757,29 +775,37 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return { ok: true, warning };
   };
 
-  const applySuggestedSchedule: KhungBanContextValue['applySuggestedSchedule'] = (assignments, plannedShift) => {
+  const applySuggestedSchedule: KhungBanContextValue['applySuggestedSchedule'] = (assignments, fallbackShift) => {
     if (!getPermissions(state.currentRole).canSchedulePrep || assignments.length === 0) return false;
 
-    const dateById = new Map(assignments.map((assignment) => [assignment.requestId, assignment.date]));
-    const latest = suggestPrepSchedule(state.requests, dayLoadSummaries, getVietnamDate()).assignments;
-    if (latest.length !== assignments.length || latest.some((item) => dateById.get(item.requestId) !== item.date)) {
-      return false;
-    }
+    const assignById = new Map(assignments.map((assignment) => [assignment.requestId, assignment]));
 
     setState((prev) => {
-      if (prev.requests !== state.requests || prev.days !== state.days || prev.settings !== state.settings
-        || !getPermissions(prev.currentRole).canSchedulePrep) return prev;
+      if (!getPermissions(prev.currentRole).canSchedulePrep) return prev;
 
+      let appliedCount = 0;
+      const daysTouched = new Set<string>();
       const requests = prev.requests.map((request): PrepRequest => {
-        const date = dateById.get(request.id);
-        return date ? { ...request, status: 'DA_XEP', plannedDate: date, plannedShift } : request;
+        const assigned = assignById.get(request.id);
+        if (!assigned || request.status !== 'CHO_XEP' || request.orderCancelled) return request;
+        appliedCount += 1;
+        daysTouched.add(assigned.date);
+        return {
+          ...request,
+          status: 'DA_XEP',
+          plannedDate: assigned.date,
+          plannedShift: assigned.shift ?? fallbackShift,
+        };
       });
+
+      if (appliedCount === 0) return prev;
+
       const extra = pushLogAndNotif(prev, {
         action: 'Áp dụng lịch căng khung đề xuất',
-        entity: `${assignments.length} phiếu`,
-        detail: `Xếp ${assignments.length} phiếu vào ${new Set(dateById.values()).size} ngày (${plannedShift === 'CA_1' ? 'Ca 1' : 'Ca 2'}).`,
+        entity: `${appliedCount} phiếu`,
+        detail: `Tự động xếp ${appliedCount} phiếu vào ${daysTouched.size} ngày (cân đối Ca 1 & Ca 2).`,
       }, {
-        title: `Đã xếp lịch căng cho ${assignments.length} phiếu`,
+        title: `Đã xếp lịch căng cho ${appliedCount} phiếu`,
         message: 'Xem ngày và ca đã xếp trong Bảng kế hoạch căng khung.',
         severity: 'INFO',
         targetRoles: ['SX_LEAD', 'SAMPLE_TEAM'],

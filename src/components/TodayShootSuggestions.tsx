@@ -6,11 +6,12 @@ import {
   ArrowsClockwise,
   CaretDown,
   CaretUp,
+  CheckCircle,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { formatVnDateFull, TODAY } from '../data/seedData';
 import { getPermissions } from '../auth/permissions';
-import type { ShiftType } from '../types/khungban';
+import { getPrepPriority, getPrepTierLabel, suggestPrepSchedule } from '../utils/prepSchedule';
 
 interface TodayShootSuggestionsProps {
   onOpenSchedule?: () => void;
@@ -23,7 +24,6 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
     dayLoadSummaries,
     realtimeSync,
     triggerRealtimeSync,
-    scheduleRequest,
     applySuggestedSchedule,
   } = useKhungBan();
 
@@ -31,65 +31,50 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
   const canSchedule = perms.canSchedulePrep;
 
   const [expanded, setExpanded] = useState(false);
-  const [shift, setShift] = useState<ShiftType>('CA_1');
+  const [shiftFilter, setShiftFilter] = useState<'ALL' | 'CA_1' | 'CA_2'>('ALL');
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const todaySummary = dayLoadSummaries.find((d) => d.date === TODAY) ?? dayLoadSummaries[0];
-  const remainingToday = Math.max(0, todaySummary?.under ?? 50);
+  const todayCap = todaySummary?.capacity ?? 50;
 
-  const { dueTodayAll, recommendedToday, chotCount, bookCount } = useMemo(() => {
-    const waiting = requests
-      .filter((r) => !r.orderCancelled && r.status === 'CHO_XEP')
+  // Frames already auto-scheduled or manually scheduled for TODAY
+  const todayPlanned = useMemo(() => {
+    return requests
+      .filter((r) => !r.orderCancelled && r.status !== 'CHO_XEP' && r.plannedDate === TODAY)
       .sort((a, b) => {
-        if (a.urgent !== b.urgent) return a.urgent ? -1 : 1;
-        const aChot = a.note?.startsWith('Bản Chốt') ? 0 : 1;
-        const bChot = b.note?.startsWith('Bản Chốt') ? 0 : 1;
-        return (
-          a.neededDate.localeCompare(b.neededDate) ||
-          aChot - bChot ||
-          a.groupSize.localeCompare(b.groupSize)
-        );
+        const sA = a.plannedShift === 'CA_2' ? 1 : 0;
+        const sB = b.plannedShift === 'CA_2' ? 1 : 0;
+        if (sA !== sB) return sA - sB;
+        const pA = getPrepPriority(a, TODAY);
+        const pB = getPrepPriority(b, TODAY);
+        return pA - pB || (a.machine || '').localeCompare(b.machine || '') || a.groupSize.localeCompare(b.groupSize);
       });
+  }, [requests]);
 
-    const dueToday = waiting.filter((r) => r.neededDate <= TODAY);
-    // Pick frames due today first; if capacity remains, pull earliest upcoming frames
-    const recommended: typeof waiting = [];
-    let usedFrames = 0;
-    const budget = remainingToday > 0 ? remainingToday : todaySummary?.capacity ?? 50;
+  // Any remaining waiting requests that can still fit in the 5-day horizon
+  const nextAutoPlan = useMemo(
+    () => suggestPrepSchedule(requests, dayLoadSummaries, TODAY),
+    [requests, dayLoadSummaries]
+  );
 
-    for (const req of waiting) {
-      if (usedFrames + req.framesCount > budget && recommended.length > 0) break;
-      if (req.neededDate <= TODAY || usedFrames < budget) {
-        recommended.push(req);
-        usedFrames += req.framesCount;
-      }
-      if (usedFrames >= budget) break;
-    }
+  const ca1Items = todayPlanned.filter((r) => r.plannedShift !== 'CA_2');
+  const ca2Items = todayPlanned.filter((r) => r.plannedShift === 'CA_2');
+  const ca1Frames = ca1Items.reduce((s, r) => s + r.framesCount, 0);
+  const ca2Frames = ca2Items.reduce((s, r) => s + r.framesCount, 0);
+  const doneTodayFrames = todayPlanned
+    .filter((r) => r.status === 'DA_XONG')
+    .reduce((s, r) => s + r.framesCount, 0);
 
-    const chot = dueToday.filter((r) => r.note?.startsWith('Bản Chốt') || r.urgent).length;
-    const book = dueToday.length - chot;
+  const filteredToday =
+    shiftFilter === 'CA_1' ? ca1Items : shiftFilter === 'CA_2' ? ca2Items : todayPlanned;
+  const visibleRows = expanded ? filteredToday : filteredToday.slice(0, 8);
 
-    return {
-      dueTodayAll: dueToday,
-      recommendedToday: recommended,
-      chotCount: chot,
-      bookCount: book,
-    };
-  }, [requests, remainingToday, todaySummary?.capacity]);
-
-  const recommendedFramesTotal = recommendedToday.reduce((s, r) => s + r.framesCount, 0);
-  const visibleRows = expanded ? recommendedToday : recommendedToday.slice(0, 6);
-
-  const handleApplyTodayBatch = () => {
-    if (!canSchedule || recommendedToday.length === 0) return;
-    const assignments = recommendedToday.map((r) => ({
-      requestId: r.id,
-      date: TODAY,
-    }));
-    const ok = applySuggestedSchedule(assignments, shift);
+  const handleAutoScheduleRemaining = () => {
+    if (!canSchedule || nextAutoPlan.assignments.length === 0) return;
+    const ok = applySuggestedSchedule(nextAutoPlan.assignments, 'CA_1');
     if (ok) {
       setFeedback(
-        `Đã xếp ${recommendedToday.length} phiếu (${recommendedFramesTotal} khung) vào hôm nay (${shift === 'CA_1' ? 'Ca 1' : 'Ca 2'}).`
+        `Hệ thống đã tự động xếp thêm ${nextAutoPlan.assignments.length} phiếu vào lịch 5 ngày (cân đối Ca 1 & Ca 2).`
       );
     }
   };
@@ -101,28 +86,20 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
           <div className="flex flex-wrap items-center gap-2">
             <ListChecks size={18} weight="bold" className="shrink-0 text-ink-cobalt" aria-hidden="true" />
             <h2 className="text-sm sm:text-base font-bold text-ink-charcoal">
-              Đề xuất hôm nay cần chụp khung gì ({formatVnDateFull(TODAY)})
+              Lịch chụp khung tự động hôm nay ({formatVnDateFull(TODAY)})
             </h2>
             {realtimeSync.datasetVersion && (
-              <span className="rounded-[2px] bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-cobalt border border-ink-cobalt/20">
+              <span className="rounded-[2px] border border-ink-cobalt/20 bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-cobalt">
                 API v{realtimeSync.datasetVersion}
               </span>
             )}
           </div>
           <p className="mt-0.5 text-xs text-ink-muted">
-            {dueTodayAll.length > 0 ? (
-              <>
-                Có <strong className="font-mono text-ink-charcoal">{dueTodayAll.length}</strong> khung cần chụp cho hôm nay
-                {' '}({chotCount} Bản Chốt/khẩn · {bookCount} Book) - hệ thống đề xuất xếp{' '}
-                <strong className="font-mono text-ink-cobalt">{recommendedFramesTotal} khung</strong> theo năng lực còn trống ({remainingToday}/{todaySummary?.capacity ?? 50} khung).
-              </>
-            ) : (
-              <>
-                {realtimeSync.loading
-                  ? 'Đang tải danh sách khung cần chụp từ API Kế hoạch...'
-                  : 'Chưa có khung nào cần chụp gấp cho hôm nay.'}
-              </>
-            )}
+            Hệ thống tự xếp ưu tiên: <strong>Khẩn / Quá hạn → Bản Chốt → Book → Mẫu</strong>, gom theo máy và chia tải{' '}
+            <strong className="font-mono text-ink-charcoal">Ca 1: {ca1Frames} khung</strong> ·{' '}
+            <strong className="font-mono text-ink-charcoal">Ca 2: {ca2Frames} khung</strong>{' '}
+            (tổng <strong className="font-mono text-ink-cobalt">{ca1Frames + ca2Frames}/{todayCap}</strong>, đã xong{' '}
+            <strong className="font-mono text-emerald-800">{doneTodayFrames}</strong>).
           </p>
         </div>
 
@@ -138,28 +115,47 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
             Làm mới API
           </button>
 
-          {canSchedule && recommendedToday.length > 0 && (
-            <>
-              <select
-                aria-label="Chọn ca áp dụng đề xuất hôm nay"
-                value={shift}
-                onChange={(e) => setShift(e.target.value as ShiftType)}
-                className="h-9 rounded-[2px] border border-ink-border bg-white px-2 text-xs font-semibold text-ink-charcoal"
-              >
-                <option value="CA_1">Ca 1</option>
-                <option value="CA_2">Ca 2</option>
-              </select>
-              <button
-                type="button"
-                onClick={handleApplyTodayBatch}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[2px] bg-ink-cobalt px-3 text-xs font-semibold text-white hover:bg-ink-cobalt-hover"
-              >
-                <CalendarCheck size={15} weight="bold" aria-hidden="true" />
-                Xếp đề xuất hôm nay ({recommendedFramesTotal} khung)
-              </button>
-            </>
+          {canSchedule && nextAutoPlan.assignments.length > 0 && (
+            <button
+              type="button"
+              onClick={handleAutoScheduleRemaining}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[2px] bg-ink-cobalt px-3 text-xs font-semibold text-white hover:bg-ink-cobalt-hover"
+            >
+              <CalendarCheck size={15} weight="bold" aria-hidden="true" />
+              Tự động xếp thêm ({nextAutoPlan.assignments.length} phiếu)
+            </button>
           )}
         </div>
+      </div>
+
+      {/* Shift Filter Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper/70 px-4 py-2 text-xs">
+        <div className="inline-flex rounded-[2px] border border-ink-border bg-white p-0.5 font-semibold">
+          {(
+            [
+              { id: 'ALL', label: `Cả ngày (${todayPlanned.length})` },
+              { id: 'CA_1', label: `Ca 1 - Ưu tiên (${ca1Items.length})` },
+              { id: 'CA_2', label: `Ca 2 - Tiếp nối (${ca2Items.length})` },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setShiftFilter(tab.id)}
+              className={`rounded-[2px] px-2.5 py-1 transition-colors ${
+                shiftFilter === tab.id ? 'bg-ink-cobalt text-white' : 'text-zinc-700 hover:bg-ink-paper'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {nextAutoPlan.unassigned.length > 0 && (
+          <span className="font-medium text-amber-900">
+            Còn <strong className="font-mono">{nextAutoPlan.unassigned.length}</strong> khung chờ ngoài năng lực 5 ngày (cân nhắc tăng ca).
+          </span>
+        )}
       </div>
 
       {feedback && (
@@ -171,11 +167,13 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
         </div>
       )}
 
-      {recommendedToday.length === 0 ? (
+      {filteredToday.length === 0 ? (
         <div className="px-4 py-5 text-center text-xs text-ink-muted">
-          {realtimeSync.error
-            ? realtimeSync.error
-            : 'Tất cả khung cần chụp cho hôm nay đã được xếp lịch hoặc đã hoàn tất.'}
+          {realtimeSync.loading
+            ? 'Đang tải và tự động xếp lịch từ API khung-can-chup...'
+            : realtimeSync.error
+              ? realtimeSync.error
+              : 'Chưa có khung nào trong ca này.'}
         </div>
       ) : (
         <>
@@ -183,21 +181,44 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
             <table className="w-full border-collapse text-left text-xs sm:text-sm">
               <thead>
                 <tr className="border-b border-ink-border bg-ink-paper text-xs font-semibold text-zinc-700">
-                  <th className="px-4 py-2.5 whitespace-nowrap">Mã khung cần chụp</th>
+                  <th className="px-4 py-2.5 whitespace-nowrap">Ca</th>
+                  <th className="px-3 py-2.5 whitespace-nowrap">Mã khung cần chụp</th>
                   <th className="px-3 py-2.5 whitespace-nowrap">Mã hàng (REF) &amp; Hình in</th>
                   <th className="px-3 py-2.5 whitespace-nowrap">Máy / Khách hàng</th>
-                  <th className="px-3 py-2.5 whitespace-nowrap">Nguồn &amp; Hạn cần</th>
-                  {canSchedule && <th className="px-4 py-2.5 text-right whitespace-nowrap">Xếp hôm nay</th>}
+                  <th className="px-3 py-2.5 whitespace-nowrap">Mức ưu tiên</th>
+                  <th className="px-4 py-2.5 text-right whitespace-nowrap">Trạng thái</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200">
                 {visibleRows.map((r) => {
-                  const isChot = r.note?.startsWith('Bản Chốt');
+                  const priority = getPrepPriority(r, TODAY);
+                  const tier = getPrepTierLabel(priority);
+                  const shiftLabel = r.plannedShift === 'CA_2' ? 'Ca 2' : 'Ca 1';
                   return (
-                    <tr key={r.id} className={r.urgent ? 'bg-red-50/35' : 'hover:bg-ink-paper/50'}>
+                    <tr
+                      key={r.id}
+                      className={
+                        r.status === 'DA_XONG'
+                          ? 'bg-emerald-50/35'
+                          : priority === 0
+                            ? 'bg-red-50/35'
+                            : 'hover:bg-ink-paper/50'
+                      }
+                    >
                       <td className="px-4 py-2.5 whitespace-nowrap">
+                        <span
+                          className={`inline-block rounded-[2px] px-2 py-0.5 font-mono text-[11px] font-bold ${
+                            shiftLabel === 'Ca 1'
+                              ? 'bg-ink-cobalt text-white'
+                              : 'bg-sky-100 text-sky-900'
+                          }`}
+                        >
+                          {shiftLabel}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
-                          {r.urgent && (
+                          {priority === 0 && (
                             <span className="inline-flex items-center gap-0.5 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
                               <Lightning size={10} weight="fill" aria-hidden="true" /> Khẩn
                             </span>
@@ -207,7 +228,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="font-mono font-semibold text-ink-charcoal">{r.styleCode}</div>
-                        <div className="max-w-[240px] truncate text-xs text-ink-muted">{r.artworkCode}</div>
+                        <div className="max-w-[230px] truncate text-xs text-ink-muted">{r.artworkCode}</div>
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="font-semibold text-zinc-800">{r.machine}</div>
@@ -216,28 +237,30 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                       <td className="px-3 py-2.5 whitespace-nowrap">
                         <span
                           className={`inline-block rounded-[2px] px-1.5 py-0.5 text-[11px] font-semibold ${
-                            isChot
-                              ? 'bg-ink-cobalt text-white'
-                              : 'bg-amber-100 text-amber-950'
+                            priority === 0
+                              ? 'bg-red-100 text-red-800'
+                              : priority === 1
+                                ? 'bg-ink-cobalt-soft text-ink-cobalt'
+                                : priority === 2
+                                  ? 'bg-amber-100 text-amber-950'
+                                  : 'bg-zinc-100 text-zinc-800'
                           }`}
                         >
-                          {isChot ? 'Bản Chốt' : 'Book'}
+                          {tier}
                         </span>
-                        <span className="ml-2 font-mono text-xs font-semibold text-ink-charcoal">
-                          {r.neededDate}
-                        </span>
+                        <span className="ml-1.5 font-mono text-[11px] text-ink-muted">{r.neededDate}</span>
                       </td>
-                      {canSchedule && (
-                        <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => scheduleRequest(r.id, TODAY, shift)}
-                            className="rounded-[2px] border border-ink-cobalt bg-white px-2.5 py-1 text-xs font-semibold text-ink-cobalt hover:bg-ink-cobalt hover:text-white transition-colors"
-                          >
-                            Xếp {shift === 'CA_1' ? 'Ca 1' : 'Ca 2'}
-                          </button>
-                        </td>
-                      )}
+                      <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                        {r.status === 'DA_XONG' ? (
+                          <span className="inline-flex items-center gap-1 rounded-[2px] bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">
+                            <CheckCircle size={12} weight="fill" aria-hidden="true" /> Đã xong
+                          </span>
+                        ) : (
+                          <span className="inline-block rounded-[2px] bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-900">
+                            Đã xếp {shiftLabel}
+                          </span>
+                        )}
+                      </td>
                     </tr>
                   );
                 })}
@@ -245,9 +268,9 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
             </table>
           </div>
 
-          {(recommendedToday.length > 6 || onOpenSchedule) && (
+          {(filteredToday.length > 8 || onOpenSchedule) && (
             <div className="flex items-center justify-between border-t border-ink-border bg-ink-paper/60 px-4 py-2 text-xs">
-              {recommendedToday.length > 6 ? (
+              {filteredToday.length > 8 ? (
                 <button
                   type="button"
                   onClick={() => setExpanded((v) => !v)}
@@ -259,12 +282,12 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                     </>
                   ) : (
                     <>
-                      <CaretDown size={13} aria-hidden="true" /> Xem đủ {recommendedToday.length} khung đề xuất hôm nay
+                      <CaretDown size={13} aria-hidden="true" /> Xem đủ {filteredToday.length} khung hôm nay
                     </>
                   )}
                 </button>
               ) : (
-                <span className="text-ink-muted">Đang hiển thị toàn bộ {recommendedToday.length} khung đề xuất hôm nay</span>
+                <span className="text-ink-muted">Đang hiển thị đủ {filteredToday.length} khung hôm nay</span>
               )}
               {onOpenSchedule && (
                 <button
@@ -272,7 +295,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                   onClick={onOpenSchedule}
                   className="font-semibold text-ink-cobalt hover:underline"
                 >
-                  Mở toàn bộ Bảng kế hoạch →
+                  Mở Bảng kế hoạch chi tiết →
                 </button>
               )}
             </div>
