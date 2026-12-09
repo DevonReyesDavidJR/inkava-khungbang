@@ -248,7 +248,6 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
   const [shortageTech, setShortageTech] = useState('');
   const [shortageSize, setShortageSize] = useState('60x80 cm');
   const [shortageQty, setShortageQty] = useState(10);
-  const [shortageNote, setShortageNote] = useState('');
   const [draftDateByReq, setDraftDateByReq] = useState<Record<string, string>>({});
   const [alertMsg, setAlertMsg] = useState<{ type: 'error' | 'warning' | 'success'; text: string } | null>(null);
   const [expandedReqIds, setExpandedReqIds] = useState<Record<string, boolean>>({});
@@ -558,10 +557,10 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
               Đóng
             </button>
           </div>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4 sm:items-end">
             <div>
               <label htmlFor="shortage-tech" className="mb-1 block text-[11px] font-semibold text-amber-950">
-                Công nghệ máy in *
+                Công nghệ khung *
               </label>
               <select
                 id="shortage-tech"
@@ -615,15 +614,6 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                 className="h-10 w-full rounded-lg border border-amber-300 bg-white px-3 font-mono text-sm font-bold text-ink-charcoal"
               />
             </div>
-          </div>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <input
-              type="text"
-              value={shortageNote}
-              onChange={(e) => setShortageNote(e.target.value)}
-              placeholder="Ghi chú thêm (tùy chọn, vd: cần gấp trong hôm nay cho line Oval...)"
-              className="h-10 flex-1 rounded-lg border border-amber-300 bg-white px-3 text-xs text-ink-charcoal"
-            />
             <button
               type="button"
               onClick={() => {
@@ -632,19 +622,17 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                   machineTech: chosenTech,
                   frameSize: shortageSize,
                   quantityNeeded: shortageQty,
-                  note: shortageNote,
                 });
                 setAlertMsg({
                   type: 'warning',
-                  text: `Đã gửi báo thiếu ${shortageQty} khung (${chosenTech} · KT ${shortageSize}) tới Phòng Kế hoạch để lọc kho và đề xuất hủy khung.`,
+                  text: `Đã gửi đề nghị hủy ${shortageQty} khung (${chosenTech} · KT ${shortageSize}) tới Phòng Kế hoạch chọn khung trong kho.`,
                 });
-                setShortageNote('');
                 setShowShortageBar(false);
               }}
-              className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-red-600 px-4 text-xs font-bold text-white hover:bg-red-700"
+              className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-red-600 px-4 text-xs font-bold text-white hover:bg-red-700"
             >
               <Warning size={15} weight="fill" aria-hidden="true" />
-              Gửi báo thiếu ({shortageQty} khung)
+              Gửi Kế hoạch ({shortageQty} khung)
             </button>
           </div>
         </div>

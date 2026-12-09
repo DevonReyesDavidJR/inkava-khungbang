@@ -16,7 +16,7 @@ import {
 import { useKhungBan } from '../store/useKhungBanStore';
 import { formatVnDateFull, getMachineTechnologies } from '../data/seedData';
 import { FeatureIcon } from './FeatureIcon';
-import { FrameCondition, FrameShortageAlert } from '../types/khungban';
+import { FrameShortageAlert } from '../types/khungban';
 import { getPermissions } from '../auth/permissions';
 
 interface ShortageCandidate {
@@ -42,7 +42,7 @@ export const DisposalView: React.FC = () => {
     demands,
     disposals,
     shortageAlerts,
-    createDisposalRequest,
+    reportFrameShortageToPlanner,
     approveNgDisposal,
     decideOkDisposal,
     executeDisposalByWarehouse,
@@ -55,13 +55,19 @@ export const DisposalView: React.FC = () => {
   const [proposalFeedback, setProposalFeedback] = useState<string | null>(null);
 
   const [showCreate, setShowCreate] = useState(false);
-  const [styleCode, setStyleCode] = useState('');
-  const [customer, setCustomer] = useState('');
-  const [artworkCode, setArtworkCode] = useState('');
-  const [groupSize, setGroupSize] = useState('');
-  const [colorLayer, setColorLayer] = useState('');
-  const [condition, setCondition] = useState<FrameCondition>('NG');
-  const [reason, setReason] = useState('');
+  const [reqTech, setReqTech] = useState('');
+  const [reqFrameSize, setReqFrameSize] = useState('60x80 cm');
+  const [reqQuantity, setReqQuantity] = useState(10);
+
+  const techOptions = Array.from(
+    new Set([
+      ...demands.flatMap((d) => getMachineTechnologies(d.machine)),
+      'Máy Oval',
+      'Bàn dài',
+      'Máy xoay',
+      'Máy in phẳng',
+    ])
+  );
 
   const [keepUntilMap, setKeepUntilMap] = useState<Record<string, string>>({});
   const [noteMap, setNoteMap] = useState<Record<string, string>>({});
@@ -169,17 +175,16 @@ export const DisposalView: React.FC = () => {
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!styleCode.trim() || !reason.trim()) return;
-    createDisposalRequest({
-      styleCode: styleCode.trim(),
-      customer: customer.trim(),
-      artworkCode: artworkCode.trim(),
-      groupSize: groupSize.trim(),
-      colorLayer: colorLayer.trim(),
-      condition,
-      reason: reason.trim(),
+    const chosenTech = reqTech || techOptions[0] || 'Máy Oval';
+    const qty = Math.max(1, Math.round(reqQuantity) || 1);
+    reportFrameShortageToPlanner({
+      machineTech: chosenTech,
+      frameSize: reqFrameSize,
+      quantityNeeded: qty,
     });
-    setReason('');
+    setProposalFeedback(
+      `Đã gửi đề nghị hủy ${qty} khung (${chosenTech} · ${reqFrameSize}) sang Phòng Kế hoạch để chọn khung trong kho.`
+    );
     setShowCreate(false);
   };
 
@@ -216,7 +221,7 @@ export const DisposalView: React.FC = () => {
               Đề nghị & duyệt hủy khung
             </h1>
             <p className="mt-0.5 text-sm text-ink-muted">
-              Hủy khung là gỡ bản để dùng lại khung nhôm. Khung NG do Tổ trưởng căng khung duyệt; khung OK bắt buộc Kế hoạch xác nhận không reorder trong 3 tháng. Quá hạn 24 giờ mặc định không hủy.
+              Phòng bản chỉ cần gửi số lượng, công nghệ khung và kích thước cần hủy; Phòng Kế hoạch sẽ lọc kho chọn mã khung cụ thể và duyệt gỡ bản thu hồi.
             </p>
           </div>
         </div>
@@ -432,141 +437,94 @@ export const DisposalView: React.FC = () => {
         ))}
       </div>
 
-      {/* Create form */}
+      {/* Simple 3-field Create form for Screen Room -> Planner chooses specific frames */}
       {showCreate && (
-        <form onSubmit={handleCreate} className="rounded-[2px] border-2 border-ink-cobalt/40 bg-white p-4 space-y-3.5">
-          <div className="flex items-center justify-between border-b border-ink-border pb-2">
-            <h2 className="flex items-center gap-2 text-sm font-bold text-ink-charcoal">
-              <FeatureIcon name="disposal" size="section" />
-              Lập phiếu đề nghị hủy khung (gỡ bản)
-            </h2>
+        <form onSubmit={handleCreate} className="rounded-xl border border-ink-cobalt/40 bg-white p-4 space-y-3.5 shadow-2xs">
+          <div className="flex items-center justify-between border-b border-ink-border pb-2.5">
+            <div>
+              <h2 className="flex items-center gap-2 text-sm font-bold text-ink-charcoal">
+                <FeatureIcon name="disposal" size="section" />
+                Đề nghị hủy khung gửi Kế hoạch
+              </h2>
+              <p className="mt-0.5 text-xs text-ink-muted">
+                Chỉ cần nhập công nghệ khung, kích thước và số lượng cần - Kế hoạch sẽ chọn khung cụ thể trong kho để duyệt hủy.
+              </p>
+            </div>
             <button
               type="button"
               aria-label="Đóng biểu mẫu đề nghị hủy"
               onClick={() => setShowCreate(false)}
-              className="rounded-[2px] p-1 text-zinc-600 hover:bg-ink-well"
+              className="rounded-lg p-1.5 text-zinc-600 hover:bg-ink-well"
             >
               <X size={18} aria-hidden="true" />
             </button>
           </div>
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <label htmlFor="disp-style" className="mb-1 block text-xs font-semibold text-zinc-700">
-                Mã hàng *
+              <label htmlFor="disp-tech" className="mb-1 block text-xs font-semibold text-zinc-700">
+                Công nghệ khung *
+              </label>
+              <select
+                id="disp-tech"
+                value={reqTech || techOptions[0] || 'Máy Oval'}
+                onChange={(e) => setReqTech(e.target.value)}
+                className="h-10 w-full rounded-lg border border-ink-border bg-white px-3 text-sm font-semibold text-ink-charcoal"
+              >
+                {techOptions.map((tech) => (
+                  <option key={tech} value={tech}>
+                    {tech}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="disp-size" className="mb-1 block text-xs font-semibold text-zinc-700">
+                Kích thước khung *
+              </label>
+              <select
+                id="disp-size"
+                value={reqFrameSize}
+                onChange={(e) => setReqFrameSize(e.target.value)}
+                className="h-10 w-full rounded-lg border border-ink-border bg-white px-3 font-mono text-sm font-semibold text-ink-charcoal"
+              >
+                {['40x60 cm', '50x70 cm', '60x80 cm', '70x90 cm', '80x100 cm', '100x120 cm'].map((sz) => (
+                  <option key={sz} value={sz}>
+                    {sz}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="disp-qty" className="mb-1 block text-xs font-semibold text-zinc-700">
+                Số lượng khung cần *
               </label>
               <input
-                id="disp-style"
-                type="text"
+                id="disp-qty"
+                type="number"
                 required
-                value={styleCode}
-                onChange={(e) => setStyleCode(e.target.value)}
-                className="w-full rounded-[2px] border border-ink-border px-3 py-2 font-mono text-base sm:text-sm"
-              />
-            </div>
-            <div>
-              <label htmlFor="disp-customer" className="mb-1 block text-xs font-semibold text-zinc-700">
-                Khách hàng *
-              </label>
-              <input
-                id="disp-customer"
-                type="text"
-                required
-                value={customer}
-                onChange={(e) => setCustomer(e.target.value)}
-                className="w-full rounded-[2px] border border-ink-border px-3 py-2 text-base sm:text-sm"
-              />
-            </div>
-            <div>
-              <span className="mb-1 block text-xs font-semibold text-zinc-700">Tình trạng thực tế *</span>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  aria-pressed={condition === 'NG'}
-                  onClick={() => setCondition('NG')}
-                  className={`rounded-[2px] border py-2 text-xs font-bold transition-colors ${
-                    condition === 'NG' ? 'border-red-700 bg-red-700 text-white' : 'border-ink-border bg-white text-zinc-700'
-                  }`}
-                >
-                  Khung NG (Hỏng)
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={condition === 'OK'}
-                  onClick={() => setCondition('OK')}
-                  className={`rounded-[2px] border py-2 text-xs font-bold transition-colors ${
-                    condition === 'OK' ? 'border-amber-700 bg-amber-700 text-white' : 'border-ink-border bg-white text-zinc-700'
-                  }`}
-                >
-                  Khung OK (Còn tốt)
-                </button>
-              </div>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div>
-              <label htmlFor="disp-art" className="mb-1 block text-xs font-semibold text-zinc-700">
-                Hình in
-              </label>
-              <input
-                id="disp-art"
-                type="text"
-                value={artworkCode}
-                onChange={(e) => setArtworkCode(e.target.value)}
-                className="w-full rounded-[2px] border border-ink-border px-3 py-2 text-base sm:text-sm"
-              />
-            </div>
-            <div>
-              <label htmlFor="disp-gs" className="mb-1 block text-xs font-semibold text-zinc-700">
-                Group size
-              </label>
-              <input
-                id="disp-gs"
-                type="text"
-                value={groupSize}
-                onChange={(e) => setGroupSize(e.target.value)}
-                className="w-full rounded-[2px] border border-ink-border px-3 py-2 text-base sm:text-sm"
-              />
-            </div>
-            <div>
-              <label htmlFor="disp-layer" className="mb-1 block text-xs font-semibold text-zinc-700">
-                Màu / Lớp in
-              </label>
-              <input
-                id="disp-layer"
-                type="text"
-                value={colorLayer}
-                onChange={(e) => setColorLayer(e.target.value)}
-                className="w-full rounded-[2px] border border-ink-border px-3 py-2 text-base sm:text-sm"
+                min={1}
+                max={200}
+                value={reqQuantity}
+                onChange={(e) => setReqQuantity(Math.max(1, Number(e.target.value) || 1))}
+                className="h-10 w-full rounded-lg border border-ink-border bg-white px-3 font-mono text-sm font-bold text-ink-charcoal"
               />
             </div>
           </div>
-          <div>
-            <label htmlFor="disp-reason" className="mb-1 block text-xs font-semibold text-zinc-700">
-              Lý do đề nghị hủy *
-            </label>
-            <input
-              id="disp-reason"
-              type="text"
-              required
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Mô tả tình trạng khung (rách lụa, tụt độ căng, hết mùa cần thu hồi khung nhôm...)"
-              className="w-full rounded-[2px] border border-ink-border px-3 py-2 text-base sm:text-sm"
-            />
-          </div>
-          <div className="flex justify-end gap-2">
+
+          <div className="flex justify-end gap-2 pt-1">
             <button
               type="button"
               onClick={() => setShowCreate(false)}
-              className="rounded-[2px] border border-ink-border px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-ink-well"
+              className="rounded-lg border border-ink-border px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-ink-well"
             >
-              Hủy
+              Đóng
             </button>
             <button
               type="submit"
-              className="rounded-[2px] bg-ink-cobalt px-4 py-2 text-xs font-bold text-white hover:bg-ink-cobalt-hover"
+              className="rounded-lg bg-ink-cobalt px-4 py-2 text-xs font-bold text-white hover:bg-ink-cobalt-hover"
             >
-              Gửi đề nghị duyệt hủy
+              Gửi đề nghị hủy sang Kế hoạch
             </button>
           </div>
         </form>
