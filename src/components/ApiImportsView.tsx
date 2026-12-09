@@ -9,12 +9,6 @@ import { KehoachImportPanel } from './KehoachImportPanel';
 import { SampleFileImport } from './SampleFileImport';
 import { FeatureIcon } from './FeatureIcon';
 
-const API_SOURCE_LABELS: Record<ImportSource, string> = {
-  'ke-hoach': 'Kế Hoạch (kehoach.inkava.com.vn)',
-  'phong-bang': 'Phòng Bảng',
-  'phat-trien-mau': 'Phát Triển Mẫu',
-};
-
 function maskApiKey(key: string): string {
   const k = key.trim();
   if (k.length <= 8) return '••••••••';
@@ -23,44 +17,30 @@ function maskApiKey(key: string): string {
 
 function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: () => void }) {
   const { importApiKeys, saveImportApiKey } = useKhungBan();
-  const [selectedSource, setSelectedSource] = useState<ImportSource>('ke-hoach');
-  const existingCfg = importApiKeys?.[selectedSource] ?? getStoredApiKey(selectedSource) ?? undefined;
+  const existingCfg = importApiKeys?.['ke-hoach'] ?? getStoredApiKey('ke-hoach') ?? undefined;
   const [draftKey, setDraftKey] = useState(existingCfg?.key ?? '');
   const [headerMode, setHeaderMode] = useState<ApiKeyHeaderMode>(existingCfg?.headerMode ?? 'X-API-Key');
   const [showKey, setShowKey] = useState(false);
   const [feedback, setFeedback] = useState<{ error?: boolean; message: string } | null>(null);
 
-  const handleSelectSource = (next: ImportSource) => {
-    setSelectedSource(next);
-    const cfg = importApiKeys?.[next] ?? getStoredApiKey(next) ?? undefined;
-    setDraftKey(cfg?.key ?? '');
-    setHeaderMode(cfg?.headerMode ?? 'X-API-Key');
-    setShowKey(false);
-    setFeedback(null);
-  };
-
   const handleSaveKey = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const cleaned = draftKey.trim();
     if (!cleaned) {
-      setFeedback({ error: true, message: 'Vui lòng nhập khóa API Key trước khi lưu.' });
+      setFeedback({ error: true, message: 'Vui lòng nhập khóa API Kế Hoạch trước khi lưu.' });
       return;
     }
-    saveImportApiKey(selectedSource, { key: cleaned, headerMode });
+    saveImportApiKey('ke-hoach', { key: cleaned, headerMode });
     setFeedback({
-      message: `Đã lưu khóa API cho ${API_SOURCE_LABELS[selectedSource]} (${headerMode}).`,
+      message: `Đã lưu khóa API Kế Hoạch (${headerMode}).`,
     });
-    if (selectedSource === 'ke-hoach') {
-      onKeySavedForKehoach();
-    }
+    onKeySavedForKehoach();
   };
 
-  const handleRemoveKey = (src: ImportSource) => {
-    saveImportApiKey(src, null);
-    if (src === selectedSource) {
-      setDraftKey('');
-    }
-    setFeedback({ message: `Đã gỡ khóa API khỏi ${API_SOURCE_LABELS[src]}.` });
+  const handleRemoveKey = () => {
+    saveImportApiKey('ke-hoach', null);
+    setDraftKey('');
+    setFeedback({ message: 'Đã gỡ khóa API Kế Hoạch.' });
   };
 
   return (
@@ -71,48 +51,22 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
             <Key size={18} weight="bold" aria-hidden="true" />
           </div>
           <div>
-            <h2 className="text-base font-bold text-ink-charcoal">Khóa API (API Key) đọc dữ liệu</h2>
+            <h2 className="text-base font-bold text-ink-charcoal">Khóa API Kế Hoạch (kehoach.inkava.com.vn)</h2>
             <p className="text-xs text-ink-muted">
-              Thêm khóa API để hệ thống tự động gắn xác thực khi đọc dữ liệu từ server Kế Hoạch, Phòng Bảng hoặc Phát Triển Mẫu.
+              Dùng duy nhất cho API Kế Hoạch (`khung-can-chup` &amp; `khung`). Các nguồn còn lại đồng bộ trực tiếp qua file SharePoint bên dưới.
             </p>
           </div>
         </div>
-      </div>
-
-      {/* Status chips for each API source */}
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        {(Object.keys(API_SOURCE_LABELS) as ImportSource[]).map((src) => {
-          const cfg = importApiKeys?.[src] ?? getStoredApiKey(src) ?? undefined;
-          const isSelected = selectedSource === src;
-          return (
-            <button
-              key={src}
-              type="button"
-              onClick={() => handleSelectSource(src)}
-              className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
-                isSelected
-                  ? 'border-ink-cobalt bg-ink-cobalt-soft/40'
-                  : 'border-ink-border bg-ink-paper/50 hover:bg-ink-well/50'
-              }`}
-            >
-              <div className="min-w-0">
-                <div className="truncate text-xs font-bold text-ink-charcoal">{API_SOURCE_LABELS[src]}</div>
-                <div className="mt-0.5 font-mono text-[11px] text-ink-muted">
-                  {cfg?.key ? `${maskApiKey(cfg.key)} · ${cfg.headerMode}` : 'Chưa gắn khóa API'}
-                </div>
-              </div>
-              {cfg?.key ? (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-900">
-                  <CheckCircle size={12} weight="fill" aria-hidden="true" /> Đã khóa
-                </span>
-              ) : (
-                <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                  Trống
-                </span>
-              )}
-            </button>
-          );
-        })}
+        {existingCfg?.key ? (
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-900">
+            <CheckCircle size={13} weight="fill" aria-hidden="true" />
+            Đã khóa · {maskApiKey(existingCfg.key)}
+          </span>
+        ) : (
+          <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
+            Chưa gắn khóa API
+          </span>
+        )}
       </div>
 
       {/* Add / Update API Key form */}
@@ -120,7 +74,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[1fr_210px]">
           <div>
             <label htmlFor="api-key-input" className="mb-1 block text-xs font-semibold text-ink-charcoal">
-              Khóa API Key cho <span className="text-ink-cobalt">{API_SOURCE_LABELS[selectedSource]}</span>
+              Khóa API Key (Kế Hoạch)
             </label>
             <div className="relative flex items-center">
               <input
@@ -131,7 +85,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
                   setDraftKey(e.target.value);
                   setFeedback(null);
                 }}
-                placeholder="Dán API Key vào đây (vd: inkava_live_...)"
+                placeholder="Dán API Key vào đây (vd: ink_...)"
                 autoComplete="off"
                 spellCheck={false}
                 className="h-10 w-full rounded-lg border border-ink-border bg-white pl-3 pr-10 font-mono text-xs text-ink-charcoal"
@@ -156,7 +110,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
               onChange={(e) => setHeaderMode(e.target.value as ApiKeyHeaderMode)}
               className="h-10 w-full rounded-lg border border-ink-border bg-white px-2.5 font-mono text-xs font-semibold text-ink-charcoal"
             >
-              <option value="X-API-Key">Header: X-API-Key</option>
+              <option value="X-API-Key">Header: X-Api-Key</option>
               <option value="Authorization-Bearer">Header: Bearer Token</option>
               <option value="Query-api_key">Query: ?api_key=...</option>
             </select>
@@ -165,13 +119,13 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-[11px] text-ink-muted">
-            {existingCfg?.updatedAt ? `Cập nhật lúc: ${existingCfg.updatedAt}` : 'Khóa sẽ được đồng bộ tới các máy trong hệ thống để đọc dữ liệu tự động.'}
+            {existingCfg?.updatedAt ? `Cập nhật lúc: ${existingCfg.updatedAt}` : 'Khóa sẽ được đồng bộ tới toàn hệ thống để đọc dữ liệu tự động.'}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {existingCfg?.key && (
               <button
                 type="button"
-                onClick={() => handleRemoveKey(selectedSource)}
+                onClick={handleRemoveKey}
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-red-700 hover:bg-red-50"
               >
                 <Trash size={14} aria-hidden="true" />
@@ -511,18 +465,23 @@ export function ApiImportsView() {
         {(onSave) => <ApiSourceInput source="ke-hoach" label="Kế Hoạch" initialUrl={INITIAL_KEHOACH_URL} onSave={onSave} />}
       </KehoachImportPanel>
 
-      <section className="space-y-3 rounded-[2px] border border-ink-border bg-white p-4">
-        <h2 className="flex items-center gap-2 text-base font-bold text-ink-charcoal">
-          <FeatureIcon name="frames" size="section" />
-          Phòng Bảng
-        </h2>
-        <ApiSourceInput source="phong-bang" label="Phòng Bảng" />
+      <section className="space-y-3 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
+        <div>
+          <h2 className="flex items-center gap-2 text-base font-bold text-ink-charcoal">
+            <FeatureIcon name="frames" size="section" />
+            Phòng Bảng (Đồng bộ file SharePoint)
+          </h2>
+          <p className="mt-0.5 text-xs text-ink-muted">
+            Gắn link file Excel SharePoint của Phòng Bảng để đồng bộ dữ liệu khung.
+          </p>
+        </div>
+        <ApiSourceInput source="phong-bang" label="file SharePoint Phòng Bảng" />
       </section>
 
-      <SampleFileImport title="Phát Triển Mẫu">
+      <SampleFileImport title="Phát Triển Mẫu (Đồng bộ file SharePoint)">
         {(onSave) => (
           <div className="space-y-3">
-            <ApiSourceInput source="phat-trien-mau" label="Phát Triển Mẫu" initialUrl={normalizeImportUrl(sharePointSampleUrl) ?? ''} onSave={onSave} />
+            <ApiSourceInput source="phat-trien-mau" label="file SharePoint Phát Triển Mẫu" initialUrl={normalizeImportUrl(sharePointSampleUrl) ?? ''} onSave={onSave} />
             <SharePointWebhookInput />
           </div>
         )}

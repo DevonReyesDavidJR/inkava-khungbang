@@ -127,11 +127,11 @@ export function SampleFileImport({ children, title = 'Nhập file Phát Triển 
           className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-ink-cobalt px-4 text-sm font-bold text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
         >
           <CloudArrowDown size={19} aria-hidden="true" />
-          {reading ? 'Đang nạp từ API server...' : 'Nạp thông tin từ API server'}
+          {reading ? 'Đang nạp từ SharePoint...' : 'Nạp dữ liệu từ file SharePoint'}
         </button>
       </div>
 
-      {!apiUrl && <p className="text-xs text-ink-muted">Link API Phát Triển Mẫu được cấu hình trong Admin → Kết nối API.</p>}
+      {!apiUrl && <p className="text-xs text-ink-muted">Gắn link file Excel SharePoint Phát Triển Mẫu ở ô bên trên để đồng bộ.</p>}
       {reading && <p role="status" className="text-sm text-ink-muted">Đang đọc file Phát Triển Mẫu…</p>}
       {readError && <p role="alert" className="rounded-[2px] border border-red-200 bg-red-50 p-3 text-sm text-red-900">{readError}</p>}
       {importMessage && <p role="status" className="rounded-[2px] border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950">{importMessage}</p>}
