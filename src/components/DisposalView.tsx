@@ -451,7 +451,7 @@ export const DisposalView: React.FC = () => {
                         </>
                       ) : (
                         <p className="text-xs text-ink-muted">
-                          Chuyển sang vai trò <strong>Tổ trưởng căng khung</strong> để duyệt phiếu NG này.
+                          Cần tài khoản <strong>Tổ trưởng căng khung</strong> để duyệt phiếu NG này.
                         </p>
                       )}
                     </div>
@@ -503,7 +503,7 @@ export const DisposalView: React.FC = () => {
                         </>
                       ) : (
                         <p className="text-xs text-amber-900">
-                          Chuyển sang vai trò <strong>Kế hoạch</strong> để xác nhận reorder cho khung OK này.
+                          Cần tài khoản <strong>Kế hoạch</strong> để xác nhận reorder cho khung OK này.
                         </p>
                       )}
                     </div>

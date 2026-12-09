@@ -11,13 +11,11 @@ import {
   Cpu,
   Lightning,
   WarningOctagon,
-  CaretDown,
   SignOut,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { useAuth } from '../auth/authStore';
 import { formatVnDateFull, ROLES, TODAY } from '../data/seedData';
-import { UserRole } from '../types/khungban';
 import { MOTION, useFocusTrap, useReducedMotion } from '../motion/motionTokens';
 import { getPermissions } from '../auth/permissions';
 import { getDataSourceInfo } from '../services/dataAdapter';
@@ -40,10 +38,9 @@ export const Layout: React.FC<LayoutProps> = ({
   onOpenAdHoc,
   children,
 }) => {
-  const { currentUser, isAdmin, logout } = useAuth();
+  const { currentUser, logout } = useAuth();
   const {
     currentRole,
-    setCurrentRole,
     requests,
     disposals,
     demands,
@@ -304,56 +301,23 @@ export const Layout: React.FC<LayoutProps> = ({
             </button>
           </div>
 
-          {/* Col 3 (Right): Authenticated User / Admin Preview Switcher + Notif + Logout */}
+          {/* Col 3 (Right): Locked Authenticated User Badge + Notif + Logout */}
           <div className="flex items-center justify-end gap-1.5 sm:gap-2">
             {/* Fixed width across all roles so nothing shifts */}
-            {isAdmin ? (
-              <div className="relative flex h-9 w-[160px] items-center sm:w-[205px]">
-                <UserCircle
-                  size={16}
-                  weight="fill"
-                  className="pointer-events-none absolute left-2.5 hidden text-sky-400 sm:block"
-                  aria-hidden="true"
-                />
-                <label htmlFor="role-switcher" className="sr-only">
-                  Xem thử góc nhìn vai trò (chỉ Admin)
-                </label>
-                <select
-                  id="role-switcher"
-                  value={currentRole}
-                  onChange={(e) => setCurrentRole(e.target.value as UserRole)}
-                  title="Admin có thể xem thử giao diện các bộ phận"
-                  className="h-9 w-full appearance-none truncate rounded-[2px] border border-tech-border bg-tech-surface pl-2.5 pr-7 text-xs font-semibold text-slate-100 transition-colors hover:border-slate-500 sm:pl-8 sm:pr-8 sm:text-[13px] [&>option]:bg-slate-900 [&>option]:text-white"
-                >
-                  {(Object.keys(ROLES) as UserRole[]).map((roleKey) => (
-                    <option key={roleKey} value={roleKey}>
-                      {ROLES[roleKey].label}
-                    </option>
-                  ))}
-                </select>
-                <CaretDown
-                  size={13}
-                  weight="bold"
-                  className="pointer-events-none absolute right-2.5 text-slate-400"
-                  aria-hidden="true"
-                />
+            <div
+              title={`${currentUser?.displayName ?? roleMeta.label} (${currentUser?.username ?? ''})`}
+              className="flex h-9 w-[160px] items-center gap-2 rounded-[2px] border border-tech-border bg-tech-surface px-2.5 text-xs sm:w-[205px]"
+            >
+              <UserCircle size={16} weight="fill" className="hidden shrink-0 text-sky-400 sm:block" aria-hidden="true" />
+              <div className="min-w-0 truncate">
+                <span className="font-semibold text-slate-100">{roleMeta.shortLabel}</span>
+                {currentUser && (
+                  <span className="ml-1.5 hidden font-mono text-[10px] text-slate-400 sm:inline">
+                    @{currentUser.username}
+                  </span>
+                )}
               </div>
-            ) : (
-              <div
-                title={`${currentUser?.displayName ?? roleMeta.label} (${currentUser?.username ?? ''})`}
-                className="flex h-9 w-[160px] items-center gap-2 rounded-[2px] border border-tech-border bg-tech-surface px-2.5 text-xs sm:w-[205px]"
-              >
-                <UserCircle size={16} weight="fill" className="hidden shrink-0 text-sky-400 sm:block" aria-hidden="true" />
-                <div className="min-w-0 truncate">
-                  <span className="font-semibold text-slate-100">{roleMeta.shortLabel}</span>
-                  {currentUser && (
-                    <span className="ml-1.5 hidden font-mono text-[10px] text-slate-400 sm:inline">
-                      @{currentUser.username}
-                    </span>
-                  )}
-                </div>
-              </div>
-            )}
+            </div>
 
             {perms.canCreateAdHoc && (
               <button
