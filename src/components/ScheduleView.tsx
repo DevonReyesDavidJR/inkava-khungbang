@@ -431,9 +431,22 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     : requests;
 
   // Always prefer live Planning API machine/technology over stale values (e.g. old "Bàn" moved to "Oval (OV18)")
+  // and hide obsolete uncompleted KCC-REQ rows no longer in the live Planning API.
   const syncedRequests = useMemo(() => {
     if (!kehoachAssignments.length) return visibleRequests;
-    return visibleRequests.map((request) => {
+    return visibleRequests
+      .filter((request) => {
+        if (
+          !realtimeSync.error &&
+          request.id.startsWith('KCC-REQ:') &&
+          request.status !== 'DA_XONG' &&
+          !kehoachAssignments.some((entry) => entry.requestId === request.id)
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .map((request) => {
       const byRequestId = request.id.startsWith('KCC-REQ:')
         ? kehoachAssignments.filter((entry) => entry.requestId === request.id)
         : [];
@@ -452,7 +465,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         productionDate: chosen[0]?.day || request.productionDate,
       };
     });
-  }, [visibleRequests, kehoachAssignments]);
+  }, [visibleRequests, kehoachAssignments, realtimeSync.error]);
 
   const scopedRequests = searchedAssignments.length ? syncedRequests.flatMap((request) => {
     const byReqId = request.id.startsWith('KCC-REQ:')

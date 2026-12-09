@@ -387,14 +387,30 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             };
           });
 
+          const isFullSync = !from && !to;
           const incomingIds = new Set(mergedIncoming.map((d) => d.id));
           const preservedOther = prev.demands
-            .filter((d) => !incomingIds.has(d.id))
+            .filter((d) => {
+              if (incomingIds.has(d.id)) return false;
+              // Remove obsolete API demands that Planning removed or moved to another machine/frame code
+              if (isFullSync && d.id.startsWith('KCC-V1:') && d.groupSizes.every((g) => g.inspectionStatus === 'CHUA_KIEM')) {
+                return false;
+              }
+              return true;
+            })
             .map((d) => syncDemandMachineWithKehoach(d, assignments));
 
           const incomingReqIds = new Set(mergedKccReqs.map((r) => r.id));
           const preservedReqs: PrepRequest[] = prev.requests
-            .filter((r) => !incomingReqIds.has(r.id))
+            .filter((r) => {
+              if (incomingReqIds.has(r.id)) return false;
+              // Remove obsolete uncompleted KCC-REQ items no longer in live Planning API
+              // (e.g. old "Bàn" frame request after Planning moved the style to "Oval")
+              if (isFullSync && r.id.startsWith('KCC-REQ:') && !completedIds.has(r.id) && r.status !== 'DA_XONG') {
+                return false;
+              }
+              return true;
+            })
             .map((r) => {
               let updated = r;
               if (completedIds.has(r.id) && r.status !== 'DA_XONG') {
