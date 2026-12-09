@@ -14,6 +14,7 @@ import {
   UserRole,
 } from '../types/khungban';
 import {
+  formatVnDateFull,
   INITIAL_AUDIT_LOGS,
   INITIAL_DAYS,
   INITIAL_DEMANDS,
@@ -750,7 +751,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         {
           action: 'Xếp lịch căng khung',
           entity: `${req.id} / ${req.styleCode}`,
-          detail: `Xếp ${req.framesCount} khung vào ${plannedDate} (${plannedShift === 'CA_1' ? 'Ca 1' : 'Ca 2'}).${warning ? ' ' + warning : ''}`,
+          detail: `Xếp ${req.framesCount} khung vào ngày ${formatVnDateFull(plannedDate)}.${warning ? ' ' + warning : ''}`,
         },
         projectedTotal > capacity
           ? {
@@ -762,7 +763,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             }
           : {
               title: `Đã xếp lịch: ${req.styleCode} (${req.groupSize})`,
-              message: `Dự kiến căng ngày ${plannedDate} - ${plannedShift === 'CA_1' ? 'Ca 1' : 'Ca 2'}.`,
+              message: `Dự kiến căng ngày ${formatVnDateFull(plannedDate)}.`,
               severity: 'INFO',
               targetRoles: ['SX_LEAD', 'SAMPLE_TEAM'],
               category: 'PROGRESS',
@@ -803,7 +804,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const extra = pushLogAndNotif(prev, {
         action: 'Áp dụng lịch căng khung đề xuất',
         entity: `${appliedCount} phiếu`,
-        detail: `Tự động xếp ${appliedCount} phiếu vào ${daysTouched.size} ngày (cân đối Ca 1 & Ca 2).`,
+        detail: `Tự động xếp ${appliedCount} phiếu vào ${daysTouched.size} ngày.`,
       }, {
         title: `Đã xếp lịch căng cho ${appliedCount} phiếu`,
         message: 'Xem ngày và ca đã xếp trong Bảng kế hoạch căng khung.',

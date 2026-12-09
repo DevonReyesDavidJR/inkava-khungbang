@@ -1169,7 +1169,7 @@ export const ScheduleView: React.FC = () => {
                     Ghi chú xác nhận tạm (khi bị gián đoạn)
                   </label>
                   <div className="flex flex-wrap gap-1">
-                    {['Chèn đơn gấp', 'Chờ khung nhôm', 'Đổi ca'].map((preset) => (
+                    {['Chèn đơn gấp', 'Chờ khung nhôm', 'Chờ bản in'].map((preset) => (
                       <button
                         key={preset}
                         type="button"
@@ -1186,7 +1186,7 @@ export const ScheduleView: React.FC = () => {
                   type="text"
                   value={partialNote}
                   onChange={(e) => setPartialNote(e.target.value)}
-                  placeholder="Vd: Chèn đơn gấp máy K3, chụp tiếp phần còn lại ca sau..."
+                  placeholder="Vd: Chèn đơn gấp máy K3, chụp tiếp phần còn lại sau..."
                   className="h-9 w-full rounded-[2px] border border-ink-border bg-white px-3 text-xs text-ink-charcoal"
                 />
               </div>

@@ -77,9 +77,8 @@ function getPrepStatusLabel(req: PrepRequest): { label: string; badgeClass: stri
     };
   }
   if (req.status === 'DA_XEP') {
-    const shiftLabel = req.plannedShift === 'CA_1' ? 'Ca 1' : req.plannedShift === 'CA_2' ? 'Ca 2' : '';
     return {
-      label: `Đã xếp ${formatVnDateFull(req.plannedDate)} ${shiftLabel}`.trim(),
+      label: `Đã xếp ${formatVnDateFull(req.plannedDate)}`.trim(),
       badgeClass: 'bg-sky-100 text-sky-900',
     };
   }
@@ -435,7 +434,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
             unit: `(${sampleScheduled.reduce((s, r) => s + r.framesCount, 0)} khung)`,
             meta: (
               <span className="text-ink-muted">
-                Đã xếp theo ca căng
+                Đã xếp theo ngày
               </span>
             ),
             accentClass: 'border-t-sky-500',
@@ -994,10 +993,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                     {canSchedule && (
                       <button
                         type="button"
-                        onClick={() => scheduleRequest(r.id, TODAY, 'CA_2')}
+                        onClick={() => scheduleRequest(r.id, TODAY, 'CA_1')}
                         className="min-h-[38px] shrink-0 rounded-[2px] bg-ink-cobalt px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-ink-cobalt-hover"
                       >
-                        Xếp hôm nay (Ca 2)
+                        Xếp hôm nay
                       </button>
                     )}
                   </div>
@@ -1581,10 +1580,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                     </div>
                     <button
                       type="button"
-                      onClick={() => scheduleRequest(r.id, TODAY, 'CA_2')}
+                      onClick={() => scheduleRequest(r.id, TODAY, 'CA_1')}
                       className="min-h-[38px] shrink-0 rounded-[2px] bg-ink-cobalt px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-ink-cobalt-hover"
                     >
-                      Xếp hôm nay (Ca 2)
+                      Xếp hôm nay
                     </button>
                   </div>
                 ))

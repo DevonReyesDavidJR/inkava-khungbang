@@ -66,7 +66,7 @@ export const ROLES: Record<UserRole, RoleMeta> = {
     id: 'CANH_KHUNG_LEAD',
     label: 'Tổ trưởng phòng căng khung',
     shortLabel: 'TT Căng khung',
-    userName: 'Tổ trưởng căng khung (Ca 1)',
+    userName: 'Tổ trưởng căng khung',
     department: 'Phòng căng khung bản',
     permissionsSummary: 'Xếp & chốt kế hoạch căng, xử lý đột xuất, duyệt hủy khung NG',
   },

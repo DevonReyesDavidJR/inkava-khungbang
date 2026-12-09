@@ -722,7 +722,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 : dataSource.statusLabel}
             </span>
             <span className="px-3">Lưu lịch sử: 24 tháng</span>
-            <span className="pl-3 text-slate-200">Ca 1 · {formatVnDateFull(TODAY)}</span>
+            <span className="pl-3 text-slate-200">Ngày {formatVnDateFull(TODAY)}</span>
           </div>
         </div>
       </footer>

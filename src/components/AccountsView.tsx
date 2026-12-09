@@ -289,7 +289,7 @@ export const AccountsView: React.FC = () => {
                 required
                 value={newDisplayName}
                 onChange={(e) => setNewDisplayName(e.target.value)}
-                placeholder="vd: Tổ trưởng SX (Ca 2 · Line 1)"
+                placeholder="vd: Tổ trưởng SX (Line 1)"
                 className="h-10 w-full rounded-[2px] border border-ink-border px-3 text-sm"
               />
             </div>
