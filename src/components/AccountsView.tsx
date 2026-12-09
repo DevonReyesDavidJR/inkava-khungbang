@@ -109,9 +109,9 @@ export const AccountsView: React.FC = () => {
     setEditFlags(flags);
   };
 
-  const handleCreateSubmit = (e: React.FormEvent) => {
+  const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = createAccount({
+    const res = await createAccount({
       username: newUsername,
       password: newPassword,
       displayName: newDisplayName,
@@ -129,7 +129,7 @@ export const AccountsView: React.FC = () => {
     setCreateOpen(false);
   };
 
-  const handleSavePermissions = () => {
+  const handleSavePermissions = async () => {
     if (!editingAccount) return;
     const overrides: AccountPermissionOverrides | undefined =
       editRole === 'ADMIN'
@@ -139,7 +139,7 @@ export const AccountsView: React.FC = () => {
             ...editFlags,
           };
 
-    const res = updateAccount(editingAccount.id, {
+    const res = await updateAccount(editingAccount.id, {
       displayName: editDisplayName,
       department: editDepartment,
       role: editRole,
@@ -153,10 +153,10 @@ export const AccountsView: React.FC = () => {
     setEditingAccount(null);
   };
 
-  const handleResetPasswordSubmit = (e: React.FormEvent) => {
+  const handleResetPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resetPwdTarget) return;
-    const res = resetAccountPassword(resetPwdTarget.id, resetPwdValue);
+    const res = await resetAccountPassword(resetPwdTarget.id, resetPwdValue);
     if (!res.ok) {
       setFeedback({ type: 'error', text: res.error ?? 'Không đổi được mật khẩu.' });
       return;
@@ -439,8 +439,8 @@ export const AccountsView: React.FC = () => {
                           <>
                             <button
                               type="button"
-                              onClick={() => {
-                                const res = toggleAccountActive(acc.id);
+                              onClick={async () => {
+                                const res = await toggleAccountActive(acc.id);
                                 if (!res.ok) setFeedback({ type: 'error', text: res.error ?? 'Lỗi' });
                               }}
                               title={acc.active ? 'Khóa tài khoản' : 'Mở khóa tài khoản'}
@@ -697,9 +697,9 @@ export const AccountsView: React.FC = () => {
         title={deleteTarget ? `Xóa tài khoản "${deleteTarget.username}"?` : 'Xóa tài khoản?'}
         description="Tài khoản bị xóa sẽ không thể đăng nhập lại. Dữ liệu vận hành và nhật ký trước đó vẫn được giữ nguyên."
         confirmLabel="Xóa tài khoản"
-        onConfirm={() => {
+        onConfirm={async () => {
           if (deleteTarget) {
-            const res = deleteAccount(deleteTarget.id);
+            const res = await deleteAccount(deleteTarget.id);
             if (res.ok) {
               setFeedback({ type: 'success', text: `Đã xóa tài khoản "${deleteTarget.username}".` });
             } else {

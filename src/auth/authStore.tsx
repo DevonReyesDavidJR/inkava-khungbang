@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import type { AccountPermissionOverrides, UserAccount, UserRole } from '../types/khungban';
 import { ROLES, TODAY, formatVnDateFull } from '../data/seedData';
 import { setActivePermissionOverrides } from './permissions';
+import { getAuthToken, isServerApiMode, serverApiRequest, setAuthToken } from '../services/serverSync';
 
 const AUTH_ACCOUNTS_KEY = 'ink_p2_screenops_accounts_v2';
 const AUTH_SESSION_KEY = 'ink_p2_screenops_session_v2';
@@ -39,7 +40,7 @@ function saveLoginGuard(state: LoginGuardState): void {
 }
 
 /**
- * Pure-JS SHA-256 (works identically on HTTPS, localhost, and non-HTTPS LAN HTTP where crypto.subtle is unavailable).
+ * Pure-JS SHA-256 (used only in local offline mode; online API mode hashes on server).
  */
 function sha256Hex(message: string): string {
   const bytes = new TextEncoder().encode(message);
@@ -159,7 +160,7 @@ function createDefaultAccounts(): UserAccount[] {
   }));
 }
 
-function loadAccounts(): UserAccount[] {
+function loadLocalAccounts(): UserAccount[] {
   try {
     const raw = localStorage.getItem(AUTH_ACCOUNTS_KEY);
     if (raw) {
@@ -174,7 +175,7 @@ function loadAccounts(): UserAccount[] {
   return createDefaultAccounts();
 }
 
-function loadSessionAccountId(): string | null {
+function loadLocalSessionAccountId(): string | null {
   try {
     return localStorage.getItem(AUTH_SESSION_KEY);
   } catch {
@@ -182,20 +183,23 @@ function loadSessionAccountId(): string | null {
   }
 }
 
+export type AuthActionResult = Promise<{ ok: boolean; error?: string }>;
+
 export interface AuthContextValue {
   accounts: UserAccount[];
   currentUser: UserAccount | null;
   isAdmin: boolean;
-  login: (username: string, password: string) => { ok: boolean; error?: string };
+  authReady: boolean;
+  login: (username: string, password: string) => AuthActionResult;
   logout: () => void;
-  changeOwnPassword: (oldPassword: string, newPassword: string) => { ok: boolean; error?: string };
+  changeOwnPassword: (oldPassword: string, newPassword: string) => AuthActionResult;
   createAccount: (params: {
     username: string;
     password: string;
     displayName: string;
     department: string;
     role: UserRole;
-  }) => { ok: boolean; error?: string };
+  }) => AuthActionResult;
   updateAccount: (
     accountId: string,
     patch: {
@@ -204,51 +208,108 @@ export interface AuthContextValue {
       role?: UserRole;
       customPermissions?: AccountPermissionOverrides | undefined;
     }
-  ) => { ok: boolean; error?: string };
-  toggleAccountActive: (accountId: string) => { ok: boolean; error?: string };
-  resetAccountPassword: (accountId: string, newPassword: string) => { ok: boolean; error?: string };
-  deleteAccount: (accountId: string) => { ok: boolean; error?: string };
+  ) => AuthActionResult;
+  toggleAccountActive: (accountId: string) => AuthActionResult;
+  resetAccountPassword: (accountId: string, newPassword: string) => AuthActionResult;
+  deleteAccount: (accountId: string) => AuthActionResult;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [accounts, setAccounts] = useState<UserAccount[]>(loadAccounts);
-  const [sessionId, setSessionId] = useState<string | null>(loadSessionAccountId);
+  const apiMode = isServerApiMode();
+  const [accounts, setAccounts] = useState<UserAccount[]>(() => (apiMode ? [] : loadLocalAccounts()));
+  const [sessionId, setSessionId] = useState<string | null>(() => (apiMode ? null : loadLocalSessionAccountId()));
+  const [serverUser, setServerUser] = useState<UserAccount | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(() => !apiMode);
+
+  // Restore online session on mount in API mode
+  useEffect(() => {
+    if (!apiMode) return;
+    let cancelled = false;
+    const bootstrapOnlineAuth = async () => {
+      const token = getAuthToken();
+      if (!token) {
+        if (!cancelled) setAuthReady(true);
+        return;
+      }
+      const meRes = await serverApiRequest<{ user: UserAccount }>('/auth/me');
+      if (cancelled) return;
+      if (meRes.ok && meRes.data?.user) {
+        const u = { ...meRes.data.user, passwordHash: '' };
+        setServerUser(u);
+        if (u.role === 'ADMIN') {
+          const listRes = await serverApiRequest<{ accounts: UserAccount[] }>('/accounts');
+          if (!cancelled && listRes.ok && listRes.data?.accounts) {
+            setAccounts(listRes.data.accounts.map((a) => ({ ...a, passwordHash: '' })));
+          }
+        }
+      } else {
+        setAuthToken(null);
+        setServerUser(null);
+      }
+      if (!cancelled) setAuthReady(true);
+    };
+    bootstrapOnlineAuth();
+    return () => {
+      cancelled = true;
+    };
+  }, [apiMode]);
 
   const currentUser = useMemo(() => {
+    if (apiMode) return serverUser;
     if (!sessionId) return null;
     const found = accounts.find((a) => a.id === sessionId);
     if (!found || !found.active) return null;
     return found;
-  }, [accounts, sessionId]);
+  }, [apiMode, serverUser, accounts, sessionId]);
 
   useEffect(() => {
+    if (apiMode) return;
     try {
       localStorage.setItem(AUTH_ACCOUNTS_KEY, JSON.stringify(accounts));
     } catch {
       // ignore
     }
-  }, [accounts]);
+  }, [apiMode, accounts]);
 
   useEffect(() => {
+    if (apiMode) return;
     try {
-      if (currentUser) {
-        localStorage.setItem(AUTH_SESSION_KEY, currentUser.id);
-      } else {
-        localStorage.removeItem(AUTH_SESSION_KEY);
-      }
+      if (currentUser) localStorage.setItem(AUTH_SESSION_KEY, currentUser.id);
+      else localStorage.removeItem(AUTH_SESSION_KEY);
     } catch {
       // ignore
     }
-  }, [currentUser]);
+  }, [apiMode, currentUser]);
 
-  // Synchronize per-account permission overrides with permissions.ts
   useEffect(() => {
     setActivePermissionOverrides(currentUser?.customPermissions);
   }, [currentUser]);
 
-  const login: AuthContextValue['login'] = (username, password) => {
+  const login: AuthContextValue['login'] = async (username, password) => {
+    if (apiMode) {
+      const res = await serverApiRequest<{ token: string; user: UserAccount }>('/auth/login', {
+        method: 'POST',
+        body: { username, password },
+        withAuth: false,
+      });
+      if (!res.ok || !res.data?.token || !res.data?.user) {
+        return { ok: false, error: res.error ?? 'Đăng nhập thất bại.' };
+      }
+      setAuthToken(res.data.token);
+      const loggedInUser = { ...res.data.user, passwordHash: '' };
+      setServerUser(loggedInUser);
+      if (loggedInUser.role === 'ADMIN') {
+        const listRes = await serverApiRequest<{ accounts: UserAccount[] }>('/accounts');
+        if (listRes.ok && listRes.data?.accounts) {
+          setAccounts(listRes.data.accounts.map((a) => ({ ...a, passwordHash: '' })));
+        }
+      }
+      return { ok: true };
+    }
+
+    // Local mode
     const now = Date.now();
     const guard = loadLoginGuard();
     if (guard.lockedUntil > now) {
@@ -275,14 +336,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     const account = accounts.find((a) => a.username.toLowerCase() === cleanUser);
-    if (!account) {
-      return recordFailure();
-    }
+    if (!account) return recordFailure();
     if (!account.active) {
       return { ok: false, error: 'Tài khoản này đã bị Admin tạm khóa. Liên hệ quản trị hệ thống.' };
     }
-    const candidateHash = hashPassword(account.username, password);
-    if (candidateHash !== account.passwordHash) {
+    if (hashPassword(account.username, password) !== account.passwordHash) {
       return recordFailure();
     }
 
@@ -296,12 +354,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
+    setAuthToken(null);
+    setServerUser(null);
     setSessionId(null);
     setActivePermissionOverrides(undefined);
   };
 
-  const changeOwnPassword: AuthContextValue['changeOwnPassword'] = (oldPassword, newPassword) => {
+  const changeOwnPassword: AuthContextValue['changeOwnPassword'] = async (oldPassword, newPassword) => {
     if (!currentUser) return { ok: false, error: 'Chưa đăng nhập.' };
+    if (apiMode) {
+      const res = await serverApiRequest('/auth/password', {
+        method: 'PATCH',
+        body: { oldPassword, newPassword },
+      });
+      return res.ok ? { ok: true } : { ok: false, error: res.error };
+    }
     if (newPassword.length < 4) {
       return { ok: false, error: 'Mật khẩu mới cần tối thiểu 4 ký tự.' };
     }
@@ -315,10 +382,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { ok: true };
   };
 
-  const createAccount: AuthContextValue['createAccount'] = (params) => {
+  const createAccount: AuthContextValue['createAccount'] = async (params) => {
     if (currentUser?.role !== 'ADMIN') {
       return { ok: false, error: 'Chỉ tài khoản Admin mới có quyền tạo tài khoản.' };
     }
+    if (apiMode) {
+      const res = await serverApiRequest<{ accounts: UserAccount[] }>('/accounts', {
+        method: 'POST',
+        body: params,
+      });
+      if (!res.ok) return { ok: false, error: res.error };
+      if (res.data?.accounts) setAccounts(res.data.accounts.map((a) => ({ ...a, passwordHash: '' })));
+      return { ok: true };
+    }
+
     const rawCode = params.username.trim();
     if (!/^[A-Za-z0-9._-]{2,32}$/.test(rawCode)) {
       return { ok: false, error: 'Mã nhân viên gồm 2-32 ký tự chữ, số hoặc dấu . _ -' };
@@ -347,10 +424,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { ok: true };
   };
 
-  const updateAccount: AuthContextValue['updateAccount'] = (accountId, patch) => {
+  const updateAccount: AuthContextValue['updateAccount'] = async (accountId, patch) => {
     if (currentUser?.role !== 'ADMIN') {
       return { ok: false, error: 'Chỉ tài khoản Admin mới có quyền phân quyền.' };
     }
+    if (apiMode) {
+      const res = await serverApiRequest<{ accounts: UserAccount[] }>(`/accounts/${encodeURIComponent(accountId)}`, {
+        method: 'PATCH',
+        body: patch,
+      });
+      if (!res.ok) return { ok: false, error: res.error };
+      if (res.data?.accounts) setAccounts(res.data.accounts.map((a) => ({ ...a, passwordHash: '' })));
+      return { ok: true };
+    }
+
     const target = accounts.find((a) => a.id === accountId);
     if (!target) return { ok: false, error: 'Không tìm thấy tài khoản.' };
     if (target.isRootAdmin && patch.role && patch.role !== 'ADMIN') {
@@ -377,10 +464,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { ok: true };
   };
 
-  const toggleAccountActive: AuthContextValue['toggleAccountActive'] = (accountId) => {
+  const toggleAccountActive: AuthContextValue['toggleAccountActive'] = async (accountId) => {
     if (currentUser?.role !== 'ADMIN') {
       return { ok: false, error: 'Chỉ Admin mới có quyền khóa/mở tài khoản.' };
     }
+    if (apiMode) {
+      const res = await serverApiRequest<{ accounts: UserAccount[] }>(
+        `/accounts/${encodeURIComponent(accountId)}/toggle`,
+        { method: 'PATCH' }
+      );
+      if (!res.ok) return { ok: false, error: res.error };
+      if (res.data?.accounts) setAccounts(res.data.accounts.map((a) => ({ ...a, passwordHash: '' })));
+      return { ok: true };
+    }
+
     const target = accounts.find((a) => a.id === accountId);
     if (!target) return { ok: false, error: 'Không tìm thấy tài khoản.' };
     if (target.isRootAdmin) {
@@ -392,10 +489,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { ok: true };
   };
 
-  const resetAccountPassword: AuthContextValue['resetAccountPassword'] = (accountId, newPassword) => {
+  const resetAccountPassword: AuthContextValue['resetAccountPassword'] = async (accountId, newPassword) => {
     if (currentUser?.role !== 'ADMIN') {
       return { ok: false, error: 'Chỉ Admin mới có quyền đặt lại mật khẩu.' };
     }
+    if (apiMode) {
+      const res = await serverApiRequest<{ accounts: UserAccount[] }>(
+        `/accounts/${encodeURIComponent(accountId)}/password`,
+        { method: 'PATCH', body: { newPassword } }
+      );
+      if (!res.ok) return { ok: false, error: res.error };
+      if (res.data?.accounts) setAccounts(res.data.accounts.map((a) => ({ ...a, passwordHash: '' })));
+      return { ok: true };
+    }
+
     if (newPassword.length < 4) {
       return { ok: false, error: 'Mật khẩu mới cần tối thiểu 4 ký tự.' };
     }
@@ -408,10 +515,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { ok: true };
   };
 
-  const deleteAccount: AuthContextValue['deleteAccount'] = (accountId) => {
+  const deleteAccount: AuthContextValue['deleteAccount'] = async (accountId) => {
     if (currentUser?.role !== 'ADMIN') {
       return { ok: false, error: 'Chỉ Admin mới có quyền xóa tài khoản.' };
     }
+    if (apiMode) {
+      const res = await serverApiRequest<{ accounts: UserAccount[] }>(
+        `/accounts/${encodeURIComponent(accountId)}`,
+        { method: 'DELETE' }
+      );
+      if (!res.ok) return { ok: false, error: res.error };
+      if (res.data?.accounts) setAccounts(res.data.accounts.map((a) => ({ ...a, passwordHash: '' })));
+      return { ok: true };
+    }
+
     const target = accounts.find((a) => a.id === accountId);
     if (!target) return { ok: false, error: 'Không tìm thấy tài khoản.' };
     if (target.isRootAdmin) {
@@ -428,6 +545,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     accounts,
     currentUser,
     isAdmin: currentUser?.role === 'ADMIN',
+    authReady,
     login,
     logout,
     changeOwnPassword,

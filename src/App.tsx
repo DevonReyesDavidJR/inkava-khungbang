@@ -39,7 +39,7 @@ const ViewLoadingFallback: React.FC = () => (
 );
 
 const AppContent: React.FC = () => {
-  const { currentUser, isAdmin } = useAuth();
+  const { currentUser, isAdmin, authReady } = useAuth();
   const { currentRole, setCurrentRole } = useKhungBan();
 
   // Keep operational role strictly locked to authenticated user's role
@@ -81,6 +81,16 @@ const AppContent: React.FC = () => {
       }
     }
   }, [effectiveRole, perms.defaultTab, perms.allowedTabs, activeTab]);
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-ink-paper flex items-center justify-center p-6">
+        <div className="rounded-[2px] border border-ink-border bg-white px-5 py-4 text-sm font-medium text-ink-muted">
+          Đang kết nối máy chủ hệ thống...
+        </div>
+      </div>
+    );
+  }
 
   if (!currentUser) {
     return <LoginView />;

@@ -1,13 +1,30 @@
 services:
+  inkava-screen-ops-api:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    container_name: inkava-screen-ops-api
+    environment:
+      PORT: "8000"
+      DATA_DIR: /data
+      INITIAL_ADMIN_USER: ${INITIAL_ADMIN_USER:-inkava}
+      INITIAL_ADMIN_PASS: ${INITIAL_ADMIN_PASS:-inkava}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+    volumes:
+      - ./server-data:/data
+    restart: unless-stopped
+
   inkava-screen-ops:
     build:
       context: .
       dockerfile: Dockerfile
       args:
-        VITE_DATA_MODE: ${VITE_DATA_MODE:-local}
+        VITE_DATA_MODE: ${VITE_DATA_MODE:-api}
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api/v1/screen-ops}
         VITE_SYNC_INTERVAL_SEC: ${VITE_SYNC_INTERVAL_SEC:-10}
     container_name: inkava-screen-ops
+    depends_on:
+      - inkava-screen-ops-api
     ports:
       - "${APP_PORT:-8080}:8080"
     restart: unless-stopped

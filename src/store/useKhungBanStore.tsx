@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppNotification,
   AuditLogEntry,
@@ -26,6 +26,9 @@ import {
 import type { SampleExcelRow, SampleParseMeta } from '../utils/excelUtils';
 import { getNewKehoachDemandOrders, type KehoachDemandImport } from '../services/kehoachApi';
 import { getPermissions } from '../auth/permissions';
+import { useAuth } from '../auth/authStore';
+import { getDataSourceInfo } from '../services/dataAdapter';
+import { isServerApiMode, serverApiRequest } from '../services/serverSync';
 import { getVietnamDate, suggestPrepSchedule, type PrepAssignment } from '../utils/prepSchedule';
 
 const STORAGE_KEY = 'ink_p2_khung_ban_v08_live_data';
@@ -222,8 +225,16 @@ function getNewSampleRows(requests: PrepRequest[], rows: SampleExcelRow[], forma
 }
 
 export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { currentUser } = useAuth();
+  const apiMode = isServerApiMode();
   const [state, setState] = useState<KhungBanState>(loadInitialState);
 
+  const serverVersionRef = useRef<number>(0);
+  const hydratedRef = useRef<boolean>(!apiMode);
+  const applyingRemoteRef = useRef<boolean>(false);
+  const lastSavedJsonRef = useRef<string>('');
+
+  // Persist locally as cache / offline fallback
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -231,6 +242,69 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       // ignore quota errors
     }
   }, [state]);
+
+  // Online Server Sync: initial hydrate + periodic polling (when VITE_DATA_MODE=api)
+  useEffect(() => {
+    if (!apiMode || !currentUser) return;
+    let cancelled = false;
+    const { syncIntervalSec } = getDataSourceInfo();
+
+    const pullRemoteState = async () => {
+      if (document.hidden && hydratedRef.current) return;
+      const res = await serverApiRequest<{
+        version: number;
+        updatedAt: string | null;
+        state: Omit<KhungBanState, 'currentRole'> | null;
+      }>('/state');
+      if (cancelled || !res.ok || !res.data) return;
+
+      const { version, state: remoteState } = res.data;
+      if (remoteState && version > serverVersionRef.current) {
+        serverVersionRef.current = version;
+        applyingRemoteRef.current = true;
+        lastSavedJsonRef.current = JSON.stringify(remoteState);
+        setState((prev) => ({
+          ...prev,
+          ...remoteState,
+          currentRole: prev.currentRole,
+        }));
+      }
+      hydratedRef.current = true;
+    };
+
+    pullRemoteState();
+    const timer = window.setInterval(pullRemoteState, Math.max(5, syncIntervalSec) * 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [apiMode, currentUser]);
+
+  // Online Server Sync: debounced PUT on local operational edits
+  useEffect(() => {
+    if (!apiMode || !currentUser || !hydratedRef.current) return;
+    if (applyingRemoteRef.current) {
+      applyingRemoteRef.current = false;
+      return;
+    }
+
+    const { currentRole: _omitRole, ...persistable } = state;
+    const serialized = JSON.stringify(persistable);
+    if (serialized === lastSavedJsonRef.current) return;
+
+    const timer = window.setTimeout(async () => {
+      const res = await serverApiRequest<{ version: number }>('/state', {
+        method: 'PUT',
+        body: { state: persistable },
+      });
+      if (res.ok && res.data) {
+        serverVersionRef.current = Math.max(serverVersionRef.current, res.data.version);
+        lastSavedJsonRef.current = serialized;
+      }
+    }, 450);
+
+    return () => window.clearTimeout(timer);
+  }, [apiMode, currentUser, state]);
 
   const pushLogAndNotif = (
     prev: KhungBanState,

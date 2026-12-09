@@ -7,16 +7,23 @@ export const LoginView: React.FC = () => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = login(username, password);
-    if (!res.ok) {
-      setError(res.error ?? 'Đăng nhập thất bại.');
-      return;
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      const res = await login(username, password);
+      if (!res.ok) {
+        setError(res.error ?? 'Đăng nhập thất bại.');
+        return;
+      }
+      setError(null);
+    } finally {
+      setSubmitting(false);
     }
-    setError(null);
   };
 
   return (
@@ -118,10 +125,11 @@ export const LoginView: React.FC = () => {
 
               <button
                 type="submit"
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[2px] bg-ink-cobalt px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-ink-cobalt-hover"
+                disabled={submitting}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[2px] bg-ink-cobalt px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-ink-cobalt-hover disabled:opacity-60"
               >
                 <SignIn size={17} weight="bold" aria-hidden="true" />
-                Đăng nhập
+                {submitting ? 'Đang xác thực...' : 'Đăng nhập'}
               </button>
 
               <p className="pt-1 text-center text-xs text-ink-muted">
