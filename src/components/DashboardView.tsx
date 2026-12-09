@@ -14,7 +14,7 @@ import {
   PlugsConnected,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
-import { addIsoDays, formatVnDateFull, ROLES, TODAY } from '../data/seedData';
+import { buildWeekDays, formatVnDateFull, ROLES, TODAY } from '../data/seedData';
 import { MOTION, useReducedMotion } from '../motion/motionTokens';
 import { LOAD_BAR_THRESHOLD_LABEL, TechLoadBar } from './TechLoadBar';
 import { getPermissions } from '../auth/permissions';
@@ -155,14 +155,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
   const canhKhungDisposals = [...pendingNgDisposals, ...awaitingStripDisposals];
   const sxDisposals = [...awaitingStripDisposals, ...pendingNgDisposals.filter((d) => d.requestedRole === 'SX_LEAD')];
 
-  // Demands & SX readiness (including 7-day weekly production plan)
+  // Demands & SX readiness (T2 - T7 weekly plan; CN only when scheduled overtime)
   const activeDemands = demands.filter((d) => !d.orderCancelled);
-  const weekEndDate = addIsoDays(TODAY, 6);
+  const activeDemandDates = new Set(activeDemands.map((d) => d.productionDate || d.neededDate).filter(Boolean));
+  const sxWeekDays = buildWeekDays(TODAY, activeDemandDates);
+  const weekStartDate = sxWeekDays[0]?.date ?? TODAY;
+  const weekEndDate = sxWeekDays[sxWeekDays.length - 1]?.date ?? TODAY;
   const weeklyDemands = activeDemands
     .filter((d) => {
       const target = d.productionDate || d.neededDate;
       if (!target) return true;
-      return target >= TODAY && target <= weekEndDate;
+      return target >= weekStartDate && target <= weekEndDate;
     })
     .sort((a, b) => (a.productionDate || a.neededDate || '9999-99-99').localeCompare(b.productionDate || b.neededDate || '9999-99-99'));
   const uncheckedDemands = activeDemands.filter((d) =>
@@ -330,7 +333,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
             unit: 'mã hàng',
             meta: (
               <span className="text-ink-muted">
-                {formatVnDateFull(TODAY)} - {formatVnDateFull(weekEndDate)}
+                T2 - T7 ({formatVnDateFull(weekStartDate)} - {formatVnDateFull(weekEndDate)})
               </span>
             ),
             accentClass: 'border-t-ink-cobalt',
@@ -1081,7 +1084,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                     Kế hoạch SX tuần này ({weeklyDemands.length} mã)
                   </h2>
                   <p className="text-[11px] text-ink-muted">
-                    Từ {formatVnDateFull(TODAY)} đến {formatVnDateFull(weekEndDate)} · {weeklyUncheckedDemands.length} mã chưa kiểm khung
+                    T2 - T7 ({formatVnDateFull(weekStartDate)} - {formatVnDateFull(weekEndDate)}) · {weeklyUncheckedDemands.length} mã chưa kiểm khung
                   </p>
                 </div>
                 <button

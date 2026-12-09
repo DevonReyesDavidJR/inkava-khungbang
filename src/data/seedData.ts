@@ -27,18 +27,49 @@ export function addIsoDays(isoDate: string, offset: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
-export function buildWeekDays(startIso: string, count = 7): Array<{ date: string; shortLabel: string; fullLabel: string }> {
-  return Array.from({ length: count }, (_, idx) => {
-    const date = addIsoDays(startIso, idx);
-    const [y, m, d] = date.split('-').map(Number);
-    const weekday = WEEKDAY_LABELS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
-    const prefix = idx === 0 ? 'Hôm nay' : idx === 1 ? 'Ngày mai' : weekday;
-    return {
+export function getIsoWeekday(isoDate: string): number {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0 = CN, 1 = T2 ... 6 = T7
+}
+
+export function getWeekMonday(isoDate: string): string {
+  const dow = getIsoWeekday(isoDate);
+  const diffToMonday = dow === 0 ? -6 : 1 - dow;
+  return addIsoDays(isoDate, diffToMonday);
+}
+
+export function buildWeekDays(
+  refIso: string,
+  scheduledDates?: Set<string>
+): Array<{ date: string; shortLabel: string; fullLabel: string; isSundayOvertime?: boolean }> {
+  const monday = getWeekMonday(refIso);
+  const shortDayNames = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+  const days: Array<{ date: string; shortLabel: string; fullLabel: string; isSundayOvertime?: boolean }> = [];
+
+  // T2 -> T7 (offsets 0..5)
+  for (let i = 0; i < 6; i++) {
+    const date = addIsoDays(monday, i);
+    const dow = getIsoWeekday(date);
+    const prefix = date === TODAY ? 'Hôm nay' : shortDayNames[dow];
+    days.push({
       date,
       shortLabel: `${prefix} (${formatVnDateShort(date)})`,
-      fullLabel: `${prefix} (${formatVnDateFull(date)})`,
-    };
-  });
+      fullLabel: `${WEEKDAY_LABELS[dow]} (${formatVnDateFull(date)})`,
+    });
+  }
+
+  // CN (offset 6): chỉ hiển thị khi kế hoạch có xếp tăng ca ngày CN
+  const sunday = addIsoDays(monday, 6);
+  if (scheduledDates?.has(sunday)) {
+    days.push({
+      date: sunday,
+      shortLabel: `CN tăng ca (${formatVnDateShort(sunday)})`,
+      fullLabel: `Chủ Nhật tăng ca (${formatVnDateFull(sunday)})`,
+      isSundayOvertime: true,
+    });
+  }
+
+  return days;
 }
 
 export function formatVnDateShort(isoDate: string): string {
@@ -57,20 +88,24 @@ export function formatVnDateFull(isoDate?: string | null): string {
 }
 
 export function buildRollingDays(startIso: string, count = 5): DayCapacityConfig[] {
-  return Array.from({ length: count }, (_, idx) => {
-    const date = addIsoDays(startIso, idx);
+  const result: DayCapacityConfig[] = [];
+  let offset = 0;
+  while (result.length < count) {
+    const date = addIsoDays(startIso, offset);
+    offset += 1;
+    const dow = getIsoWeekday(date);
+    if (dow === 0) continue; // Nghỉ Chủ Nhật (chỉ xếp T2 -> T7)
     const short = formatVnDateFull(date);
-    const [y, m, d] = date.split('-').map(Number);
-    const weekday = WEEKDAY_LABELS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
-    const prefix = idx === 0 ? 'Hôm nay' : idx === 1 ? 'Ngày mai' : weekday;
-    return {
+    const prefix = date === startIso ? 'Hôm nay' : result.length === 1 && offset <= 2 ? 'Ngày mai' : WEEKDAY_LABELS[dow];
+    result.push({
       date,
       label: `${prefix} (${short})`,
       baseCapacity: 50,
       overtimeApproved: false,
       overtimeCapacity: 60,
-    };
-  });
+    });
+  }
+  return result;
 }
 
 export const TODAY = getVietnamDate();

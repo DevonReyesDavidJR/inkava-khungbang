@@ -14,7 +14,7 @@ import {
   Siren,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
-import { addIsoDays, buildWeekDays, formatVnDateFull, TODAY } from '../data/seedData';
+import { buildWeekDays, formatVnDateFull, TODAY } from '../data/seedData';
 import { DemandOrder, GroupSizeDemand } from '../types/khungban';
 import { getPermissions } from '../auth/permissions';
 import { FeatureIcon } from './FeatureIcon';
@@ -97,13 +97,20 @@ export const InspectionView: React.FC = () => {
     }
   };
 
-  const weekEnd = addIsoDays(TODAY, 6);
-  const weekDays = buildWeekDays(TODAY, 7);
+  const scheduledDateSet = new Set(
+    demands
+      .filter((d) => !d.orderCancelled)
+      .map((d) => d.productionDate || d.neededDate)
+      .filter(Boolean)
+  );
+  const weekDays = buildWeekDays(TODAY, scheduledDateSet);
+  const weekStart = weekDays[0]?.date ?? TODAY;
+  const weekEnd = weekDays[weekDays.length - 1]?.date ?? TODAY;
 
   const isInThisWeek = (d: DemandOrder) => {
     const target = d.productionDate || d.neededDate;
     if (!target) return true;
-    return target >= TODAY && target <= weekEnd;
+    return target >= weekStart && target <= weekEnd;
   };
 
   const weeklyDemands = demands.filter((d) => !d.orderCancelled && isInThisWeek(d));
@@ -145,7 +152,7 @@ export const InspectionView: React.FC = () => {
             Lịch SX tuần này &amp; kiểm khung tại kho
           </h1>
           <p className="text-xs sm:text-sm text-ink-muted">
-            Xem trước các mã lên máy tuần này ({formatVnDateFull(TODAY)} - {formatVnDateFull(weekEnd)}) từ Kế hoạch để chủ động đi kiểm khung và báo phòng bảng sớm.
+            Lịch tuần T2 - T7 ({formatVnDateFull(weekStart)} - {formatVnDateFull(weekEnd)}, nghỉ CN trừ khi tăng ca) từ Kế hoạch để chủ động đi kiểm khung và báo phòng bảng sớm.
           </p>
         </div>
       </div>
@@ -219,9 +226,9 @@ export const InspectionView: React.FC = () => {
           </div>
         </div>
 
-        {/* 7-Day Weekly Production Strip */}
+        {/* Weekly Production Strip (T2 - T7, CN only when scheduled overtime) */}
         {filterMode === 'THIS_WEEK' && (
-          <div className="grid grid-cols-2 gap-1.5 border-t border-ink-border pt-3 sm:grid-cols-4 lg:grid-cols-7">
+          <div className={`grid grid-cols-2 gap-1.5 border-t border-ink-border pt-3 sm:grid-cols-3 ${weekDays.length === 7 ? 'lg:grid-cols-7' : 'lg:grid-cols-6'}`}>
             {weekDays.map((wd) => {
               const dayOrders = weeklyDemands.filter((d) => (d.productionDate || d.neededDate) === wd.date);
               const dayUnchecked = dayOrders.filter((d) =>
