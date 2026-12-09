@@ -133,6 +133,15 @@ interface KhungBanContextValue extends KhungBanState {
     adHocReason: string;
     note?: string;
   }) => void;
+  createSampleRequest: (params: {
+    styleCode: string;
+    customer: string;
+    machine: string;
+    framesCount: number;
+    neededDate: string;
+    urgent: boolean;
+    note?: string;
+  }) => void;
   // F-KB-06: Disposal & Frame shortage alert
   reportFrameShortageToPlanner: (params: {
     machineTech: string;
@@ -1749,6 +1758,63 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
+  const createSampleRequest: KhungBanContextValue['createSampleRequest'] = (params) => {
+    setState((prev) => {
+      const id = nextUid('MAU');
+      const count = Math.max(1, Math.round(params.framesCount || 1));
+      const plannedDate = params.urgent
+        ? prev.days[0]?.date ?? params.neededDate
+        : params.neededDate || prev.days[0]?.date;
+
+      const newReq: PrepRequest = {
+        id,
+        styleCode: params.styleCode,
+        poNumber: 'ĐỀ NGHỊ MẪU',
+        customer: params.customer || 'Khách mẫu',
+        artworkCode: params.note || params.styleCode,
+        machine: params.machine || 'Oval',
+        type: 'MAU',
+        groupSize: `Mẫu (${count} khung)`,
+        selectedLayers: Array.from({ length: count }, (_, idx) => `Khung mẫu #${String(idx + 1).padStart(2, '0')}`),
+        framesCount: count,
+        productionDate: params.neededDate,
+        neededDate: params.neededDate,
+        urgent: params.urgent,
+        note: params.note,
+        status: 'DA_XEP',
+        plannedDate,
+        plannedShift: 'CA_1',
+        createdBy: ROLES[prev.currentRole].userName,
+        createdAt: nowStr(),
+        artworkLocked: true,
+      };
+
+      const extra = pushLogAndNotif(
+        prev,
+        {
+          action: params.urgent ? 'Đề nghị chụp mẫu KHẨN' : 'Đề nghị chụp mẫu mới',
+          entity: `${id} / ${params.styleCode}`,
+          detail: `${count} khung mẫu (${params.machine}) - cần ngày ${formatVnDateFull(params.neededDate)}.`,
+        },
+        {
+          title: params.urgent
+            ? `MẪU KHẨN: ${params.styleCode} (${count} khung)`
+            : `Đề nghị chụp mẫu: ${params.styleCode} (${count} khung)`,
+          message: `${ROLES[prev.currentRole].userName} gửi đề nghị chụp ${count} khung mẫu (${params.machine}), cần ngày ${formatVnDateFull(params.neededDate)}.`,
+          severity: params.urgent ? 'CRITICAL' : 'INFO',
+          targetRoles: ['CANH_KHUNG_LEAD', 'PLANNER'],
+          category: params.urgent ? 'AD_HOC' : 'PROGRESS',
+        }
+      );
+
+      return {
+        ...prev,
+        requests: [newReq, ...prev.requests],
+        ...extra,
+      };
+    });
+  };
+
   const value: KhungBanContextValue = {
     ...state,
     shortageAlerts: state.shortageAlerts ?? [],
@@ -1767,6 +1833,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     toggleDayOvertime,
     updateSettings,
     createAdHocRequest,
+    createSampleRequest,
     reportFrameShortageToPlanner,
     approveShortageProposal,
     resolveShortageAlert,

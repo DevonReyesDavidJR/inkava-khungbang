@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import {
@@ -12,6 +12,7 @@ import {
   ClipboardText,
   ChartBar,
   PlugsConnected,
+  Sparkle,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { buildWeekDays, formatVnDateFull, ROLES, TODAY } from '../data/seedData';
@@ -21,6 +22,7 @@ import { getPermissions } from '../auth/permissions';
 import { FeatureIcon } from './FeatureIcon';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { TodayShootSuggestions } from './TodayShootSuggestions';
+import { SampleRequestModal } from './SampleRequestModal';
 import type { DisposalRequest, PrepRequest, UserRole } from '../types/khungban';
 
 gsap.registerPlugin(useGSAP);
@@ -108,6 +110,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
     scheduleRequest,
   } = useKhungBan();
 
+  const [sampleModalOpen, setSampleModalOpen] = useState(false);
   const perms = getPermissions(currentRole);
   const canApproveOT = perms.canApproveOvertime;
   const headerCopy = ROLE_DASHBOARD_COPY[currentRole];
@@ -604,6 +607,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {currentRole === 'SAMPLE_TEAM' && (
+            <button
+              type="button"
+              onClick={() => setSampleModalOpen(true)}
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-4 py-2 text-xs sm:text-sm font-bold text-white transition-colors hover:bg-ink-cobalt-hover"
+            >
+              <Sparkle size={16} weight="fill" aria-hidden="true" />
+              Đề nghị mẫu
+            </button>
+          )}
           {perms.canCreateAdHoc && (
             <button
               type="button"
@@ -1328,93 +1341,137 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
         </section>
       )}
 
-      {/* 4. SAMPLE_TEAM: Screen Room Confirmation Tracker (API managed exclusively by Admin) */}
-      {currentRole === 'SAMPLE_TEAM' && (
-        <div className="space-y-5">
-          <section className="rounded-xl border border-ink-border bg-white shadow-2xs overflow-hidden">
-            <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
-              <div>
-                <h2 className="text-sm font-bold text-ink-charcoal">
-                  Xác nhận chụp mẫu từ Phòng bản ({sampleRequests.length} mã)
-                </h2>
-                <p className="text-xs text-ink-muted">
-                  Chỉ hiển thị các khung mẫu của Phòng mẫu - tự động cập nhật ngay khi Phòng bản xác nhận chụp xong.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('schedule')}
-                className="ink-link-arrow inline-flex items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
-              >
-                Xem chi tiết chụp mẫu <ArrowRight size={14} aria-hidden="true" />
-              </button>
-            </div>
-            <div className="divide-y divide-slate-100">
-              {sampleRequests.length === 0 ? (
-                <div className="p-6 text-center text-sm text-ink-muted">
-                  <EmptyFrameIllustration compact />
-                  Chưa có khung mẫu nào được đồng bộ từ API hệ thống (do Admin quản lý).
+      {/* 4. SAMPLE_TEAM: Pending Sample Requests waiting for Screen Room confirmation */}
+      {currentRole === 'SAMPLE_TEAM' && (() => {
+        const pendingSamples = sampleRequests
+          .filter((r) => r.status !== 'DA_XONG')
+          .sort((a, b) => Number(b.urgent) - Number(a.urgent) || a.neededDate.localeCompare(b.neededDate));
+
+        return (
+          <div className="space-y-5">
+            <section className="rounded-xl border border-ink-border bg-white shadow-2xs overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border px-4 py-3">
+                <div>
+                  <h2 className="text-sm font-bold text-ink-charcoal">
+                    Mẫu đang chờ (Pending) đợi Phòng bản xác nhận ({pendingSamples.length} mã)
+                  </h2>
+                  <p className="text-xs text-ink-muted">
+                    Các mẫu khẩn được ưu tiên lên đầu - tự động chuyển sang Đã xác nhận ngay khi Phòng bản chụp xong.
+                  </p>
                 </div>
-              ) : (
-                sampleRequests.map((r) => {
-                  const doneCount = r.status === 'DA_XONG' ? r.framesCount : (r.completedFrameIndices?.length ?? 0);
-                  const isDone = r.status === 'DA_XONG';
-                  const isPartial = !isDone && doneCount > 0;
-                  return (
+                <button
+                  type="button"
+                  onClick={() => setSampleModalOpen(true)}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-ink-cobalt px-3.5 py-1.5 text-xs font-bold text-white hover:bg-ink-cobalt-hover"
+                >
+                  <Sparkle size={14} weight="fill" aria-hidden="true" />
+                  + Đề nghị mẫu
+                </button>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {pendingSamples.length === 0 ? (
+                  <div className="p-8 text-center text-sm text-ink-muted space-y-1.5">
+                    <EmptyFrameIllustration compact />
+                    <div className="font-semibold text-ink-charcoal">
+                      Hiện không có mẫu nào đang chờ Phòng bản xác nhận.
+                    </div>
+                    <p className="text-xs text-ink-muted">
+                      Bấm <strong>Đề nghị mẫu</strong> để gửi yêu cầu chụp mẫu mới (hoặc chờ dữ liệu đồng bộ từ API).
+                    </p>
+                  </div>
+                ) : (
+                  pendingSamples.map((r) => {
+                    const doneCount = r.completedFrameIndices?.length ?? 0;
+                    const isPartial = doneCount > 0;
+                    return (
+                      <div
+                        key={r.id}
+                        className={`flex flex-col gap-2 border-l-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
+                          r.urgent ? 'border-l-red-600 bg-red-50/35' : 'border-l-amber-500'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-950">
+                              Pending
+                            </span>
+                            {r.urgent && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                                <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
+                              </span>
+                            )}
+                            <span className="font-mono text-sm font-bold text-ink-charcoal">{r.styleCode}</span>
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                              {r.machine}
+                            </span>
+                            <span className="font-mono text-xs font-bold text-ink-cobalt tabular-nums">
+                              {doneCount}/{r.framesCount} khung
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-xs text-ink-muted">
+                            {r.customer}
+                            {r.note ? ` · ${r.note}` : ''} · Cần ngày{' '}
+                            <span className="font-mono font-semibold text-ink-charcoal">
+                              {formatVnDateFull(r.neededDate)}
+                            </span>
+                          </div>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                            isPartial ? 'bg-amber-100 text-amber-950' : 'bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          {isPartial
+                            ? `Phòng bản đang chụp (${doneCount}/${r.framesCount})`
+                            : 'Đợi Phòng bản xác nhận'}
+                        </span>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </section>
+
+            {sampleDone.length > 0 && (
+              <section className="rounded-xl border border-ink-border bg-white shadow-2xs overflow-hidden">
+                <div className="border-b border-ink-border px-4 py-3">
+                  <h2 className="text-sm font-bold text-emerald-900">
+                    Phòng bản đã xác nhận xong ({sampleDone.length} mã)
+                  </h2>
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {sampleDone.map((r) => (
                     <div
                       key={r.id}
-                      className={`flex flex-col gap-2 border-l-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
-                        isDone
-                          ? 'border-l-emerald-600 bg-emerald-50/25'
-                          : r.urgent
-                            ? 'border-l-red-600 bg-red-50/30'
-                            : 'border-l-amber-500'
-                      }`}
+                      className="flex flex-col gap-1.5 border-l-2 border-l-emerald-600 bg-emerald-50/20 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-950">
-                            Mẫu
-                          </span>
-                          {r.urgent && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white">
-                              <Lightning size={11} weight="fill" aria-hidden="true" /> Gấp
-                            </span>
-                          )}
                           <span className="font-mono text-sm font-bold text-ink-charcoal">{r.styleCode}</span>
-                          <span className="text-xs text-slate-600">{r.groupSize}</span>
-                          <span className="font-mono text-xs font-bold text-ink-cobalt tabular-nums">
-                            {doneCount}/{r.framesCount} khung
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                            {r.machine}
+                          </span>
+                          <span className="font-mono text-xs font-bold text-emerald-800">
+                            {r.framesCount}/{r.framesCount} khung
                           </span>
                         </div>
-                        <div className="mt-0.5 text-xs text-ink-muted">
-                          {r.customer} · {r.artworkCode} · {r.machine} · Cần trước{' '}
-                          <span className="font-mono font-semibold text-ink-charcoal">{formatVnDateFull(r.neededDate)}</span>
+                        <div className="text-xs text-ink-muted">
+                          {r.customer} · Cần ngày {formatVnDateFull(r.neededDate)}
                         </div>
                       </div>
-                      <span
-                        className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${
-                          isDone
-                            ? 'bg-emerald-100 text-emerald-900'
-                            : isPartial
-                              ? 'bg-amber-100 text-amber-950'
-                              : 'bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        {isDone
-                          ? 'Phòng bản đã xác nhận xong'
-                          : isPartial
-                            ? `Đang chụp (${doneCount}/${r.framesCount})`
-                            : 'Chờ Phòng bản chụp'}
+                      <span className="shrink-0 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-900">
+                        Đã xác nhận xong
                       </span>
                     </div>
-                  );
-                })
-              )}
-            </div>
-          </section>
-        </div>
-      )}
+                  ))}
+                </div>
+              </section>
+            )}
+
+            <SampleRequestModal open={sampleModalOpen} onClose={() => setSampleModalOpen(false)} />
+          </div>
+        );
+      })()}
 
       {/* 5. MANAGER: Bottlenecks & Alerts + Summary by Work Order Type */}
       {currentRole === 'MANAGER' && (
