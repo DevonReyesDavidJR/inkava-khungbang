@@ -34,7 +34,7 @@ import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { getPermissions } from '../auth/permissions';
 import { useFocusTrap } from '../motion/motionTokens';
 import { getPrepPriority } from '../utils/prepSchedule';
-import { findKehoachAssignmentsForStyle, getFrameApprovalVersion, getKehoachPlannedMachineLabel, getKehoachTechnology, isKehoachChecklistMissing, isKehoachFrameOutOfPlan } from '../services/kehoachApi';
+import { findKehoachAssignmentsForStyle, getFrameApprovalVersion, getKehoachPlannedMachineLabel, getKehoachTechnology } from '../services/kehoachApi';
 
 interface ItemizedFrame {
   globalIndex: number;
@@ -302,8 +302,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     label: string;
   }
 
-  const approvalUnavailable = (req: PrepRequest) => isKehoachChecklistMissing(req) ||
-    isKehoachFrameOutOfPlan(req, kehoachAssignments, Boolean(realtimeSync.error));
+  // Approval happens on the system; API only pulls data, never blocks approval of loaded requests.
+  const approvalUnavailable = (req: PrepRequest) => req.framesCount <= 0;
 
   const buildGroupModalItems = (group: StyleRequestGroup): ModalFrameItem[] => {
     const items: ModalFrameItem[] = [];
@@ -1607,45 +1607,16 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         </>
       )}
 
-      {frameList && (() => {
-        const dialogAssignments = findKehoachAssignmentsForStyle(kehoachAssignments, frameList.ref);
-        const dialogReqIds = new Set(dialogAssignments.map((entry) => entry.requestId).filter(Boolean));
-        const dialogRequests = frameListGroup
-          ? frameListGroup.requests.filter((request) => request.status === 'DA_XEP' && !request.orderCancelled)
-          : syncedRequests.filter((request) => !request.orderCancelled && request.status !== 'DA_XONG' && dialogReqIds.has(request.id));
-        const canApproveFromDialog = canConfirmFrames && dialogRequests.length > 0;
-        return (
-          <KehoachFrameListDialog
-            key={frameList.ref}
-            styleCode={frameList.ref}
-            requests={dialogRequests}
-            approvalTechnology={frameListGroup ? getKehoachTechnology(frameListGroup.machineTech) : undefined}
-            samples={frameListGroup?.requests.filter((request) => request.type === 'MAU').map((request) => ({
-              customer: request.customer, technology: request.machine, neededDate: request.neededDate,
-            }))}
-            onClose={closeFrameList}
-            onApprove={canApproveFromDialog ? (requestIds) => {
-              const members = new Set(requestIds);
-              const latest = syncedRequests.filter((req) => members.has(req.id) && req.status !== 'DA_XONG' && !req.orderCancelled);
-              const assignments = dialogAssignments.filter((entry) => entry.requestId && members.has(entry.requestId));
-              closeFrameList();
-              if (latest.length > 0) {
-                const machines = [...new Set(assignments.flatMap((entry) => entry.machine ? [entry.machine] : []))];
-                const baseGroup = frameListGroup ?? groupRequestsByStyle(latest, false)[0];
-                if (baseGroup) {
-                  openConfirmGroupModal({
-                    ...baseGroup,
-                    styleCode: frameList.ref,
-                    machineTech: assignments[0]?.technologyLabel || baseGroup.machineTech,
-                    machines: machines.length ? machines : baseGroup.machines,
-                    requests: latest,
-                  });
-                }
-              }
-            } : undefined}
-          />
-        );
-      })()}
+      {frameList && (
+        <KehoachFrameListDialog
+          key={frameList.ref}
+          styleCode={frameList.ref}
+          samples={frameListGroup?.requests.filter((request) => request.type === 'MAU').map((request) => ({
+            customer: request.customer, technology: request.machine, neededDate: request.neededDate,
+          }))}
+          onClose={closeFrameList}
+        />
+      )}
 
       {/* Frame Checklist Confirmation Modal for Screen Room Lead - Shows ALL Frames in Style Code */}
       {confirmingGroup && (

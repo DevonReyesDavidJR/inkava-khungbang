@@ -34,7 +34,6 @@ import {
   mapKhungCanChupToDemandOrders,
   mapKhungCanChupToPrepRequests,
   mergeKehoachRequestProgress,
-  isKehoachChecklistMissing,
   isKehoachFrameOutOfPlan,
   findKehoachAssignmentsForStyle,
   getFrameApprovalVersion,
@@ -494,15 +493,31 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             };
           });
 
-          // Automatically schedule newly arrived unshot frames across the 5-day window (Ca 1 / Ca 2)
-          const loadsBeforeAuto = getDayLoadSummaries(prev.days, combinedReqs, prev.settings.sampleMaxPercent);
+          // Keep 1-to-1 sync with Planning API: any KCC-REQ actively scheduled by Planning API
+          // goes straight onto its exact API date (never pushed 4 days later by suggestPrepSchedule).
           const assignedFrameIds = new Set(assignments.flatMap((assignment) => assignment.requestId ? [assignment.requestId] : []));
-          const availableForAutoPlan = combinedReqs.filter((request) =>
-            !request.id.startsWith('KCC-REQ:') || (incomingReqIds.has(request.id) && assignedFrameIds.has(request.id)));
+          const apiPlacedReqs: PrepRequest[] = combinedReqs.map((r) => {
+            if (!r.id.startsWith('KCC-REQ:') || !assignedFrameIds.has(r.id) || r.status === 'DA_XONG') return r;
+            const apiDate = r.neededDate || r.productionDate || getVietnamDate();
+            // If previously auto-pushed past the actual API production date (or still waiting), snap back to exact API date
+            if (r.status === 'CHO_XEP' || !r.plannedDate || r.plannedDate > apiDate) {
+              return {
+                ...r,
+                status: 'DA_XEP',
+                plannedDate: apiDate,
+                plannedShift: 'CA_1',
+              };
+            }
+            return r;
+          });
+
+          // Automatically schedule remaining non-API waiting requests (Mẫu / kiểm kho / đột xuất)
+          const loadsBeforeAuto = getDayLoadSummaries(prev.days, apiPlacedReqs, prev.settings.sampleMaxPercent);
+          const availableForAutoPlan = apiPlacedReqs.filter((request) => !request.id.startsWith('KCC-REQ:'));
           const autoPlan = suggestPrepSchedule(availableForAutoPlan, loadsBeforeAuto, getVietnamDate());
           const autoById = new Map(autoPlan.assignments.map((a) => [a.requestId, a]));
 
-          const finalReqs: PrepRequest[] = combinedReqs.map((r) => {
+          const finalReqs: PrepRequest[] = apiPlacedReqs.map((r) => {
             if (r.status !== 'CHO_XEP') return r;
             const assigned = autoById.get(r.id);
             if (assigned) {
@@ -511,16 +526,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 status: 'DA_XEP',
                 plannedDate: assigned.date,
                 plannedShift: assigned.shift,
-              };
-            }
-            // Keep 1-to-1 sync with Planning API: any KCC-REQ actively scheduled by Planning API
-            // appears directly in the daily/weekly shoot schedule on its planned date (never stranded in waiting).
-            if (r.id.startsWith('KCC-REQ:') && assignedFrameIds.has(r.id)) {
-              return {
-                ...r,
-                status: 'DA_XEP',
-                plannedDate: r.neededDate || r.productionDate || getVietnamDate(),
-                plannedShift: 'CA_1',
               };
             }
             return r;
@@ -1061,7 +1066,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setState((prev) => {
       const req = prev.requests.find((r) => r.id === requestId);
       if (!req || req.status === 'DA_XONG' || req.orderCancelled || !getPermissions(prev.currentRole).canConfirmPrep ||
-          isKehoachChecklistMissing(req) || isKehoachFrameOutOfPlan(req, kehoachAssignments, Boolean(realtimeSync.error)) ||
           getFrameApprovalVersion(req) !== expectedVersion) return prev;
 
       const cleanIndices = Array.from(
@@ -1109,7 +1113,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setState((prev) => {
       const req = prev.requests.find((r) => r.id === requestId);
       if (!req || req.status === 'DA_XONG' || req.orderCancelled || !getPermissions(prev.currentRole).canConfirmPrep ||
-          isKehoachChecklistMissing(req) || isKehoachFrameOutOfPlan(req, kehoachAssignments, Boolean(realtimeSync.error)) ||
           getFrameApprovalVersion(req) !== expectedVersion) return prev;
 
       const isDamagedReq = isDamagedOrReplacementRequest(req);

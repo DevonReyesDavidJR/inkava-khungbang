@@ -1,20 +1,17 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { FileXls, X } from '@phosphor-icons/react';
 import { useFocusTrap } from '../motion/motionTokens';
-import { fetchKhungByRef, findKehoachAssignmentsForStyle, getKehoachAssignedTechnologies, getPlannedKehoachFrameLists, KEHOACH_FRAME_COLUMNS, type KehoachKhungResponse, type KehoachTechnology } from '../services/kehoachApi';
+import { fetchKhungByRef, findKehoachAssignmentsForStyle, getKehoachAssignedTechnologies, getPlannedKehoachFrameLists, KEHOACH_FRAME_COLUMNS, type KehoachKhungResponse } from '../services/kehoachApi';
 import { lookupScreenRoomPlan, type ScreenRoomPlanLookup, type ScreenRoomSampleContext } from '../services/screenRoomPlan';
 import { exportKehoachFrameApproval } from '../utils/excelUtils';
 import { formatVnDateFull } from '../data/seedData';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { ScreenRoomPlanByRef } from './ScreenRoomPlanByRef';
 
-export function KehoachFrameListDialog({ styleCode, samples = [], requests = [], onClose, onApprove, approvalTechnology }: {
+export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
   styleCode: string;
   samples?: ScreenRoomSampleContext[];
-  requests?: { id: string; framesCount: number }[];
   onClose: () => void;
-  onApprove?: (requestIds: string[]) => void;
-  approvalTechnology?: KehoachTechnology;
 }) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -62,21 +59,6 @@ export function KehoachFrameListDialog({ styleCode, samples = [], requests = [],
   const planConfirmed = Boolean(realtimeSync.lastSyncAt && !realtimeSync.error);
   const plannedTechnologies = getKehoachAssignedTechnologies(currentAssignments);
   const lists = getPlannedKehoachFrameLists(result, plannedTechnologies);
-  const approvalList =
-    lists.find((list) => list.technology === approvalTechnology &&
-      list.ref.trim().toUpperCase() === styleCode.trim().toUpperCase()) ??
-    lists.find((list) => list.ref.trim().toUpperCase() === styleCode.trim().toUpperCase()) ??
-    lists[0];
-  const approvalRequests = requests.filter((request) => currentAssignments.some((assignment) =>
-    assignment.ref === approvalList?.ref && assignment.technology === approvalList?.technology && assignment.requestId === request.id));
-  const approvalCount = approvalRequests.reduce((sum, request) => sum + request.framesCount, 0);
-  const canOpenApproval = Boolean(
-    onApprove &&
-    planConfirmed &&
-    approvalRequests.length > 0 &&
-    approvalCount > 0 &&
-    (approvalList?.framesToShoot ?? approvalCount) > 0
-  );
 
   const exportForApproval = async () => {
     setExporting(true);
@@ -106,11 +88,6 @@ export function KehoachFrameListDialog({ styleCode, samples = [], requests = [],
           <button type="button" aria-label="Đóng danh sách khung" onClick={onClose} className="order-last rounded-lg p-2 text-ink-muted hover:bg-ink-well hover:text-ink-charcoal">
             <X size={18} aria-hidden="true" />
           </button>
-          {canOpenApproval && onApprove && (
-            <button type="button" onClick={() => onApprove(approvalRequests.map(({ id }) => id))} className="min-h-9 rounded-lg bg-ink-cobalt px-3 text-xs font-bold text-white hover:bg-ink-cobalt-hover">
-              Kiểm &amp; duyệt khung đã xếp
-            </button>
-          )}
           {planConfirmed && lists.length > 0 && (
             <button type="button" disabled={exporting} onClick={() => void exportForApproval()} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-ink-border px-3 text-xs font-bold text-ink-cobalt hover:bg-ink-cobalt-soft disabled:opacity-50">
               <FileXls size={16} aria-hidden="true" /> {exporting ? 'Đang xuất…' : 'Xuất Excel duyệt khung'}
