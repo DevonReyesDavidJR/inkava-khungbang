@@ -82,6 +82,7 @@ export const InspectionView: React.FC = () => {
 
   // Popup checklist state (matches ScheduleView modal workflow)
   const [inspectingDemand, setInspectingDemand] = useState<DemandOrder | null>(null);
+  const [inspectingTech, setInspectingTech] = useState<string>('');
   const [checkedOkMap, setCheckedOkMap] = useState<Record<string, boolean>>({});
   const [neededDate, setNeededDate] = useState(TODAY);
   const [urgent, setUrgent] = useState(false);
@@ -93,7 +94,7 @@ export const InspectionView: React.FC = () => {
   const perms = getPermissions(currentRole);
   const canInspect = perms.canInspectWarehouse;
 
-  const openInspectModal = (demand: DemandOrder) => {
+  const openInspectModal = (demand: DemandOrder, techLabel?: string) => {
     const items = buildDemandFrameItems(demand);
     const initialChecked: Record<string, boolean> = {};
     for (const gs of demand.groupSizes) {
@@ -105,6 +106,7 @@ export const InspectionView: React.FC = () => {
       }
     }
     setInspectingDemand(demand);
+    setInspectingTech(techLabel || getMachineTechnologies(demand.machine)[0]);
     setCheckedOkMap(initialChecked);
     setNeededDate(demand.neededDate || demand.productionDate || TODAY);
     setUrgent(false);
@@ -537,7 +539,7 @@ export const InspectionView: React.FC = () => {
                         <div className="flex items-center gap-2 shrink-0">
                           <button
                             type="button"
-                            onClick={() => openInspectModal(demand)}
+                            onClick={() => openInspectModal(demand, techName)}
                             className={`inline-flex min-h-[38px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors ${
                               status.kind === 'AWAITING'
                                 ? 'bg-emerald-700 text-white hover:bg-emerald-800'
@@ -588,14 +590,24 @@ export const InspectionView: React.FC = () => {
           >
             <div className="flex items-center justify-between border-b border-ink-border bg-white px-5 py-4">
               <div className="min-w-0">
-                <h2 id="inspect-modal-title" className="flex items-center gap-2 text-sm font-bold text-ink-charcoal">
+                <h2 id="inspect-modal-title" className="flex flex-wrap items-center gap-2 text-sm font-bold text-ink-charcoal">
                   <FeatureIcon name="inspection" size="section" />
-                  Kiểm khung tại kho ({inspectingDemand.styleCode})
+                  <span>Kiểm khung tại kho ({inspectingDemand.styleCode})</span>
+                  {inspectingTech && (
+                    <span className="rounded-full bg-ink-cobalt-soft px-2 py-0.5 text-[11px] font-bold text-ink-cobalt">
+                      {inspectingTech}
+                    </span>
+                  )}
                 </h2>
                 <p className="mt-0.5 truncate text-xs text-ink-muted">
                   {inspectingDemand.customer} · {inspectingDemand.machine} · Tổng{' '}
                   <strong className="font-mono text-ink-cobalt">{totalModalFrames} khung</strong>
                 </p>
+                {(styleTechMap.get(inspectingDemand.styleCode)?.size ?? 0) > 1 && (
+                  <p className="mt-1 text-[11px] font-semibold text-purple-900">
+                    Đa công nghệ ({Array.from(styleTechMap.get(inspectingDemand.styleCode) ?? []).join(' + ')}) - đang kiểm loại khung của {inspectingTech}.
+                  </p>
+                )}
               </div>
               <button
                 type="button"

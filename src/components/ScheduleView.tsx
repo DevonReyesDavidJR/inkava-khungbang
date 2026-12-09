@@ -1258,14 +1258,22 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
           >
             <div className="flex items-center justify-between border-b border-ink-border bg-white px-5 py-4">
               <div className="min-w-0">
-                <h2 id="confirm-frames-title" className="flex items-center gap-2 text-sm font-bold text-ink-charcoal">
+                <h2 id="confirm-frames-title" className="flex flex-wrap items-center gap-2 text-sm font-bold text-ink-charcoal">
                   <FeatureIcon name="inspection" size="section" />
-                  Kiểm &amp; duyệt tất cả khung ({confirmingGroup.styleCode})
+                  <span>Kiểm &amp; duyệt khung ({confirmingGroup.styleCode})</span>
+                  <span className="rounded-full bg-ink-cobalt-soft px-2 py-0.5 text-[11px] font-bold text-ink-cobalt">
+                    {confirmingGroup.machineTech}
+                  </span>
                 </h2>
                 <p className="mt-0.5 truncate text-xs text-ink-muted">
                   {confirmingGroup.customer} · {confirmingGroup.machines.join(', ')} · Tổng{' '}
                   <strong className="font-mono text-ink-cobalt">{totalConfirmFrames} khung</strong>
                 </p>
+                {(styleTechMap.get(confirmingGroup.styleCode)?.size ?? 0) > 1 && (
+                  <p className="mt-1 text-[11px] font-semibold text-purple-900">
+                    Đa công nghệ ({Array.from(styleTechMap.get(confirmingGroup.styleCode) ?? []).join(' + ')}) - đang duyệt riêng bộ khung {confirmingGroup.machineTech}.
+                  </p>
+                )}
               </div>
               <button
                 type="button"
