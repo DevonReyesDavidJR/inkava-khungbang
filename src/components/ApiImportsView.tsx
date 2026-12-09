@@ -1,11 +1,10 @@
 import { useId, useState, type FormEvent } from 'react';
 import { ArrowSquareOut, ArrowsClockwise, Key, Eye, EyeSlash, Trash, CheckCircle } from '@phosphor-icons/react';
 import { getDataSourceInfo, normalizeImportUrl } from '../services/dataAdapter';
-import { getKehoachApiLink, KEHOACH_CAN_CHUP_URL } from '../services/kehoachApi';
+import { KEHOACH_CAN_CHUP_URL } from '../services/kehoachApi';
 import { getStoredApiKey, type ApiKeyHeaderMode } from '../services/apiKeyStore';
 import { useKhungBan } from '../store/useKhungBanStore';
 import type { ImportSource } from '../types/khungban';
-import { KehoachImportPanel } from './KehoachImportPanel';
 import { SampleFileImport } from './SampleFileImport';
 import { FeatureIcon } from './FeatureIcon';
 
@@ -155,12 +154,9 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
   );
 }
 
-const SAVED_API_REF = '349874';
-const SAVED_API_SEASONS = ['SS25', 'SS26', 'SS27'];
-const INITIAL_KEHOACH_URL = getKehoachApiLink(SAVED_API_REF, 'SS27');
 const sourceLinkClass = 'inline-flex min-h-10 items-center gap-2 rounded-lg border border-ink-border bg-white px-3 text-xs font-semibold text-ink-cobalt hover:border-ink-cobalt hover:bg-ink-cobalt-soft';
 
-function ApiSourceInput({ source, label, initialUrl = '', onSave }: { source: ImportSource; label: string; initialUrl?: string; onSave?: (url: string) => void }) {
+function SharePointLinkInput({ source, label, initialUrl = '', onSave }: { source: ImportSource; label: string; initialUrl?: string; onSave?: (url: string) => void }) {
   const { importSourceUrls, saveImportSourceUrl } = useKhungBan();
   const savedUrl = importSourceUrls?.[source] ?? initialUrl;
   const [draftUrl, setDraftUrl] = useState(savedUrl);
@@ -171,7 +167,7 @@ function ApiSourceInput({ source, label, initialUrl = '', onSave }: { source: Im
   const applyLink = (url: string) => {
     saveImportSourceUrl(source, url);
     setDraftUrl(url);
-    setFeedback({ error: false, message: url ? 'Đã lưu link API.' : 'Đã xóa link API.' });
+    setFeedback({ error: false, message: url ? 'Đã lưu link SharePoint.' : 'Đã xóa link SharePoint.' });
     onSave?.(url);
   };
 
@@ -179,7 +175,7 @@ function ApiSourceInput({ source, label, initialUrl = '', onSave }: { source: Im
     event.preventDefault();
     const url = normalizeImportUrl(draftUrl);
     if (url === null) {
-      setFeedback({ error: true, message: 'Dùng link HTTP/HTTPS hoặc đường dẫn cùng máy chủ bắt đầu bằng /.' });
+      setFeedback({ error: true, message: 'Dùng link SharePoint HTTP/HTTPS hợp lệ.' });
       return;
     }
     applyLink(url);
@@ -188,7 +184,7 @@ function ApiSourceInput({ source, label, initialUrl = '', onSave }: { source: Im
   return (
     <form onSubmit={handleSubmit} className="space-y-2.5 rounded-lg border border-ink-border bg-ink-paper p-3">
       <label htmlFor={inputId} className="block text-xs font-semibold text-ink-charcoal">
-        Link API <span className="sr-only">{label}</span>
+        Link SharePoint <span className="sr-only">{label}</span>
       </label>
       <div className="flex flex-wrap items-center gap-2">
         <input
@@ -200,7 +196,7 @@ function ApiSourceInput({ source, label, initialUrl = '', onSave }: { source: Im
             setDraftUrl(event.target.value);
             setFeedback(null);
           }}
-          placeholder="https://…"
+          placeholder="https://...sharepoint.com/..."
           autoComplete="off"
           spellCheck={false}
           aria-invalid={feedback?.error || undefined}
@@ -212,17 +208,17 @@ function ApiSourceInput({ source, label, initialUrl = '', onSave }: { source: Im
           disabled={draftUrl === savedUrl && (!onSave || !savedUrl)}
           className="min-h-10 rounded-lg bg-ink-cobalt px-4 text-sm font-semibold text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
         >
-          {onSave && draftUrl.trim() ? 'Lưu và đọc' : 'Lưu'} <span className="sr-only">link API {label}</span>
+          {onSave && draftUrl.trim() ? 'Lưu và đọc' : 'Lưu'} <span className="sr-only">link SharePoint {label}</span>
         </button>
         {openUrl && (
           <a href={openUrl} target="_blank" rel="noopener noreferrer" className={sourceLinkClass}>
-            Mở link <span className="sr-only">API {label} (tab mới)</span>
+            Mở file <span className="sr-only">SharePoint {label} (tab mới)</span>
             <ArrowSquareOut size={15} aria-hidden="true" />
           </a>
         )}
         {savedUrl && (
           <button type="button" onClick={() => applyLink('')} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-ink-border bg-white px-3 text-xs font-semibold text-red-800 hover:border-red-300 hover:bg-red-50">
-            Xóa link <span className="sr-only">API {label}</span>
+            Xóa link <span className="sr-only">SharePoint {label}</span>
           </button>
         )}
       </div>
@@ -237,8 +233,7 @@ function ApiSourceInput({ source, label, initialUrl = '', onSave }: { source: Im
 
 export function ApiImportsView() {
   const { sharePointSampleUrl } = getDataSourceInfo();
-  const { importSourceUrls, realtimeSync, triggerRealtimeSync } = useKhungBan();
-  const kehoachUrl = importSourceUrls?.['ke-hoach'] ?? INITIAL_KEHOACH_URL;
+  const { realtimeSync, triggerRealtimeSync } = useKhungBan();
   const [syncFrom, setSyncFrom] = useState('');
   const [syncTo, setSyncTo] = useState('');
 
@@ -378,10 +373,6 @@ export function ApiImportsView() {
         )}
       </section>
 
-      <KehoachImportPanel title="Kế Hoạch" previewEnabled={Boolean(kehoachUrl)} savedRef={{ ref: SAVED_API_REF, seasons: SAVED_API_SEASONS }}>
-        {(onSave) => <ApiSourceInput source="ke-hoach" label="Kế Hoạch" initialUrl={INITIAL_KEHOACH_URL} onSave={onSave} />}
-      </KehoachImportPanel>
-
       <section className="space-y-3 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
         <div>
           <h2 className="flex items-center gap-2 text-base font-bold text-ink-charcoal">
@@ -392,12 +383,12 @@ export function ApiImportsView() {
             Gắn link file Excel SharePoint của Phòng Bảng để đồng bộ dữ liệu khung.
           </p>
         </div>
-        <ApiSourceInput source="phong-bang" label="file SharePoint Phòng Bảng" />
+        <SharePointLinkInput source="phong-bang" label="Phòng Bảng" />
       </section>
 
       <SampleFileImport title="Phát Triển Mẫu (Chỉ đọc từ file SharePoint)">
         {(onSave) => (
-          <ApiSourceInput source="phat-trien-mau" label="file SharePoint Phát Triển Mẫu" initialUrl={normalizeImportUrl(sharePointSampleUrl) ?? ''} onSave={onSave} />
+          <SharePointLinkInput source="phat-trien-mau" label="Phát Triển Mẫu" initialUrl={normalizeImportUrl(sharePointSampleUrl) ?? ''} onSave={onSave} />
         )}
       </SampleFileImport>
     </div>
