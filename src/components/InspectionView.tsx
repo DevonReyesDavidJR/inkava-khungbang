@@ -31,45 +31,97 @@ import { findKehoachAssignmentsForStyle, projectKehoachDemandForSearch, syncDema
 
 interface InspectionFrameItem {
   key: string;
+  demandId: string;
   gsId: string;
   groupSize: string;
   label: string;
 }
 
-function buildDemandFrameItems(demand: DemandOrder): InspectionFrameItem[] {
-  const items: InspectionFrameItem[] = [];
-  for (const gs of demand.groupSizes) {
-    const layers =
-      gs.colorLayers.length > 0
-        ? gs.colorLayers
-        : Array.from({ length: Math.max(1, gs.framesRequired) }, (_, idx) => `Khung #${String(idx + 1).padStart(2, '0')}`);
-    layers.forEach((layer, idx) => {
-      items.push({
-        key: `${gs.id}::${idx}`,
-        gsId: gs.id,
-        groupSize: gs.groupSize,
-        label: gs.groupSize && !layer.includes(gs.groupSize) ? `${gs.groupSize} · ${layer}` : layer,
+interface StyleDemandGroup {
+  key: string;
+  styleCode: string;
+  demands: DemandOrder[];
+  machines: string[];
+  customers: string[];
+  artworkCodes: string[];
+  earliestDate: string;
+  allArtworkLocked: boolean;
+  allCancelled: boolean;
+}
+
+function groupDemandsByStyle(demands: DemandOrder[], techName: string): StyleDemandGroup[] {
+  const map = new Map<string, StyleDemandGroup>();
+  for (const d of demands) {
+    const styleKey = d.styleCode.trim().normalize('NFC').toUpperCase();
+    const key = `${techName}::${styleKey}`;
+    const targetDate = d.productionDate || d.neededDate || '';
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, {
+        key,
+        styleCode: d.styleCode,
+        demands: [d],
+        machines: d.machine ? [d.machine] : [],
+        customers: d.customer ? [d.customer] : [],
+        artworkCodes: d.artworkCode ? [d.artworkCode] : [],
+        earliestDate: targetDate,
+        allArtworkLocked: d.artworkLocked,
+        allCancelled: Boolean(d.orderCancelled),
       });
-    });
+    } else {
+      existing.demands.push(d);
+      if (d.machine && !existing.machines.includes(d.machine)) existing.machines.push(d.machine);
+      if (d.customer && !existing.customers.includes(d.customer)) existing.customers.push(d.customer);
+      if (d.artworkCode && !existing.artworkCodes.includes(d.artworkCode)) existing.artworkCodes.push(d.artworkCode);
+      if (targetDate && (!existing.earliestDate || targetDate < existing.earliestDate)) {
+        existing.earliestDate = targetDate;
+      }
+      if (!d.artworkLocked) existing.allArtworkLocked = false;
+      if (!d.orderCancelled) existing.allCancelled = false;
+    }
+  }
+  return Array.from(map.values());
+}
+
+function buildGroupFrameItems(group: StyleDemandGroup): InspectionFrameItem[] {
+  const items: InspectionFrameItem[] = [];
+  for (const demand of group.demands) {
+    if (demand.orderCancelled) continue;
+    for (const gs of demand.groupSizes) {
+      const layers =
+        gs.colorLayers.length > 0
+          ? gs.colorLayers
+          : Array.from({ length: Math.max(1, gs.framesRequired) }, (_, idx) => `Khung #${String(idx + 1).padStart(2, '0')}`);
+      layers.forEach((layer, idx) => {
+        items.push({
+          key: `${demand.id}::${gs.id}::${idx}`,
+          demandId: demand.id,
+          gsId: gs.id,
+          groupSize: gs.groupSize,
+          label: gs.groupSize && !layer.includes(gs.groupSize) ? `${gs.groupSize} · ${layer}` : layer,
+        });
+      });
+    }
   }
   return items;
 }
 
-function getDemandStatus(demand: DemandOrder): {
+function getGroupStatus(group: StyleDemandGroup): {
   label: string;
   cls: string;
   kind: 'DONE' | 'AWAITING' | 'NEED_PREP' | 'UNCHECKED';
 } {
-  if (demand.groupSizes.some((g) => g.awaitingFinalConfirm)) {
+  const allGs = group.demands.filter((d) => !d.orderCancelled).flatMap((d) => d.groupSizes);
+  if (allGs.some((g) => g.awaitingFinalConfirm)) {
     return { label: 'Chờ xác nhận đủ', cls: 'bg-ink-cobalt text-white', kind: 'AWAITING' };
   }
-  const needPrepCount = demand.groupSizes.reduce((s, g) => s + (g.inspectionStatus === 'CAN_CANH' ? g.framesToPrep : 0), 0);
-  const uncheckedCount = demand.groupSizes.filter((g) => g.inspectionStatus === 'CHUA_KIEM').length;
+  const needPrepCount = allGs.reduce((s, g) => s + (g.inspectionStatus === 'CAN_CANH' ? g.framesToPrep : 0), 0);
+  const uncheckedCount = allGs.filter((g) => g.inspectionStatus === 'CHUA_KIEM').length;
   if (needPrepCount > 0) {
     return { label: `Đã báo phòng bảng (${needPrepCount})`, cls: 'bg-sky-100 text-sky-900', kind: 'NEED_PREP' };
   }
   if (uncheckedCount > 0) {
-    return { label: `Chưa kiểm (${uncheckedCount}/${demand.groupSizes.length})`, cls: 'bg-amber-100 text-amber-900', kind: 'UNCHECKED' };
+    return { label: `Chưa kiểm (${uncheckedCount}/${allGs.length})`, cls: 'bg-amber-100 text-amber-900', kind: 'UNCHECKED' };
   }
   return { label: 'Đủ khung', cls: 'bg-emerald-100 text-emerald-900', kind: 'DONE' };
 }
@@ -94,8 +146,8 @@ export const InspectionView: React.FC = () => {
   const [selectedMachine, setSelectedMachine] = useState<string>('ALL');
   const [feedbackBanner, setFeedbackBanner] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
 
-  // Popup checklist state (matches ScheduleView modal workflow)
-  const [inspectingDemand, setInspectingDemand] = useState<DemandOrder | null>(null);
+  // Popup checklist state (matches ScheduleView modal workflow, grouped by styleCode for single-pass approval)
+  const [inspectingGroup, setInspectingGroup] = useState<StyleDemandGroup | null>(null);
   const [inspectingTech, setInspectingTech] = useState<string>('');
   const [checkedOkMap, setCheckedOkMap] = useState<Record<string, boolean>>({});
   const [neededDate, setNeededDate] = useState(TODAY);
@@ -104,33 +156,37 @@ export const InspectionView: React.FC = () => {
   const [note, setNote] = useState('');
   const modalRef = useRef<HTMLDivElement | null>(null);
 
-  useFocusTrap(Boolean(inspectingDemand), modalRef, () => setInspectingDemand(null));
+  useFocusTrap(Boolean(inspectingGroup), modalRef, () => setInspectingGroup(null));
 
   const perms = getPermissions(currentRole);
   const canInspect = perms.canInspectWarehouse;
 
-  const openInspectModal = (demand: DemandOrder, techLabel?: string) => {
-    const items = buildDemandFrameItems(demand);
+  const openInspectModal = (group: StyleDemandGroup, techLabel?: string) => {
+    const items = buildGroupFrameItems(group);
     const initialChecked: Record<string, boolean> = {};
-    for (const gs of demand.groupSizes) {
-      const gsItems = items.filter((it) => it.gsId === gs.id);
-      if (gs.inspectionStatus === 'DU_KHUNG' || gs.awaitingFinalConfirm) {
-        gsItems.forEach((it) => {
-          initialChecked[it.key] = true;
-        });
+    for (const demand of group.demands) {
+      if (demand.orderCancelled) continue;
+      for (const gs of demand.groupSizes) {
+        const gsItems = items.filter((it) => it.demandId === demand.id && it.gsId === gs.id);
+        if (gs.inspectionStatus === 'DU_KHUNG' || gs.awaitingFinalConfirm) {
+          gsItems.forEach((it) => {
+            initialChecked[it.key] = true;
+          });
+        }
       }
     }
-    setInspectingDemand(demand);
-    setInspectingTech(techLabel || getMachineTechnologies(demand.machine)[0]);
+    setInspectingGroup(group);
+    setInspectingTech(techLabel || getMachineTechnologies(group.machines[0] || '')[0]);
     setCheckedOkMap(initialChecked);
-    setNeededDate(demand.neededDate || demand.productionDate || TODAY);
+    setNeededDate(group.earliestDate || TODAY);
     setUrgent(false);
     setFrameDamaged(false);
-    setNote(demand.groupSizes.find((g) => g.inspectionNote)?.inspectionNote ?? '');
+    const firstNote = group.demands.flatMap((d) => d.groupSizes).find((g) => g.inspectionNote)?.inspectionNote ?? '';
+    setNote(firstNote);
     setFeedbackBanner(null);
   };
 
-  const modalItems = inspectingDemand ? buildDemandFrameItems(inspectingDemand) : [];
+  const modalItems = inspectingGroup ? buildGroupFrameItems(inspectingGroup) : [];
   const totalModalFrames = modalItems.length;
   const checkedCount = modalItems.filter((it) => Boolean(checkedOkMap[it.key])).length;
   const missingCount = Math.max(0, totalModalFrames - checkedCount);
@@ -148,60 +204,68 @@ export const InspectionView: React.FC = () => {
   };
 
   const handleConfirmAllReady = () => {
-    if (!inspectingDemand || !allChecked) return;
-    for (const gs of inspectingDemand.groupSizes) {
-      if (gs.awaitingFinalConfirm) {
-        confirmFinalReadyAfterPrep(inspectingDemand.id, gs.id);
-      } else {
-        markGroupSizeReady(inspectingDemand.id, gs.id);
+    if (!inspectingGroup || !allChecked) return;
+    let totalSets = 0;
+    for (const demand of inspectingGroup.demands) {
+      if (demand.orderCancelled) continue;
+      for (const gs of demand.groupSizes) {
+        if (gs.awaitingFinalConfirm) {
+          confirmFinalReadyAfterPrep(demand.id, gs.id);
+        } else {
+          markGroupSizeReady(demand.id, gs.id);
+        }
+        totalSets += 1;
       }
     }
     setFeedbackBanner({
       type: 'success',
-      text: `Đã xác nhận đủ toàn bộ ${totalModalFrames}/${totalModalFrames} khung tại kho cho mã ${inspectingDemand.styleCode}.`,
+      text: `Đã xác nhận đủ toàn bộ ${totalModalFrames}/${totalModalFrames} khung (${totalSets} bộ khung) tại kho cho mã ${inspectingGroup.styleCode}.`,
     });
-    setInspectingDemand(null);
+    setInspectingGroup(null);
   };
 
   const handleReportMissingFrames = () => {
-    if (!inspectingDemand || missingCount === 0) return;
+    if (!inspectingGroup || missingCount === 0) return;
     let readyGroups = 0;
     let prepGroups = 0;
     let totalPrepFrames = 0;
     let dupWarning: string | undefined;
 
-    for (const gs of inspectingDemand.groupSizes as GroupSizeDemand[]) {
-      const gsItems = modalItems.filter((it) => it.gsId === gs.id);
-      const missingItems = gsItems.filter((it) => !checkedOkMap[it.key]);
-      if (missingItems.length === 0) {
-        if (gs.awaitingFinalConfirm) {
-          confirmFinalReadyAfterPrep(inspectingDemand.id, gs.id);
-        } else if (gs.inspectionStatus !== 'DU_KHUNG') {
-          markGroupSizeReady(inspectingDemand.id, gs.id);
+    for (const demand of inspectingGroup.demands) {
+      if (demand.orderCancelled) continue;
+      for (const gs of demand.groupSizes as GroupSizeDemand[]) {
+        const gsItems = modalItems.filter((it) => it.demandId === demand.id && it.gsId === gs.id);
+        const missingItems = gsItems.filter((it) => !checkedOkMap[it.key]);
+        if (missingItems.length === 0) {
+          if (gs.awaitingFinalConfirm) {
+            confirmFinalReadyAfterPrep(demand.id, gs.id);
+          } else if (gs.inspectionStatus !== 'DU_KHUNG') {
+            markGroupSizeReady(demand.id, gs.id);
+          }
+          readyGroups += 1;
+        } else {
+          const res = submitInspectionNeedPrep({
+            demandId: demand.id,
+            gsId: gs.id,
+            framesCount: missingItems.length,
+            selectedLayers: missingItems.map((m) => m.label),
+            neededDate: neededDate || TODAY,
+            urgent,
+            frameDamaged,
+            note: note.trim() || undefined,
+          });
+          prepGroups += 1;
+          totalPrepFrames += missingItems.length;
+          if (res.duplicateWarning) dupWarning = res.duplicateWarning;
         }
-        readyGroups += 1;
-      } else {
-        const res = submitInspectionNeedPrep({
-          demandId: inspectingDemand.id,
-          gsId: gs.id,
-          framesCount: missingItems.length,
-          selectedLayers: missingItems.map((m) => m.label),
-          neededDate: neededDate || TODAY,
-          urgent,
-          frameDamaged,
-          note: note.trim() || undefined,
-        });
-        prepGroups += 1;
-        totalPrepFrames += missingItems.length;
-        if (res.duplicateWarning) dupWarning = res.duplicateWarning;
       }
     }
 
     setFeedbackBanner({
       type: dupWarning ? 'warning' : 'success',
-      text: `Đã kiểm mã ${inspectingDemand.styleCode}: báo phòng bảng căng ${totalPrepFrames} khung thiếu/hỏng (${prepGroups} bộ)${readyGroups > 0 ? `, ${readyGroups} bộ đủ khung` : ''}${frameDamaged ? ' - Đã tự động xếp khung hỏng vào kho chờ hủy bên Phòng bản' : ''}.${dupWarning ? ` ${dupWarning}` : ''}`,
+      text: `Đã kiểm mã ${inspectingGroup.styleCode}: báo phòng bảng căng ${totalPrepFrames} khung thiếu/hỏng (${prepGroups} bộ)${readyGroups > 0 ? `, ${readyGroups} bộ đủ khung` : ''}${frameDamaged ? ' - Đã tự động xếp khung hỏng vào kho chờ hủy bên Phòng bản' : ''}.${dupWarning ? ` ${dupWarning}` : ''}`,
     });
-    setInspectingDemand(null);
+    setInspectingGroup(null);
   };
 
   const scheduledDateSet = new Set(
@@ -475,8 +539,9 @@ export const InspectionView: React.FC = () => {
         )}
 
         {groupedByTech.map(([techName, techDemands]) => {
-          const techUnchecked = techDemands.filter((d) =>
-            d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM')
+          const styleGroups = groupDemandsByStyle(techDemands, techName);
+          const techUnchecked = styleGroups.filter((g) =>
+            g.demands.some((d) => d.groupSizes.some((gs) => gs.inspectionStatus === 'CHUA_KIEM'))
           ).length;
 
           return (
@@ -488,7 +553,7 @@ export const InspectionView: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <h2 className="text-sm font-bold text-ink-charcoal">{techName}</h2>
                   <span className="rounded-full border border-ink-border bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt">
-                    {techDemands.length} mã
+                    {styleGroups.length} mã
                   </span>
                 </div>
                 {techUnchecked > 0 && (
@@ -499,26 +564,38 @@ export const InspectionView: React.FC = () => {
               </div>
 
               <div className="divide-y divide-slate-100">
-                {techDemands.map((demand) => {
-                  const totalFrames = buildDemandFrameItems(demand).length;
-                  const status = getDemandStatus(demand);
-                  const allTechsForStyle = Array.from(styleTechMap.get(demand.styleCode) ?? []);
+                {styleGroups.map((group) => {
+                  const totalFrames = buildGroupFrameItems(group).length;
+                  const totalSets = group.demands.filter((d) => !d.orderCancelled).reduce((s, d) => s + d.groupSizes.length, 0);
+                  const status = getGroupStatus(group);
+                  const allTechsForStyle = Array.from(styleTechMap.get(group.styleCode) ?? []);
                   const isMultiTech = allTechsForStyle.length > 1;
                   return (
                     <div
-                      key={`${techName}-${demand.id}`}
+                      key={group.key}
                       className={`flex flex-col gap-2.5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
-                        demand.orderCancelled ? 'opacity-60' : 'hover:bg-ink-paper/50'
+                        group.allCancelled ? 'opacity-60' : 'hover:bg-ink-paper/50'
                       }`}
                     >
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-sm sm:text-base font-bold text-ink-charcoal">
-                            {demand.styleCode}
-                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Xem chi tiết khung mã ${group.styleCode}`}
+                            aria-haspopup="dialog"
+                            onClick={() => setFrameListRef(group.styleCode)}
+                            className="text-left font-mono text-sm sm:text-base font-bold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt"
+                          >
+                            {group.styleCode}
+                          </button>
                           <span className="rounded-full bg-ink-cobalt-soft px-2 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt tabular-nums">
                             {totalFrames} khung
                           </span>
+                          {totalSets > 1 && (
+                            <span className="rounded-full bg-indigo-100 px-2 py-0.5 font-mono text-[11px] font-bold text-indigo-900">
+                              {totalSets} bộ khung · duyệt 1 lần
+                            </span>
+                          )}
                           <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${status.cls}`}>
                             {status.label}
                           </span>
@@ -530,7 +607,7 @@ export const InspectionView: React.FC = () => {
                               {allTechsForStyle.length} công nghệ ({allTechsForStyle.join(' · ')})
                             </span>
                           )}
-                          {!demand.artworkLocked && !demand.orderCancelled && (
+                          {!group.allArtworkLocked && !group.allCancelled && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-950">
                               <LockKeyOpen size={11} aria-hidden="true" /> Chưa chốt rập
                             </span>
@@ -538,25 +615,25 @@ export const InspectionView: React.FC = () => {
                         </div>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-muted">
                           <span className="truncate font-medium text-slate-700">
-                            {demand.customer} · {demand.machine}
+                            {group.customers.join(' / ')} · {group.machines.join(', ')}
                           </span>
                           <span>
                             Lên máy:{' '}
                             <strong className="font-mono text-ink-charcoal">
-                              {formatVnDateFull(demand.productionDate || demand.neededDate) || 'Chưa gắn ngày'}
+                              {formatVnDateFull(group.earliestDate) || 'Chưa gắn ngày'}
                             </strong>
                           </span>
-                          {demand.artworkCode && (
-                            <span className="truncate max-w-[240px]">{demand.artworkCode}</span>
+                          {group.artworkCodes.length > 0 && (
+                            <span className="truncate max-w-[240px]">{group.artworkCodes.join(' / ')}</span>
                           )}
                         </div>
                       </div>
 
-                      {!demand.orderCancelled && canInspect && (
+                      {!group.allCancelled && canInspect && (
                         <div className="flex items-center gap-2 shrink-0">
                           <button
                             type="button"
-                            onClick={() => openInspectModal(demand, techName)}
+                            onClick={() => openInspectModal(group, techName)}
                             className={`inline-flex min-h-9 w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors ${
                               status.kind === 'AWAITING'
                                 ? 'bg-emerald-700 text-white hover:bg-emerald-800'
@@ -578,7 +655,7 @@ export const InspectionView: React.FC = () => {
                             ) : (
                               <>
                                 <ListChecks size={15} weight="bold" aria-hidden="true" />
-                                Kiểm khung
+                                Kiểm khung{totalSets > 1 ? ` (${totalSets} bộ)` : ''}
                               </>
                             )}
                           </button>
@@ -594,7 +671,7 @@ export const InspectionView: React.FC = () => {
       </div>
 
       {/* Checklist Popup Modal (Same clean UX as Screen Room confirmation popup) */}
-      {inspectingDemand && (
+      {inspectingGroup && (
         <div
           className="ink-backdrop-in fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/55 p-0 sm:p-4"
           role="dialog"
@@ -609,7 +686,7 @@ export const InspectionView: React.FC = () => {
               <div className="min-w-0">
                 <h2 id="inspect-modal-title" className="flex flex-wrap items-center gap-2 text-sm font-bold text-ink-charcoal">
                   <FeatureIcon name="inspection" size="section" />
-                  <span>Kiểm khung tại kho ({inspectingDemand.styleCode})</span>
+                  <span>Kiểm khung tại kho ({inspectingGroup.styleCode})</span>
                   {inspectingTech && (
                     <span className="rounded-full bg-ink-cobalt-soft px-2 py-0.5 text-[11px] font-bold text-ink-cobalt">
                       {inspectingTech}
@@ -617,19 +694,19 @@ export const InspectionView: React.FC = () => {
                   )}
                 </h2>
                 <p className="mt-0.5 truncate text-xs text-ink-muted">
-                  {inspectingDemand.customer} · {inspectingDemand.machine} · Tổng{' '}
+                  {inspectingGroup.customers.join(' / ')} · {inspectingGroup.machines.join(', ')} · Tổng{' '}
                   <strong className="font-mono text-ink-cobalt">{totalModalFrames} khung</strong>
                 </p>
-                {(styleTechMap.get(inspectingDemand.styleCode)?.size ?? 0) > 1 && (
+                {(styleTechMap.get(inspectingGroup.styleCode)?.size ?? 0) > 1 && (
                   <p className="mt-1 text-[11px] font-semibold text-purple-900">
-                    Đa công nghệ ({Array.from(styleTechMap.get(inspectingDemand.styleCode) ?? []).join(' + ')}) - đang kiểm loại khung của {inspectingTech}.
+                    Đa công nghệ ({Array.from(styleTechMap.get(inspectingGroup.styleCode) ?? []).join(' + ')}) - đang kiểm loại khung của {inspectingTech}.
                   </p>
                 )}
               </div>
               <button
                 type="button"
                 aria-label="Đóng hộp kiểm khung"
-                onClick={() => setInspectingDemand(null)}
+                onClick={() => setInspectingGroup(null)}
                 className="rounded-lg p-1.5 text-ink-muted hover:bg-ink-well hover:text-ink-charcoal"
               >
                 <X size={18} aria-hidden="true" />
@@ -752,7 +829,7 @@ export const InspectionView: React.FC = () => {
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-ink-border bg-ink-paper px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               <button
                 type="button"
-                onClick={() => setInspectingDemand(null)}
+                onClick={() => setInspectingGroup(null)}
                 className="min-h-10 rounded-lg border border-ink-border bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-ink-well"
               >
                 Hủy
