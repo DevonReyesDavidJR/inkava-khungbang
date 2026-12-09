@@ -297,10 +297,18 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                         </span>
                       )}
                       <span className="truncate font-mono text-xs font-bold text-ink-charcoal">{g.styleCode}</span>
+                      <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                        {g.machineTech}
+                      </span>
                       <span className="shrink-0 rounded-[2px] bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink-cobalt tabular-nums">
                         {g.totalFrames} khung
                       </span>
                     </div>
+                    {(styleTechMap.get(g.styleCode)?.size ?? 0) > 1 && (
+                      <div className="inline-flex rounded-full bg-purple-100 px-2 py-0.5 text-[10px] font-bold text-purple-900">
+                        Đa công nghệ: {Array.from(styleTechMap.get(g.styleCode) ?? []).join(' + ')}
+                      </div>
+                    )}
                     {allDone ? (
                       <span className="inline-flex shrink-0 items-center gap-1 rounded-[2px] bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-900">
                         <CheckCircle size={11} weight="fill" aria-hidden="true" /> Xong
@@ -390,7 +398,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                               title={`Mã ${g.styleCode} có ${styleTechMap.get(g.styleCode)?.size} công nghệ in: ${Array.from(styleTechMap.get(g.styleCode) ?? []).join(', ')}`}
                               className="rounded-full bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-purple-900"
                             >
-                              Đa công nghệ
+                              Đa công nghệ: {Array.from(styleTechMap.get(g.styleCode) ?? []).join(' + ')}
                             </span>
                           )}
                           <span className="rounded-[2px] bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt tabular-nums">

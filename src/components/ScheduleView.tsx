@@ -659,6 +659,14 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                         )}
                         {typeBadge(g.type)}
                         <span className="font-mono text-base font-bold text-ink-charcoal break-all">{g.styleCode}</span>
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                          {g.machineTech}
+                        </span>
+                        {(styleTechMap.get(g.styleCode)?.size ?? 0) > 1 && (
+                          <span className="rounded-full bg-purple-100 px-2 py-0.5 text-[10px] font-bold text-purple-900">
+                            Đa công nghệ: {Array.from(styleTechMap.get(g.styleCode) ?? []).join(' + ')}
+                          </span>
+                        )}
                       </div>
                       <span className="font-mono text-sm font-bold text-ink-cobalt tabular-nums shrink-0">
                         {g.totalFrames} khung
@@ -798,7 +806,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                                 title={`Mã ${g.styleCode} có ${styleTechMap.get(g.styleCode)?.size} công nghệ in: ${Array.from(styleTechMap.get(g.styleCode) ?? []).join(', ')}`}
                                 className="rounded-full bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-purple-900"
                               >
-                                Đa công nghệ
+                                Đa công nghệ: {Array.from(styleTechMap.get(g.styleCode) ?? []).join(' + ')}
                               </span>
                             )}
                           </div>
@@ -954,6 +962,14 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                           {typeBadge(g.type)}
                           <span className="font-mono text-sm font-bold text-ink-charcoal break-all">{g.styleCode}</span>
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                            {g.machineTech}
+                          </span>
+                          {(styleTechMap.get(g.styleCode)?.size ?? 0) > 1 && (
+                            <span className="rounded-full bg-purple-100 px-2 py-0.5 text-[10px] font-bold text-purple-900">
+                              Đa công nghệ: {Array.from(styleTechMap.get(g.styleCode) ?? []).join(' + ')}
+                            </span>
+                          )}
                         </div>
                         <span className="shrink-0 font-mono text-sm font-bold text-ink-cobalt tabular-nums">
                           {g.doneFrames}/{g.totalFrames} khung
@@ -1114,7 +1130,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                                   title={`Mã ${g.styleCode} có ${styleTechMap.get(g.styleCode)?.size} công nghệ in: ${Array.from(styleTechMap.get(g.styleCode) ?? []).join(', ')}`}
                                   className="rounded-full bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-purple-900"
                                 >
-                                  Đa công nghệ
+                                  Đa công nghệ: {Array.from(styleTechMap.get(g.styleCode) ?? []).join(' + ')}
                                 </span>
                               )}
                             </div>
