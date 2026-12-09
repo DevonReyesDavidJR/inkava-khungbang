@@ -1673,6 +1673,28 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                     Đa công nghệ ({Array.from(styleTechMap.get(confirmingGroup.styleCode) ?? []).join(' + ')}) - đang duyệt riêng bộ khung {confirmingGroup.machineTech}.
                   </p>
                 )}
+                {confirmingGroup.type !== 'AD_HOC' && (() => {
+                  const groupReqIds = new Set(confirmingGroup.requests.map((r) => r.id));
+                  const styleKey = confirmingGroup.styleCode.trim().toUpperCase();
+                  const sharedOthers = syncedRequests.filter(
+                    (r) =>
+                      !groupReqIds.has(r.id) &&
+                      r.status !== 'DA_XONG' &&
+                      !r.orderCancelled &&
+                      r.type !== 'AD_HOC' &&
+                      getMachineTechnology(r.machine) === confirmingGroup.machineTech &&
+                      (r.styleCode.trim().toUpperCase() === styleKey ||
+                        (r.note ?? '').toUpperCase().includes(styleKey))
+                  ).length;
+                  const hasSharedNote = confirmingGroup.requests.some((r) => (r.note ?? '').includes('Chung khung:'));
+                  if (sharedOthers === 0 && !hasSharedNote) return null;
+                  return (
+                    <p className="mt-1 text-[11px] font-medium text-ink-cobalt">
+                      Cùng mã/bộ khung ({confirmingGroup.machineTech}) chỉ cần xác nhận 1 lần
+                      {sharedOthers > 0 ? ` - sẽ tự động đồng bộ thêm ${sharedOthers} lệnh trùng mã` : ''} (trừ khi SX báo hỏng khung).
+                    </p>
+                  );
+                })()}
               </div>
               <button
                 type="button"

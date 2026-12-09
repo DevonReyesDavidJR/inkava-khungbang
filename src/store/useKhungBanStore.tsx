@@ -64,6 +64,37 @@ function isDamagedFrameText(text?: string): boolean {
   return /hỏng|rách|tụt|vỡ|hư|\bng\b/i.test(text);
 }
 
+function isDamagedOrReplacementRequest(r: PrepRequest): boolean {
+  return (
+    r.type === 'AD_HOC' ||
+    isDamagedFrameText(r.adHocReason) ||
+    isDamagedFrameText(r.note)
+  );
+}
+
+function normalizeStyleKey(styleCode: string): string {
+  return styleCode.trim().normalize('NFC').toUpperCase();
+}
+
+function sharesFrameSet(a: PrepRequest, b: PrepRequest): boolean {
+  if (getMachineTechnology(a.machine) !== getMachineTechnology(b.machine)) return false;
+
+  const styleA = normalizeStyleKey(a.styleCode);
+  const styleB = normalizeStyleKey(b.styleCode);
+  if (styleA && styleA === styleB) return true;
+
+  const gsA = a.groupSize.trim().toUpperCase();
+  const gsB = b.groupSize.trim().toUpperCase();
+  if (gsA && gsA === gsB && !/^GS\d/i.test(gsA)) return true;
+
+  const noteA = (a.note ?? '').toUpperCase();
+  const noteB = (b.note ?? '').toUpperCase();
+  if (styleB && noteA.includes('CHUNG KHUNG:') && noteA.includes(styleB)) return true;
+  if (styleA && noteB.includes('CHUNG KHUNG:') && noteB.includes(styleA)) return true;
+
+  return false;
+}
+
 export interface KhungBanState {
   currentRole: UserRole;
   settings: SystemSettings;
@@ -438,7 +469,30 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               return updated;
             });
 
-          const combinedReqs = [...mergedKccReqs, ...preservedReqs];
+          const doneNonDamagedReqs = prev.requests.filter(
+            (r) => r.status === 'DA_XONG' && !r.orderCancelled && !isDamagedOrReplacementRequest(r)
+          );
+          const activeDamagedReqs = prev.requests.filter(
+            (r) => r.status !== 'DA_XONG' && !r.orderCancelled && isDamagedOrReplacementRequest(r)
+          );
+
+          const combinedReqs = [...mergedKccReqs, ...preservedReqs].map((r) => {
+            if (r.status === 'DA_XONG' || r.orderCancelled || isDamagedOrReplacementRequest(r)) return r;
+            // If the same style/frame set was already confirmed DA_XONG (and SX has NOT reported a damaged frame),
+            // reuse that confirmation instead of requiring a duplicate confirmation.
+            const hasActiveDamage = activeDamagedReqs.some((d) => sharesFrameSet(d, r));
+            if (hasActiveDamage) return r;
+            const confirmedMatch = doneNonDamagedReqs.find((done) => done.id !== r.id && sharesFrameSet(done, r));
+            if (!confirmedMatch) return r;
+            return {
+              ...r,
+              status: 'DA_XONG' as const,
+              completedFrameIndices: Array.from({ length: r.framesCount }, (_, i) => i),
+              partialNote: undefined,
+              completedAt: confirmedMatch.completedAt ?? nowStr(),
+              completedBy: `${confirmedMatch.completedBy ?? 'Phòng bản'} (Dùng chung bộ khung ${confirmedMatch.styleCode})`,
+            };
+          });
 
           // Automatically schedule newly arrived unshot frames across the 5-day window (Ca 1 / Ca 2)
           const loadsBeforeAuto = getDayLoadSummaries(prev.days, combinedReqs, prev.settings.sampleMaxPercent);
@@ -1045,41 +1099,78 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           isKehoachChecklistMissing(req) || isKehoachFrameOutOfPlan(req, kehoachAssignments, Boolean(realtimeSync.error)) ||
           getFrameApprovalVersion(req) !== expectedVersion) return prev;
 
-      const requests = prev.requests.map((r) =>
-        r.id !== requestId
-          ? r
-          : {
-              ...r,
-              status: 'DA_XONG' as const,
-              completedFrameIndices: Array.from({ length: r.framesCount }, (_, i) => i),
-              partialNote: undefined,
-              completedAt: nowStr(),
-              completedBy: ROLES[prev.currentRole].userName,
-            }
-      );
+      const isDamagedReq = isDamagedOrReplacementRequest(req);
+      const completedAtTs = nowStr();
+      const actorName = ROLES[prev.currentRole].userName;
 
-      // Mark corresponding demand groupSize as awaitingFinalConfirm (Tổ trưởng SX phải kiểm thực tế trước khi xác nhận Đủ khung)
-      const demands = prev.demands.map((d) =>
-        d.id !== req.demandOrderId
-          ? d
-          : {
-              ...d,
-              groupSizes: d.groupSizes.map((g) =>
-                g.id !== req.groupSizeId ? g : { ...g, awaitingFinalConfirm: true }
-              ),
-            }
-      );
+      // Auto-confirm sibling non-damaged requests sharing the same style / frame set
+      // so Screen Room does not have to confirm the same physical frame set twice.
+      // Exception: damaged-frame / AD_HOC requests from Production are never auto-confirmed.
+      const sharedSiblings = isDamagedReq
+        ? []
+        : prev.requests.filter(
+            (r) =>
+              r.id !== requestId &&
+              r.status !== 'DA_XONG' &&
+              !r.orderCancelled &&
+              !isDamagedOrReplacementRequest(r) &&
+              sharesFrameSet(req, r)
+          );
+      const sharedSiblingIds = new Set(sharedSiblings.map((r) => r.id));
+
+      const requests = prev.requests.map((r) => {
+        if (r.id === requestId) {
+          return {
+            ...r,
+            status: 'DA_XONG' as const,
+            completedFrameIndices: Array.from({ length: r.framesCount }, (_, i) => i),
+            partialNote: undefined,
+            completedAt: completedAtTs,
+            completedBy: actorName,
+          };
+        }
+        if (sharedSiblingIds.has(r.id)) {
+          return {
+            ...r,
+            status: 'DA_XONG' as const,
+            completedFrameIndices: Array.from({ length: r.framesCount }, (_, i) => i),
+            partialNote: undefined,
+            completedAt: completedAtTs,
+            completedBy: `${actorName} (Dùng chung bộ khung ${req.styleCode})`,
+          };
+        }
+        return r;
+      });
+
+      const confirmedDemandPairs = [req, ...sharedSiblings].filter((r) => r.demandOrderId && r.groupSizeId);
+      const demands = prev.demands.map((d) => {
+        const matchedGsIds = new Set(
+          confirmedDemandPairs.filter((r) => r.demandOrderId === d.id).map((r) => r.groupSizeId)
+        );
+        if (matchedGsIds.size === 0) return d;
+        return {
+          ...d,
+          groupSizes: d.groupSizes.map((g) =>
+            matchedGsIds.has(g.id) ? { ...g, awaitingFinalConfirm: true } : g
+          ),
+        };
+      });
+
+      const siblingNote =
+        sharedSiblings.length > 0
+          ? ` Tự động xác nhận chung bộ khung cho ${sharedSiblings.length} lệnh cùng mã/bộ khung.`
+          : '';
 
       const extra = pushLogAndNotif(
         prev,
         {
           action: 'Báo Đã xong căng khung',
           entity: `${req.id} / ${req.styleCode} (${req.groupSize})`,
-          detail: `Hoàn tất ${req.framesCount} khung. Chờ Tổ trưởng SX kiểm thực tế & xác nhận đủ khung.`,
+          detail: `Hoàn tất ${req.framesCount} khung.${siblingNote} Chờ Tổ trưởng SX kiểm thực tế & xác nhận đủ khung.`,
         },
         {
           title: `Đã căng xong: ${req.styleCode} (${req.groupSize})`,
-          message: `Tổ căng khung đã báo hoàn tất ${req.framesCount} khung. Vui lòng kiểm tra thực tế tại kho trước khi xác nhận Đủ khung.`,
+          message: `Tổ căng khung đã báo hoàn tất ${req.framesCount} khung.${siblingNote} Vui lòng kiểm tra thực tế tại kho trước khi xác nhận Đủ khung.`,
           severity: 'SUCCESS',
           targetRoles: ['SX_LEAD', 'PLANNER', 'SAMPLE_TEAM'],
           category: 'PROGRESS',
