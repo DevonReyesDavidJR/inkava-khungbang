@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FileXls,
   Lightning,
@@ -27,11 +27,14 @@ import {
 import { PrepRequest, ShiftType, WorkOrderType } from '../types/khungban';
 import { exportScheduleToExcel } from '../utils/excelUtils';
 import { FeatureIcon } from './FeatureIcon';
+import { KehoachFrameListDialog } from './KehoachFrameListDialog';
+import { KehoachMachineSchedule } from './KehoachMachineSchedule';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { getPermissions } from '../auth/permissions';
 import { useFocusTrap } from '../motion/motionTokens';
 import { getPrepPriority } from '../utils/prepSchedule';
+import { findKehoachAssignmentsForStyle, getFrameApprovalVersion, getKehoachPlannedMachineLabel, getKehoachTechnology, isKehoachChecklistMissing, isKehoachFrameOutOfPlan } from '../services/kehoachApi';
 
 interface ItemizedFrame {
   globalIndex: number;
@@ -207,6 +210,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const {
     currentRole,
     requests,
+    kehoachAssignments,
+    realtimeSync,
     days,
     dayLoadSummaries,
     scheduleRequest,
@@ -262,11 +267,28 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const [alertMsg, setAlertMsg] = useState<{ type: 'error' | 'warning' | 'success'; text: string } | null>(null);
   const [expandedReqIds, setExpandedReqIds] = useState<Record<string, boolean>>({});
   const [confirmingGroup, setConfirmingGroup] = useState<StyleRequestGroup | null>(null);
+  const [frameList, setFrameList] = useState<{ group?: StyleRequestGroup; ref: string } | null>(null);
   const [checkedFrames, setCheckedFrames] = useState<Record<string, boolean>>({});
   const [partialNote, setPartialNote] = useState('');
   const confirmModalRef = useRef<HTMLDivElement | null>(null);
 
-  useFocusTrap(Boolean(confirmingGroup), confirmModalRef, () => setConfirmingGroup(null));
+  const closeApproval = useCallback(() => setConfirmingGroup(null), []);
+  useFocusTrap(Boolean(confirmingGroup), confirmModalRef, closeApproval);
+  const closeFrameList = useCallback(() => setFrameList(null), []);
+  const searchedAssignments = useMemo(() => findKehoachAssignmentsForStyle(kehoachAssignments, search), [kehoachAssignments, search]);
+  const frameListGroup = frameList?.group;
+
+  const renderStyleCode = (group: StyleRequestGroup) => (
+    <button
+      type="button"
+      aria-label={`Xem danh sách khung mã ${group.styleCode}`}
+      aria-haspopup="dialog"
+      onClick={() => setFrameList({ group, ref: group.styleCode })}
+      className="max-w-full break-all text-left font-mono text-sm font-bold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt"
+    >
+      {group.styleCode}
+    </button>
+  );
 
   const toggleExpandFrames = (reqId: string) => {
     setExpandedReqIds((prev) => ({ ...prev, [reqId]: !prev[reqId] }));
@@ -280,9 +302,13 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     label: string;
   }
 
+  const approvalUnavailable = (req: PrepRequest) => isKehoachChecklistMissing(req) ||
+    isKehoachFrameOutOfPlan(req, kehoachAssignments, Boolean(realtimeSync.error));
+
   const buildGroupModalItems = (group: StyleRequestGroup): ModalFrameItem[] => {
     const items: ModalFrameItem[] = [];
     for (const req of group.requests) {
+      if (req.orderCancelled || approvalUnavailable(req)) continue;
       const subGroups = getFramesByGroupSize(req);
       for (const sg of subGroups) {
         for (const frame of sg.items) {
@@ -291,7 +317,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
             reqId: req.id,
             reqStatus: req.status,
             globalIndex: frame.globalIndex,
-            label: sg.items.length === 1 ? `${sg.label} · ${frame.label}` : `${sg.label} · ${frame.label}`,
+            label: `${sg.label} · ${frame.label}`,
           });
         }
       }
@@ -324,55 +350,74 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const modalAllItems = confirmingGroup ? buildGroupModalItems(confirmingGroup) : [];
   const totalConfirmFrames = modalAllItems.length;
   const checkedCount = modalAllItems.filter((it) => Boolean(checkedFrames[it.key])).length;
-  const allFramesChecked = totalConfirmFrames > 0 && checkedCount === totalConfirmFrames;
+  const missingChecklists = confirmingGroup?.requests.filter((req) =>
+    !req.orderCancelled && req.status !== 'DA_XONG' && approvalUnavailable(req)) ?? [];
+  const editableRequests = confirmingGroup?.requests.filter((req) =>
+    !req.orderCancelled && req.status !== 'DA_XONG' && !approvalUnavailable(req)) ?? [];
+  const allFramesChecked = totalConfirmFrames > 0 && checkedCount === totalConfirmFrames && missingChecklists.length === 0;
+  const allAvailableChecked = totalConfirmFrames > 0 && checkedCount === totalConfirmFrames;
+  const canSavePartial = editableRequests.length > 0 && (checkedCount > 0 ||
+    editableRequests.some((req) => (req.completedFrameIndices?.length ?? 0) > 0));
 
   const toggleAllModalFrames = () => {
     setCheckedFrames((prev) => {
       const next = { ...prev };
       modalAllItems.forEach((item) => {
         if (item.reqStatus === 'DA_XONG') return;
-        next[item.key] = !allFramesChecked;
+        next[item.key] = !allAvailableChecked;
       });
       return next;
     });
   };
 
+  const checkCurrentApproval = () => {
+    const stillCurrent = editableRequests.every((expected) => {
+      const current = requests.find((req) => req.id === expected.id);
+      return current && !current.orderCancelled && current.status === expected.status &&
+        getFrameApprovalVersion(current) === getFrameApprovalVersion(expected) &&
+        JSON.stringify(current.completedFrameIndices ?? []) === JSON.stringify(expected.completedFrameIndices ?? []);
+    });
+    if (!stillCurrent) {
+      setAlertMsg({ type: 'warning', text: 'Danh sách hoặc tiến độ duyệt khung vừa cập nhật. Mở lại checklist để kiểm tra bản mới nhất.' });
+      closeApproval();
+    }
+    return stillCurrent;
+  };
+
   const handleSavePartial = () => {
-    if (!confirmingGroup || checkedCount === 0 || allFramesChecked) return;
+    if (!confirmingGroup || !canSavePartial || allFramesChecked || !checkCurrentApproval()) return;
     let completedReqs = 0;
-    for (const req of confirmingGroup.requests) {
-      if (req.status === 'DA_XONG') continue;
+    for (const req of editableRequests) {
       const reqItems = modalAllItems.filter((it) => it.reqId === req.id);
       const checkedIdx = reqItems
         .filter((it) => Boolean(checkedFrames[it.key]))
         .map((it) => it.globalIndex);
       if (checkedIdx.length === reqItems.length && reqItems.length > 0) {
-        markRequestDone(req.id);
+        markRequestDone(req.id, getFrameApprovalVersion(req));
         completedReqs += 1;
-      } else if (checkedIdx.length > 0) {
-        savePartialProgress(req.id, checkedIdx, partialNote);
+      } else if (checkedIdx.length > 0 || (req.completedFrameIndices?.length ?? 0) > 0) {
+        savePartialProgress(req.id, checkedIdx, partialNote, getFrameApprovalVersion(req));
       }
     }
     const remaining = Math.max(0, totalConfirmFrames - checkedCount);
+    const missing = missingChecklists.length ? ` ${missingChecklists.length} bộ khung chưa có danh sách chi tiết.` : '';
     setAlertMsg({
       type: 'warning',
-      text: `Xác nhận tạm mã ${confirmingGroup.styleCode}: đã duyệt ${checkedCount}/${totalConfirmFrames} khung${completedReqs > 0 ? ` (${completedReqs} bộ rập xong)` : ''}, còn thiếu ${remaining} khung.${partialNote.trim() ? ` Lý do: ${partialNote.trim()}.` : ''}`,
+      text: `Xác nhận tạm mã ${confirmingGroup.styleCode}: đã duyệt ${checkedCount}/${totalConfirmFrames} khung${completedReqs > 0 ? ` (${completedReqs} bộ rập xong)` : ''}. Còn ${remaining} khung trong danh sách.${missing}${partialNote.trim() ? ` Lý do: ${partialNote.trim()}.` : ''}`,
     });
-    setConfirmingGroup(null);
+    closeApproval();
   };
 
   const handleConfirmComplete = () => {
-    if (!confirmingGroup || !allFramesChecked) return;
-    for (const req of confirmingGroup.requests) {
-      if (req.status !== 'DA_XONG') {
-        markRequestDone(req.id);
-      }
+    if (!confirmingGroup || !allFramesChecked || !editableRequests.length || !checkCurrentApproval()) return;
+    for (const req of editableRequests) {
+      markRequestDone(req.id, getFrameApprovalVersion(req));
     }
     setAlertMsg({
       type: 'success',
       text: `Đã xác nhận hoàn tất đủ ${totalConfirmFrames}/${totalConfirmFrames} khung cho mã ${confirmingGroup.styleCode}.`,
     });
-    setConfirmingGroup(null);
+    closeApproval();
   };
 
   const perms = getPermissions(currentRole);
@@ -381,15 +426,28 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const canConfirmFrames = perms.canConfirmPrep;
   const canReschedule = perms.canReschedulePlan;
 
-  const scopedRequests = isSampleTeam
+  const visibleRequests = isSampleTeam
     ? requests.filter((r) => r.type === 'MAU' || r.createdBy === ROLES.SAMPLE_TEAM.userName)
     : requests;
+  const scopedRequests = searchedAssignments.length ? visibleRequests.flatMap((request) => {
+    if (request.type !== 'SAN_XUAT') return [request];
+    const technology = getKehoachTechnology(request.machine);
+    const assignments = findKehoachAssignmentsForStyle(searchedAssignments, request.styleCode)
+      .filter((entry) => entry.technology === technology);
+    const first = assignments[0];
+    return first ? [{
+      ...request,
+      machine: getKehoachPlannedMachineLabel(assignments) || 'Chưa gán máy',
+      productionDate: first.day,
+    }] : [];
+  }) : visibleRequests;
 
   const matchesFilters = (r: (typeof requests)[number]) => {
     if (!isSampleTeam && typeFilter !== 'ALL' && r.type !== typeFilter) return false;
     if (!matchesMachineSelection(r.machine, techFilter, machineFilter)) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
+    if (searchedAssignments.length && r.type === 'SAN_XUAT') return true;
     return (
       r.styleCode.toLowerCase().includes(q) ||
       r.customer.toLowerCase().includes(q) ||
@@ -402,8 +460,10 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const styleTechMap = scopedRequests
     .filter((r) => !r.orderCancelled)
     .reduce((map, r) => {
+      const live = findKehoachAssignmentsForStyle(kehoachAssignments, r.styleCode);
       const set = map.get(r.styleCode) ?? new Set<string>();
-      set.add(getMachineTechnology(r.machine));
+      if (live.length) live.forEach((assignment) => { if (assignment.technologyLabel) set.add(assignment.technologyLabel); });
+      else set.add(getMachineTechnology(r.machine));
       map.set(r.styleCode, set);
       return map;
     }, new Map<string, Set<string>>());
@@ -471,6 +531,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     }
     if (scheduledCount === 0 && lastError) {
       setAlertMsg({ type: 'error', text: lastError });
+    } else if (lastError) {
+      setAlertMsg({ type: 'warning', text: `Đã xếp ${scheduledCount}/${group.requests.length} bộ khung. ${lastError}` });
     } else if (lastWarning) {
       setAlertMsg({ type: 'warning', text: lastWarning });
     } else {
@@ -549,7 +611,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
           {perms.canExportSchedule && (
             <button
               type="button"
-              onClick={() => exportScheduleToExcel(requests)}
+              onClick={() => exportScheduleToExcel(requests, undefined, realtimeSync.error ? [] : kehoachAssignments)}
               className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-emerald-500 bg-emerald-50 px-3.5 py-2 text-xs sm:text-sm font-semibold text-emerald-950 transition-colors hover:bg-emerald-100"
             >
               <FileXls size={17} weight="fill" aria-hidden="true" />
@@ -831,6 +893,16 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         />
       </div>
 
+      {!isSampleTeam && <KehoachMachineSchedule
+        assignments={searchedAssignments.length ? searchedAssignments : kehoachAssignments}
+        search={search}
+        from={realtimeSync.from}
+        to={realtimeSync.to}
+        lastSyncAt={realtimeSync.lastSyncAt}
+        stale={Boolean(realtimeSync.error)}
+        onOpen={(ref) => setFrameList({ ref })}
+      />}
+
       {/* VIEW 1: WAITING QUEUE (Planner & Admin only) */}
       {canManageSchedule && viewMode === 'WAITING' && (
         <section key={`waiting-${typeFilter}`} className="ink-panel-in min-w-0 max-w-full overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
@@ -866,7 +938,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                           </span>
                         )}
                         {typeBadge(g.type)}
-                        <span className="font-mono text-base font-bold text-ink-charcoal break-all">{g.styleCode}</span>
+                        {renderStyleCode(g)}
                         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
                           {g.machineTech}
                         </span>
@@ -1003,9 +1075,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                             <span className={`rounded-lg px-1.5 py-0.5 text-[10px] font-bold ${shortType.cls}`}>
                               {shortType.label}
                             </span>
-                            <span className="font-mono text-xs lg:text-sm font-bold text-ink-charcoal break-all">
-                              {g.styleCode}
-                            </span>
+                            {renderStyleCode(g)}
                             <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
                               {g.machineTech}
                             </span>
@@ -1187,7 +1257,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                           {typeBadge(g.type)}
-                          <span className="font-mono text-sm font-bold text-ink-charcoal break-all">{g.styleCode}</span>
+                          {renderStyleCode(g)}
                           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
                             {g.machineTech}
                           </span>
@@ -1352,9 +1422,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                               <span className={`rounded-lg px-1.5 py-0.5 text-[10px] font-bold ${shortType.cls}`}>
                                 {shortType.label}
                               </span>
-                              <span className="font-mono text-xs lg:text-sm font-bold text-ink-charcoal break-all">
-                                {g.styleCode}
-                              </span>
+                              {renderStyleCode(g)}
                               <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
                                 {g.machineTech}
                               </span>
@@ -1486,6 +1554,27 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         </>
       )}
 
+      {frameList && <KehoachFrameListDialog
+        key={frameList.ref}
+        styleCode={frameList.ref}
+        requests={frameListGroup?.requests.filter((request) => request.status === 'DA_XEP' && !request.orderCancelled)}
+        approvalTechnology={frameListGroup ? getKehoachTechnology(frameListGroup.machineTech) : undefined}
+        samples={frameListGroup?.requests.filter((request) => request.type === 'MAU').map((request) => ({
+          customer: request.customer, technology: request.machine, neededDate: request.neededDate,
+        }))}
+        onClose={closeFrameList}
+        onApprove={canConfirmFrames && frameListGroup?.requests.some((req) => req.status === 'DA_XEP' && !req.orderCancelled) ? (requestIds) => {
+          const members = new Set(requestIds);
+          const latest = requests.filter((req) => members.has(req.id) && req.status === 'DA_XEP' && !req.orderCancelled);
+          const assignments = findKehoachAssignmentsForStyle(kehoachAssignments, frameList.ref).filter((entry) => entry.requestId && members.has(entry.requestId));
+          closeFrameList();
+          if (latest.some((req) => req.status === 'DA_XEP')) {
+            const machines = [...new Set(assignments.flatMap((entry) => entry.machine ? [entry.machine] : []))];
+            openConfirmGroupModal({ ...frameListGroup, styleCode: frameList.ref, machines: machines.length ? machines : frameListGroup.machines, requests: latest });
+          }
+        } : undefined}
+      />}
+
       {/* Frame Checklist Confirmation Modal for Screen Room Lead - Shows ALL Frames in Style Code */}
       {confirmingGroup && (
         <div
@@ -1496,7 +1585,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         >
           <div
             ref={confirmModalRef}
-            className="ink-modal-in w-full max-w-lg overflow-hidden rounded-t-2xl sm:rounded-2xl border border-ink-border bg-white shadow-2xl"
+            className="ink-modal-in flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-ink-border bg-white shadow-2xl sm:rounded-2xl"
           >
             <div className="flex items-center justify-between border-b border-ink-border bg-white px-5 py-4">
               <div className="min-w-0">
@@ -1520,7 +1609,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               <button
                 type="button"
                 aria-label="Đóng hộp xác nhận"
-                onClick={() => setConfirmingGroup(null)}
+                onClick={closeApproval}
                 className="rounded-lg p-1.5 text-ink-muted hover:bg-ink-well hover:text-ink-charcoal"
               >
                 <X size={18} aria-hidden="true" />
@@ -1538,15 +1627,21 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               <button
                 type="button"
                 onClick={toggleAllModalFrames}
-                className="font-semibold text-ink-cobalt hover:underline"
+                disabled={!editableRequests.length}
+                className="font-semibold text-ink-cobalt hover:underline disabled:opacity-50"
               >
-                {allFramesChecked
+                {allAvailableChecked
                   ? 'Bỏ chọn tất cả'
                   : `Chọn tất cả (${totalConfirmFrames} khung)`}
               </button>
             </div>
 
-            <div className="max-h-[50vh] divide-y divide-slate-200 overflow-y-auto">
+            {missingChecklists.length > 0 && (
+              <p role="status" className="border-b border-ink-border bg-amber-50 px-4 py-2 text-xs text-amber-950">
+                API chưa xác nhận lịch máy hoặc chưa có chi tiết khớp số khung cho {missingChecklists.map((req) => req.groupSize).join(', ')}.
+              </p>
+            )}
+            <div className="min-h-0 divide-y divide-slate-200 overflow-y-auto">
               {modalAllItems.map((item, localIdx) => {
                 const isChecked = Boolean(checkedFrames[item.key]);
                 const lockedDone = item.reqStatus === 'DA_XONG';
@@ -1591,7 +1686,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               })}
             </div>
 
-            {!allFramesChecked && (
+            {!allFramesChecked && editableRequests.length > 0 && (
               <div className="border-t border-ink-border bg-amber-50/40 px-4 py-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <label htmlFor="partial-pause-note" className="text-xs font-semibold text-ink-charcoal">
@@ -1624,15 +1719,15 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-ink-border bg-ink-paper px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               <button
                 type="button"
-                onClick={() => setConfirmingGroup(null)}
+                onClick={closeApproval}
                 className="min-h-11 rounded-lg border border-ink-border bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-ink-well"
               >
                 Hủy
               </button>
-              {!allFramesChecked && (
+              {!allFramesChecked && editableRequests.length > 0 && (
                 <button
                   type="button"
-                  disabled={checkedCount === 0}
+                  disabled={!canSavePartial}
                   onClick={handleSavePartial}
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-amber-700 disabled:bg-slate-300 disabled:text-slate-500"
                 >
@@ -1642,7 +1737,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               )}
               <button
                 type="button"
-                disabled={!allFramesChecked}
+                disabled={!allFramesChecked || !editableRequests.length}
                 onClick={handleConfirmComplete}
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-800 disabled:bg-slate-300 disabled:text-slate-500"
               >

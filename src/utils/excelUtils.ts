@@ -1,4 +1,5 @@
-import type { AuditLogEntry, DemandOrder, DisposalRequest, PrepRequest } from '../types/khungban';
+import type { AuditLogEntry, DemandOrder, DisposalRequest, PrepRequest, ScreenRoomPlanRow, ScreenRoomSheet } from '../types/khungban';
+import { getKehoachAssignedTechnologies, getPlannedKehoachFrameLists, KEHOACH_FRAME_COLUMNS, type KehoachScheduledAssignment, type PlannedKehoachFrameList } from '../services/kehoachApi';
 
 export interface SampleExcelRow {
   maMau: string;
@@ -73,7 +74,11 @@ function sanitizeExcelCell(value: string): string {
   return trimmed;
 }
 
-export async function exportScheduleToExcel(requests: PrepRequest[], filename = 'Inkava_ScreenOps_KeHoachCangKhung.xlsx') {
+export async function exportScheduleToExcel(
+  requests: PrepRequest[],
+  filename = 'Inkava_ScreenOps_KeHoachCangKhung.xlsx',
+  assignments: KehoachScheduledAssignment[] = [],
+) {
   const XLSX = await import('xlsx');
   const statusMap: Record<PrepRequest['status'], string> = {
     CHO_XEP: 'Chờ xếp',
@@ -101,7 +106,7 @@ export async function exportScheduleToExcel(requests: PrepRequest[], filename = 
     'PO': sanitizeExcelCell(r.poNumber),
     'Khách hàng': sanitizeExcelCell(r.customer),
     'Hình in': sanitizeExcelCell(r.artworkCode),
-    'Máy in': sanitizeExcelCell(r.machine),
+    'Máy trên phiếu nội bộ': sanitizeExcelCell(r.machine),
     'Group size': sanitizeExcelCell(r.groupSize),
     'Màu / Lớp in cần căng': sanitizeExcelCell(r.selectedLayers.join(', ')),
     'Số khung': r.framesCount,
@@ -117,7 +122,64 @@ export async function exportScheduleToExcel(requests: PrepRequest[], filename = 
   const worksheet = XLSX.utils.json_to_sheet(data);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'KeHoachCangKhung');
+  if (assignments.length) {
+    const apiSchedule = XLSX.utils.json_to_sheet(assignments.map((entry) => ({
+      'Mã hàng': sanitizeExcelCell(entry.ref),
+      'Khách hàng': sanitizeExcelCell(entry.customer),
+      'Mùa': sanitizeExcelCell(entry.season),
+      'Ngày lên máy': entry.day,
+      'Máy đã xếp': sanitizeExcelCell(entry.machine ?? ''),
+      'Công nghệ': sanitizeExcelCell(entry.technologyLabel),
+      'Mã khung': sanitizeExcelCell(entry.frameCode ?? ''),
+    })));
+    apiSchedule['!cols'] = [20, 22, 12, 16, 15, 18, 25].map((wch) => ({ wch }));
+    if (apiSchedule['!ref']) apiSchedule['!autofilter'] = { ref: apiSchedule['!ref'] };
+    XLSX.utils.book_append_sheet(workbook, apiSchedule, 'Lịch máy API');
+    appendKehoachApprovalSummary(XLSX, workbook, getPlannedKehoachFrameLists(null, getKehoachAssignedTechnologies(assignments)), 'Nhu cầu chụp API');
+  }
   XLSX.writeFile(workbook, filename);
+}
+
+function appendKehoachApprovalSummary(XLSX: typeof import('xlsx'), workbook: import('xlsx').WorkBook, lists: PlannedKehoachFrameList[], sheetName: string) {
+  const summary = XLSX.utils.json_to_sheet(lists.map((list) => ({
+    'Mã hàng': sanitizeExcelCell(list.ref),
+    'Công nghệ': sanitizeExcelCell(list.label),
+    'Máy theo kế hoạch': sanitizeExcelCell(list.machines.join(', ')),
+    'Mùa': sanitizeExcelCell(list.seasons.join(', ')),
+    'Tổng khung theo công nghệ': list.total || '',
+    'Số khung cần chụp': list.framesToShoot ?? '',
+    'Số khung có chi tiết': list.detailCount || '',
+    'Đối chiếu': list.conflictingTotals.length ? `Tổng khung khác nhau (${list.conflictingTotals.join(', ')})` :
+      list.framesToShoot === null ? 'Chưa xác định nhu cầu chụp' : list.framesToShoot === 0 ? 'Đã chụp hoặc không áp dụng' :
+        !list.detailCount ? 'Thiếu chi tiết' : list.detailCount !== list.total ? 'Cần đối chiếu số khung' : 'Đủ chi tiết',
+  })));
+  summary['!cols'] = [20, 16, 24, 15, 25, 21, 23, 32].map((wch) => ({ wch }));
+  if (summary['!ref']) summary['!autofilter'] = { ref: summary['!ref'] };
+  XLSX.utils.book_append_sheet(workbook, summary, sheetName);
+}
+
+export async function exportKehoachFrameApproval(styleCode: string, lists: PlannedKehoachFrameList[], filename?: string) {
+  const XLSX = await import('xlsx');
+  const workbook = XLSX.utils.book_new();
+  appendKehoachApprovalSummary(XLSX, workbook, lists, 'Tổng hợp');
+
+  const detail = XLSX.utils.aoa_to_sheet([
+    ['Mã hàng', 'Công nghệ', 'Máy theo kế hoạch', 'Hình in tham chiếu', ...KEHOACH_FRAME_COLUMNS.map(([heading]) => heading), 'Số khung duyệt', 'Ghi chú duyệt'],
+    ...lists.flatMap((list) => list.rows.map((row) => [
+      ...[list.ref, list.label, list.machines.join(', '), list.print].map(sanitizeExcelCell),
+      ...KEHOACH_FRAME_COLUMNS.map(([, value]) => {
+        const cell = value(row);
+        return typeof cell === 'string' ? sanitizeExcelCell(cell) : cell;
+      }),
+      '',
+      '',
+    ])),
+  ]);
+  detail['!cols'] = [20, 16, 24, 25, 13, 16, 13, 19, 17, 14, 13, 19, 28, 18, 30].map((wch) => ({ wch }));
+  if (detail['!ref']) detail['!autofilter'] = { ref: detail['!ref'] };
+  XLSX.utils.book_append_sheet(workbook, detail, 'Chi tiết duyệt');
+  const safeCode = styleCode.replace(/[^\p{L}\p{N}._-]+/gu, '_');
+  XLSX.writeFile(workbook, filename ?? `Duyet_khung_${safeCode}.xlsx`);
 }
 
 export interface ApiSyncLogRow {
@@ -357,6 +419,77 @@ function parseFlexibleDate(val: unknown): string {
     }
   }
   return '';
+}
+
+const SCREEN_ROOM_SHEETS: ScreenRoomSheet[] = ['NANG-LUC-CHUP-BANG', 'CANG_THEO_MA_HANG'];
+
+export async function parseScreenRoomWorkbook(file: File): Promise<ScreenRoomPlanRow[]> {
+  const XLSX = await import('xlsx');
+  const workbook = XLSX.read(await file.arrayBuffer(), {
+    type: 'array',
+    sheets: SCREEN_ROOM_SHEETS,
+    cellFormula: false,
+    cellHTML: false,
+    sheetRows: MAX_SAMPLE_ROWS + 1,
+  });
+  const rows: ScreenRoomPlanRow[] = [];
+  for (const name of SCREEN_ROOM_SHEETS) {
+    const sheet = workbook.Sheets[name];
+    if (!sheet?.['!ref']) throw new Error(`Thiếu sheet ${name} trong workbook Phòng Bảng.`);
+    const range = XLSX.utils.decode_range(sheet['!ref']);
+    const header = new Map<string, number>();
+    const cell = (r: number, c: number) => sheet[XLSX.utils.encode_cell({ r, c })] as import('xlsx').CellObject | undefined;
+    for (let c = 0; c <= Math.min(range.e.c, 63); c += 1) {
+      const label = normalizeHeaderKey(String(cell(0, c)?.v ?? '')).replace(/\s*_\s*/g, '_');
+      if (label && !header.has(label)) header.set(label, c);
+    }
+    const isPlan = name === 'NANG-LUC-CHUP-BANG';
+    const dateColumn = isPlan ? 'NGAY CHUP' : 'NGAY';
+    const statusColumn = isPlan ? 'FILE MEM' : 'TINH TRANG';
+    for (const label of ['MA HANG', 'KHACH HANG', 'CONG NGHE', 'SO KHUNG', dateColumn, isPlan ? 'NGAY CAN' : 'NGAY DA CHUP']) {
+      if (!header.has(label)) throw new Error(`Sheet ${name} thiếu cột ${label}.`);
+    }
+    const fullRange = sheet['!fullref'];
+    if (range.e.r > MAX_SAMPLE_ROWS || (fullRange && XLSX.utils.decode_range(fullRange).e.r > MAX_SAMPLE_ROWS && range.e.r === MAX_SAMPLE_ROWS)) {
+      throw new Error(`Sheet ${name} vượt giới hạn ${MAX_SAMPLE_ROWS.toLocaleString('vi-VN')} dòng.`);
+    }
+    for (let r = 1; r <= range.e.r; r += 1) {
+      const getCell = (label: string) => {
+        const col = header.get(label);
+        return col === undefined ? undefined : cell(r, col);
+      };
+      const text = (label: string) => {
+        const value = getCell(label);
+        return value?.t === 'e' ? '' : String(value?.w ?? value?.v ?? '').trim();
+      };
+      const date = (label: string) => {
+        const raw = getCell(label)?.v;
+        if (raw === 0 || raw === '0') return '';
+        return parseFlexibleDate(raw) || text(label);
+      };
+      const ref = text('MA HANG');
+      if (!ref || ref === '0' || /^(MA HANG|TONG|TONG CONG|TOTAL)$/.test(normalizeHeaderKey(ref))) continue;
+      rows.push({
+        sheet: name,
+        row: r + 1,
+        ref,
+        customer: text('KHACH HANG'),
+        technology: text('CONG NGHE'),
+        season: text('MUA_MA CODE'),
+        color: text('MAU VAI'),
+        po: text('PO'),
+        groupSize: text('GROUP SIZE/SIZE'),
+        frames: text('SO KHUNG'),
+        detail: text('CHI TIET'),
+        date: date(dateColumn),
+        neededDate: isPlan ? date('NGAY CAN') : '',
+        shotDate: isPlan ? '' : date('NGAY DA CHUP'),
+        status: text(statusColumn),
+      });
+    }
+  }
+  if (rows.length === 0) throw new Error('Workbook Phòng Bảng không có dòng mã hàng để đối chiếu.');
+  return rows;
 }
 
 function parseInkavaMauRows(

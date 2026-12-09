@@ -19,6 +19,26 @@ export type WorkOrderType = 'SAN_XUAT' | 'MAU' | 'AD_HOC';
 
 export type ImportSource = 'ke-hoach' | 'phong-bang' | 'phat-trien-mau';
 
+export type ScreenRoomSheet = 'NANG-LUC-CHUP-BANG' | 'CANG_THEO_MA_HANG';
+
+export interface ScreenRoomPlanRow {
+  sheet: ScreenRoomSheet;
+  row: number;
+  ref: string;
+  customer: string;
+  technology: string;
+  season: string;
+  color: string;
+  po: string;
+  groupSize: string;
+  frames: string;
+  detail: string;
+  date: string;
+  neededDate: string;
+  shotDate: string;
+  status: string;
+}
+
 export type InspectionStatus = 'CHUA_KIEM' | 'DU_KHUNG' | 'CAN_CANH';
 
 export type PrepStatus = 'CHO_XEP' | 'DA_XEP' | 'DA_XONG';
@@ -72,9 +92,12 @@ export interface PrepRequest {
   customer: string;
   artworkCode: string;
   machine: string;
+  kehoachSeason?: string;
+  kehoachTechnologyCount?: number;
   type: WorkOrderType;
   groupSize: string;
   selectedLayers: string[]; // Màu / lớp in cần canh
+  frameApprovalKeys?: string[]; // Định danh từng khung từ TLKT, cùng thứ tự với selectedLayers
   framesCount: number;      // Số khung cần canh
   productionDate: string;
   neededDate: string;       // Ngày cần khung

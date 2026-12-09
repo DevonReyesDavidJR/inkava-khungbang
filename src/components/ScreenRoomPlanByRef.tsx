@@ -1,0 +1,67 @@
+import { formatVnDateFull } from '../data/seedData';
+import { sameScreenRoomSample, type ScreenRoomPlanLookup, type ScreenRoomSampleContext } from '../services/screenRoomPlan';
+
+const displayDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) ? formatVnDateFull(value) : value;
+
+export function ScreenRoomPlanByRef({ plan, error, samples = [], historical = false }: {
+  plan: ScreenRoomPlanLookup | null;
+  error: string;
+  samples?: ScreenRoomSampleContext[];
+  historical?: boolean;
+}) {
+  const rows = plan?.rows.map((row) => ({ row, matchesSample: samples.some((sample) => sameScreenRoomSample(row, sample)) })) ?? [];
+  const matches = rows.filter(({ matchesSample }) => matchesSample).length;
+
+  return (
+    <details open={samples.length > 0} className="rounded-lg border border-ink-border bg-white">
+      <summary className="cursor-pointer rounded-lg bg-ink-well px-3 py-2 text-sm font-bold text-ink-charcoal">
+        {historical ? 'Đối chiếu workbook Phòng Bảng' : 'Kế hoạch Phòng Bảng'}{plan?.sourceName && ` · ${rows.length} dòng`}
+        {matches > 0 && <span className="ml-2 text-xs font-semibold text-emerald-800">{matches} dòng trùng thông tin mẫu</span>}
+      </summary>
+      {error ? (
+        <p role="alert" className="px-3 py-2 text-xs text-red-800">{error}</p>
+      ) : !plan ? (
+        <p role="status" className="px-3 py-2 text-xs text-ink-muted">Đang đọc kế hoạch Phòng Bảng…</p>
+      ) : !plan.sourceName ? (
+        <p className="px-3 py-2 text-xs text-ink-muted">Chưa có dữ liệu Phòng Bảng được đồng bộ.</p>
+      ) : rows.length === 0 ? (
+        <p className="px-3 py-2 text-xs text-ink-muted">Chưa tìm thấy mã này trong {plan.sourceName}.</p>
+      ) : (
+        <div className="space-y-3 p-3">
+          <p className="break-words text-xs text-ink-muted">{plan.sourceName}</p>
+          {matches > 0 && <p className="text-xs text-emerald-900">Dòng tô xanh trùng khách hàng, công nghệ và ngày cần mẫu.</p>}
+          {(['NANG-LUC-CHUP-BANG', 'CANG_THEO_MA_HANG'] as const).map((sheet) => {
+            const isPlan = sheet === 'NANG-LUC-CHUP-BANG';
+            const sheetRows = rows.filter(({ row }) => row.sheet === sheet)
+              .sort((a, b) => Number(b.matchesSample) - Number(a.matchesSample) || b.row.row - a.row.row);
+            if (!sheetRows.length) return null;
+            const label = isPlan ? 'Kế hoạch chụp bảng' : 'Căng theo mã hàng';
+            const headings = ['Dòng', 'Khách hàng', 'Công nghệ', 'Mùa / Mã code', 'Màu vải', 'PO', 'Group size', 'Số khung',
+              isPlan ? 'Ngày chụp' : 'Ngày', isPlan ? 'Ngày cần' : 'Ngày đã chụp', isPlan ? 'File mềm' : 'Tình trạng', 'Chi tiết'];
+            return (
+              <section key={sheet}>
+                <h3 className="mb-1.5 text-xs font-bold text-ink-charcoal">{label} · {sheetRows.length} dòng</h3>
+                <div role="region" tabIndex={0} aria-label={label} className="overflow-x-auto rounded-lg border border-ink-border">
+                  <table className="w-full min-w-max text-left text-xs text-ink-charcoal">
+                    <thead className="border-b border-ink-border bg-ink-paper">
+                      <tr>{headings.map((label) => <th key={label} scope="col" className="whitespace-nowrap px-2.5 py-2">{label}</th>)}</tr>
+                    </thead>
+                    <tbody className="divide-y divide-ink-border">
+                      {sheetRows.map(({ row, matchesSample }) => {
+                        const cells = [row.row, row.customer, row.technology, row.season, row.color, row.po, row.groupSize, row.frames,
+                          displayDate(row.date), displayDate(isPlan ? row.neededDate : row.shotDate), row.status, row.detail];
+                        return <tr key={row.row} className={matchesSample ? 'bg-emerald-50' : 'even:bg-ink-paper/60'}>
+                          {cells.map((cell, index) => <td key={headings[index]} className="max-w-56 break-words px-2.5 py-2 align-top">{cell || '—'}</td>)}
+                        </tr>;
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </details>
+  );
+}

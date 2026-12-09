@@ -1,0 +1,91 @@
+import { getMachineTechnologies } from '../data/seedData';
+import type { ScreenRoomPlanRow } from '../types/khungban';
+import { isServerApiMode, serverApiRequest } from './serverSync';
+
+const PLAN_ENDPOINT = '/sharepoint/screen-room-plan';
+const PLAN_STORAGE_DB = 'ink_p2_screen_room_workbook';
+const PLAN_STORAGE_STORE = 'snapshots';
+
+export interface ScreenRoomPlanLookup {
+  sourceName: string | null;
+  syncedAt: string | null;
+  rows: ScreenRoomPlanRow[];
+}
+
+export interface ScreenRoomSampleContext {
+  customer: string;
+  technology?: string;
+  neededDate: string;
+}
+
+const refKey = (ref: string) => ref.normalize('NFC').trim().replace(/\s+/g, ' ').toUpperCase();
+
+function openPlanStorage(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(PLAN_STORAGE_DB, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(PLAN_STORAGE_STORE);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function writeLocalPlan(plan: ScreenRoomPlanLookup) {
+  const database = await openPlanStorage();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(PLAN_STORAGE_STORE, 'readwrite');
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
+      transaction.objectStore(PLAN_STORAGE_STORE).put(plan, 'latest');
+    });
+  } finally {
+    database.close();
+  }
+}
+
+async function readLocalPlan(): Promise<ScreenRoomPlanLookup | undefined> {
+  const database = await openPlanStorage();
+  try {
+    return await new Promise((resolve, reject) => {
+      const request = database.transaction(PLAN_STORAGE_STORE).objectStore(PLAN_STORAGE_STORE).get('latest');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  } finally {
+    database.close();
+  }
+}
+
+export function sameScreenRoomSample(row: ScreenRoomPlanRow, sample: ScreenRoomSampleContext): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(sample.neededDate) || row.neededDate !== sample.neededDate ||
+      !row.customer || refKey(row.customer) !== refKey(sample.customer) || !row.technology || !sample.technology) return false;
+  const sampleTechnologies = getMachineTechnologies(sample.technology).map(refKey);
+  return getMachineTechnologies(row.technology).some((technology) => sampleTechnologies.includes(refKey(technology)));
+}
+
+export async function saveScreenRoomPlan(sourceName: string, rows: ScreenRoomPlanRow[]) {
+  if (isServerApiMode()) {
+    const result = await serverApiRequest<{ rows: number; refs: number }>(PLAN_ENDPOINT, { method: 'PUT', body: { sourceName, rows } });
+    if (!result.ok || !result.data) throw new Error(result.error || 'Không lưu được kế hoạch Phòng Bảng.');
+    return result.data;
+  }
+  try {
+    await writeLocalPlan({ sourceName, syncedAt: new Date().toISOString(), rows });
+  } catch {
+    throw new Error('Không lưu được kế hoạch Phòng Bảng trong bộ nhớ trình duyệt.');
+  }
+  return { rows: rows.length, refs: new Set(rows.map((row) => refKey(row.ref))).size };
+}
+
+export async function lookupScreenRoomPlan(ref: string, signal?: AbortSignal): Promise<ScreenRoomPlanLookup> {
+  if (isServerApiMode()) {
+    const query = new URLSearchParams({ ref });
+    const result = await serverApiRequest<ScreenRoomPlanLookup>(`${PLAN_ENDPOINT}?${query}`, { signal });
+    if (!result.ok || !result.data) throw new Error(result.error || 'Không đọc được kế hoạch Phòng Bảng.');
+    return result.data;
+  }
+  const plan = await readLocalPlan();
+  if (!plan) return { sourceName: null, syncedAt: null, rows: [] };
+  const key = refKey(ref);
+  return { ...plan, rows: plan.rows.filter((row) => refKey(row.ref) === key) };
+}

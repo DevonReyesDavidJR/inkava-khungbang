@@ -33,7 +33,13 @@ import {
   KEHOACH_CAN_CHUP_URL,
   mapKhungCanChupToDemandOrders,
   mapKhungCanChupToPrepRequests,
+  mergeKehoachRequestProgress,
+  isKehoachChecklistMissing,
+  isKehoachFrameOutOfPlan,
+  getFrameApprovalVersion,
+  getKehoachScheduledAssignments,
   type KehoachDemandImport,
+  type KehoachScheduledAssignment,
 } from '../services/kehoachApi';
 import { getPermissions } from '../auth/permissions';
 import { useAuth } from '../auth/authStore';
@@ -106,8 +112,8 @@ interface KhungBanContextValue extends KhungBanState {
   scheduleRequest: (requestId: string, plannedDate: string, plannedShift: ShiftType) => { ok: boolean; error?: string; warning?: string };
   applySuggestedSchedule: (assignments: PrepAssignment[], plannedShift: ShiftType) => boolean;
   unscheduleRequest: (requestId: string) => void;
-  savePartialProgress: (requestId: string, completedFrameIndices: number[], partialNote?: string) => void;
-  markRequestDone: (requestId: string) => void;
+  savePartialProgress: (requestId: string, completedFrameIndices: number[], partialNote: string, expectedVersion: string) => void;
+  markRequestDone: (requestId: string, expectedVersion: string) => void;
   toggleDayOvertime: (date: string) => void;
   updateSettings: (patch: Partial<SystemSettings>) => void;
   // F-KB-05: Ad-hoc
@@ -178,6 +184,7 @@ interface KhungBanContextValue extends KhungBanState {
     error: string | null;
   };
   triggerRealtimeSync: (from?: string, to?: string) => Promise<void>;
+  kehoachAssignments: KehoachScheduledAssignment[];
   // KHSX exception simulators (EC-KB-01, EC-KB-02, EC-KB-03, EC-KB-09)
   simulateKhsxChange: (demandId: string, action: 'SHIFT_DATE' | 'CHANGE_ARTWORK' | 'TOGGLE_PARALLEL' | 'CANCEL_ORDER' | 'LOCK_ARTWORK') => void;
   // Notifications
@@ -303,6 +310,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const lastSavedJsonRef = useRef<string>('');
   const lastKccKeyRef = useRef<string>('');
   const kccInFlightRef = useRef<boolean>(false);
+  const [kehoachAssignments, setKehoachAssignments] = useState<KehoachScheduledAssignment[]>([]);
 
   const [realtimeSync, setRealtimeSync] = useState<KhungBanContextValue['realtimeSync']>({
     loading: false,
@@ -320,20 +328,28 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const triggerRealtimeSync = async (from?: string, to?: string) => {
     if (kccInFlightRef.current) return;
     kccInFlightRef.current = true;
-    setRealtimeSync((prev) => ({ ...prev, loading: true, error: null }));
+    setRealtimeSync((prev) => ({ ...prev, loading: true }));
     try {
       const resp = await fetchKhungCanChup(from, to);
-      const syncKey = `${resp.from}:${resp.to}:${resp.asOf?.datasetVersion ?? 0}:${resp.asOf?.syncRun ?? 0}`;
+      const assignments = getKehoachScheduledAssignments(resp);
+      const syncKey = JSON.stringify([resp.from, resp.to, resp.asOf?.datasetVersion, resp.asOf?.syncRun, assignments]);
       const chuaCount = (resp.items || []).filter((it) => it.chupKhung?.state === 'chua').length;
       const chuaCoMaKhungCount = Array.isArray(resp.chuaCoMaKhung) ? resp.chuaCoMaKhung.length : 0;
 
       const isChanged = syncKey !== lastKccKeyRef.current || Boolean(from || to);
       if (isChanged) {
         lastKccKeyRef.current = syncKey;
+        setKehoachAssignments(assignments);
         const incomingOrders = mapKhungCanChupToDemandOrders(resp);
         const { pendingRequests, completedIds } = mapKhungCanChupToPrepRequests(resp);
 
         setState((prev) => {
+          const existingReqById = new Map(prev.requests.map((request) => [request.id, request]));
+          const mergedKccReqs = pendingRequests.map((incoming) => {
+            const previous = existingReqById.get(incoming.id);
+            return previous ? mergeKehoachRequestProgress(incoming, previous) : incoming;
+          });
+          const requestsByGroup = new Map(mergedKccReqs.map((req) => [req.groupSizeId, req]));
           const existingById = new Map(prev.demands.map((d) => [d.id, d]));
           const mergedIncoming: DemandOrder[] = incomingOrders.map((inc) => {
             const old = existingById.get(inc.id);
@@ -342,9 +358,12 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             const mergedGroupSizes = inc.groupSizes.map((newGs) => {
               const oldGs = oldGsById.get(newGs.id);
               if (!oldGs) return newGs;
+              const request = requestsByGroup.get(newGs.id);
+              const reopened = request && request.status !== 'DA_XONG' && existingReqById.get(request.id)?.status === 'DA_XONG';
               // Preserve local warehouse inspection state while refreshing API specs
               return {
                 ...newGs,
+                ...(request?.frameApprovalKeys && { framesRequired: request.framesCount, colorLayers: request.selectedLayers }),
                 inspectionStatus: oldGs.inspectionStatus,
                 framesToPrep: oldGs.framesToPrep,
                 inspectedAt: oldGs.inspectedAt,
@@ -353,7 +372,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                   oldGs.inspectionStatus !== 'CHUA_KIEM' ? oldGs.inspectionNote : newGs.inspectionNote,
                 frameInUseAtMachine: oldGs.frameInUseAtMachine,
                 expectedReturnTime: oldGs.expectedReturnTime,
-                awaitingFinalConfirm: oldGs.awaitingFinalConfirm,
+                awaitingFinalConfirm: reopened ? false : oldGs.awaitingFinalConfirm,
               };
             });
             return {
@@ -366,25 +385,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
           const incomingIds = new Set(mergedIncoming.map((d) => d.id));
           const preservedOther = prev.demands.filter((d) => !incomingIds.has(d.id));
-
-          // Non-destructive merge of unshot frames into PrepRequests
-          const existingReqById = new Map(prev.requests.map((r) => [r.id, r]));
-          const mergedKccReqs: PrepRequest[] = pendingRequests.map((incReq) => {
-            const oldReq = existingReqById.get(incReq.id);
-            if (!oldReq) return incReq;
-            return {
-              ...incReq,
-              status: oldReq.status,
-              plannedDate: oldReq.plannedDate,
-              plannedShift: oldReq.plannedShift,
-              completedFrameIndices: oldReq.completedFrameIndices,
-              partialNote: oldReq.partialNote,
-              partialUpdatedAt: oldReq.partialUpdatedAt,
-              completedAt: oldReq.completedAt,
-              completedBy: oldReq.completedBy,
-              orderCancelled: oldReq.orderCancelled,
-            };
-          });
 
           const incomingReqIds = new Set(mergedKccReqs.map((r) => r.id));
           const preservedReqs: PrepRequest[] = prev.requests
@@ -405,7 +405,10 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
           // Automatically schedule newly arrived unshot frames across the 5-day window (Ca 1 / Ca 2)
           const loadsBeforeAuto = getDayLoadSummaries(prev.days, combinedReqs, prev.settings.sampleMaxPercent);
-          const autoPlan = suggestPrepSchedule(combinedReqs, loadsBeforeAuto, getVietnamDate());
+          const assignedFrameIds = new Set(assignments.flatMap((assignment) => assignment.requestId ? [assignment.requestId] : []));
+          const availableForAutoPlan = combinedReqs.filter((request) =>
+            !request.id.startsWith('KCC-REQ:') || (incomingReqIds.has(request.id) && assignedFrameIds.has(request.id)));
+          const autoPlan = suggestPrepSchedule(availableForAutoPlan, loadsBeforeAuto, getVietnamDate());
           const autoById = new Map(autoPlan.assignments.map((a) => [a.requestId, a]));
 
           const finalReqs: PrepRequest[] = combinedReqs.map((r) => {
@@ -821,6 +824,10 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const scheduleRequest: KhungBanContextValue['scheduleRequest'] = (requestId, plannedDate, plannedShift) => {
     const req = state.requests.find((r) => r.id === requestId);
     if (!req) return { ok: false, error: 'Không tìm thấy yêu cầu.' };
+    if (isKehoachFrameOutOfPlan(req, kehoachAssignments, Boolean(realtimeSync.error))) {
+      return { ok: false, error: 'Chưa thấy bộ khung này trong lịch đã xếp từ API Kế hoạch.' };
+    }
+    if (req.framesCount <= 0) return { ok: false, error: 'Chưa có số khung theo công nghệ để xếp lịch.' };
 
     // BR-KB-03: Không xếp canh trước ngày có rập/bản/artwork đã chốt
     if (!req.artworkLocked) {
@@ -899,7 +906,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const daysTouched = new Set<string>();
       const requests = prev.requests.map((request): PrepRequest => {
         const assigned = assignById.get(request.id);
-        if (!assigned || request.status !== 'CHO_XEP' || request.orderCancelled) return request;
+        if (!assigned || request.status !== 'CHO_XEP' || request.orderCancelled ||
+            isKehoachFrameOutOfPlan(request, kehoachAssignments, Boolean(realtimeSync.error))) return request;
         appliedCount += 1;
         daysTouched.add(assigned.date);
         return {
@@ -945,10 +953,12 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
-  const savePartialProgress = (requestId: string, completedFrameIndices: number[], partialNote?: string) => {
+  const savePartialProgress: KhungBanContextValue['savePartialProgress'] = (requestId, completedFrameIndices, partialNote, expectedVersion) => {
     setState((prev) => {
       const req = prev.requests.find((r) => r.id === requestId);
-      if (!req) return prev;
+      if (!req || req.status === 'DA_XONG' || req.orderCancelled || !getPermissions(prev.currentRole).canConfirmPrep ||
+          isKehoachChecklistMissing(req) || isKehoachFrameOutOfPlan(req, kehoachAssignments, Boolean(realtimeSync.error)) ||
+          getFrameApprovalVersion(req) !== expectedVersion) return prev;
 
       const cleanIndices = Array.from(
         new Set(completedFrameIndices.filter((i) => Number.isInteger(i) && i >= 0 && i < req.framesCount))
@@ -991,10 +1001,12 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
-  const markRequestDone = (requestId: string) => {
+  const markRequestDone: KhungBanContextValue['markRequestDone'] = (requestId, expectedVersion) => {
     setState((prev) => {
       const req = prev.requests.find((r) => r.id === requestId);
-      if (!req) return prev;
+      if (!req || req.status === 'DA_XONG' || req.orderCancelled || !getPermissions(prev.currentRole).canConfirmPrep ||
+          isKehoachChecklistMissing(req) || isKehoachFrameOutOfPlan(req, kehoachAssignments, Boolean(realtimeSync.error)) ||
+          getFrameApprovalVersion(req) !== expectedVersion) return prev;
 
       const requests = prev.requests.map((r) =>
         r.id !== requestId
@@ -1741,6 +1753,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     importDemandOrdersFromApi,
     saveImportSourceUrl,
     realtimeSync,
+    kehoachAssignments,
     triggerRealtimeSync,
     simulateKhsxChange,
     markNotificationRead,

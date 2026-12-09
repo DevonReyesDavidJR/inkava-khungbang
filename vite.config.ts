@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { handleSharePointFile, SharePointError, writeSharePointError } from './server/sharepoint.mjs';
 
 export default defineConfig(({ mode }) => {
   // Server-only env (NO VITE_ prefix so it is NEVER embedded in browser JS bundle)
@@ -8,7 +9,22 @@ export default defineConfig(({ mode }) => {
   const kehoachApiKey = (env.KEHOACH_API_KEY || '').trim();
 
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), {
+      name: 'local-sharepoint-file',
+      configureServer(server) {
+        if (env.VITE_DATA_MODE?.toLowerCase() === 'api') return;
+        server.middlewares.use('/api/sharepoint/source-file', (req, res) => {
+          if (req.method !== 'POST') return writeSharePointError(res, new SharePointError('Phương thức không hợp lệ.', 405));
+          const host = req.headers.host ?? '';
+          const loopback = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host) &&
+            ['::1', '127.0.0.1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
+          if (!loopback || req.headers.origin !== `http://${host}`) {
+            return writeSharePointError(res, new SharePointError('Mở ứng dụng qua localhost để đồng bộ SharePoint ở chế độ cục bộ.', 403));
+          }
+          void handleSharePointFile(req, res, env.SHAREPOINT_PHONG_BANG_URL);
+        });
+      },
+    }],
     server: {
       port: 5173,
       host: true,

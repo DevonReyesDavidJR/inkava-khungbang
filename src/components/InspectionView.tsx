@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle,
   Wrench,
@@ -25,6 +25,9 @@ import { useFocusTrap } from '../motion/motionTokens';
 import { FeatureIcon } from './FeatureIcon';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
+import { KehoachMachineSchedule } from './KehoachMachineSchedule';
+import { KehoachFrameListDialog } from './KehoachFrameListDialog';
+import { findKehoachAssignmentsForStyle, projectKehoachDemandForSearch } from '../services/kehoachApi';
 
 interface InspectionFrameItem {
   key: string;
@@ -75,12 +78,16 @@ export const InspectionView: React.FC = () => {
   const {
     currentRole,
     demands,
+    kehoachAssignments,
+    realtimeSync,
     markGroupSizeReady,
     submitInspectionNeedPrep,
     confirmFinalReadyAfterPrep,
   } = useKhungBan();
 
   const [search, setSearch] = useState('');
+  const [frameListRef, setFrameListRef] = useState<string | null>(null);
+  const closeFrameList = useCallback(() => setFrameListRef(null), []);
   const [filterMode, setFilterMode] = useState<'THIS_WEEK' | 'UNCHECKED' | 'NEED_PREP' | 'AWAITING_CONFIRM' | 'ALL'>('THIS_WEEK');
   const [selectedWeekDay, setSelectedWeekDay] = useState<string | null>(null);
   const [selectedTech, setSelectedTech] = useState<string>('ALL');
@@ -215,7 +222,13 @@ export const InspectionView: React.FC = () => {
 
   const weeklyDemands = demands.filter((d) => !d.orderCancelled && isInThisWeek(d));
 
-  const baseFilteredDemands = demands
+  const searchedAssignments = useMemo(() => findKehoachAssignmentsForStyle(kehoachAssignments, search), [kehoachAssignments, search]);
+  const scopedDemands = searchedAssignments.length ? demands.flatMap((demand) => {
+    const projected = projectKehoachDemandForSearch(demand, searchedAssignments, search);
+    return projected ? [projected] : [];
+  }) : demands;
+
+  const baseFilteredDemands = scopedDemands
     .filter((d) => {
       const q = search.trim().toLowerCase();
       const matchesSearch =
@@ -243,12 +256,14 @@ export const InspectionView: React.FC = () => {
       return da.localeCompare(db) || a.styleCode.localeCompare(b.styleCode);
     });
 
-  // Track all printing technologies used by each styleCode across active demands
-  const styleTechMap = demands
+  // Current API assignments take precedence over the technology on an older warehouse record.
+  const styleTechMap = scopedDemands
     .filter((d) => !d.orderCancelled)
     .reduce((map, d) => {
       const set = map.get(d.styleCode) ?? new Set<string>();
-      getMachineTechnologies(d.machine).forEach((t) => set.add(t));
+      const current = findKehoachAssignmentsForStyle(kehoachAssignments, d.styleCode);
+      const technologies = current.length ? current.map((entry) => entry.technologyLabel).filter(Boolean) : getMachineTechnologies(d.machine);
+      technologies.forEach((technology) => set.add(technology));
       map.set(d.styleCode, set);
       return map;
     }, new Map<string, Set<string>>());
@@ -410,6 +425,17 @@ export const InspectionView: React.FC = () => {
           className="border-t border-ink-border pt-2.5"
         />
       </div>
+
+      {searchedAssignments.length > 0 && <KehoachMachineSchedule
+        assignments={searchedAssignments}
+        search={search}
+        from={realtimeSync.from}
+        to={realtimeSync.to}
+        lastSyncAt={realtimeSync.lastSyncAt}
+        stale={Boolean(realtimeSync.error)}
+        onOpen={setFrameListRef}
+      />}
+      {frameListRef && <KehoachFrameListDialog key={frameListRef} styleCode={frameListRef} onClose={closeFrameList} />}
 
       {/* Compact List Grouped by Printing Machine Technology */}
       <div className="space-y-4">

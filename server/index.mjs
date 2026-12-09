@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { handleSharePointFile } from './sharepoint.mjs';
 
 const PORT = Number(process.env.PORT || 8000);
 const DATA_DIR = path.resolve(process.env.DATA_DIR || './server-data');
@@ -284,6 +285,13 @@ async function initDatabase() {
       header_mode TEXT NOT NULL DEFAULT 'X-API-Key',
       updated_at TEXT NOT NULL,
       updated_by TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS screen_room_plan (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      file_name TEXT NOT NULL,
+      synced_at TEXT NOT NULL,
+      rows_by_ref_json TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS demands_records (
@@ -879,6 +887,49 @@ const server = http.createServer(async (req, res) => {
         apiSyncs,
         auditLogs,
       });
+    }
+
+    if (route === '/sharepoint/source-file' && method === 'POST') {
+      const caller = authenticateRequest(req);
+      if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
+      if (caller.role !== 'ADMIN') return sendJson(res, 403, { ok: false, error: 'Chỉ Admin mới có quyền đồng bộ file SharePoint.' });
+      return await handleSharePointFile(req, res);
+    }
+
+    if (route === '/sharepoint/screen-room-plan' && (method === 'GET' || method === 'PUT')) {
+      const caller = authenticateRequest(req);
+      if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
+      const refKey = (ref) => ref.normalize('NFC').trim().replace(/\s+/g, ' ').toUpperCase();
+
+      if (method === 'GET') {
+        const ref = refKey(url.searchParams.get('ref') ?? '');
+        if (!ref) return sendJson(res, 400, { ok: false, error: 'Vui lòng cung cấp mã hàng.' });
+        const plan = db.prepare('SELECT file_name, synced_at, rows_by_ref_json FROM screen_room_plan WHERE id = 1').get();
+        const rowsByRef = plan ? JSON.parse(plan.rows_by_ref_json) : {};
+        return sendJson(res, 200, {
+          sourceName: plan?.file_name ?? null,
+          syncedAt: plan?.synced_at ?? null,
+          rows: Object.hasOwn(rowsByRef, ref) ? rowsByRef[ref] : [],
+        });
+      }
+
+      if (caller.role !== 'ADMIN') return sendJson(res, 403, { ok: false, error: 'Chỉ Admin mới có quyền đồng bộ kế hoạch Phòng Bảng.' });
+      const { sourceName, rows } = (await readBody(req)) ?? {};
+      if (typeof sourceName !== 'string' || !sourceName.trim() || !Array.isArray(rows) || !rows.length || rows.length > 30_000) {
+        return sendJson(res, 400, { ok: false, error: 'Dữ liệu kế hoạch Phòng Bảng không hợp lệ.' });
+      }
+      const rowsByRef = Object.create(null);
+      for (const row of rows) {
+        if (typeof row?.ref !== 'string' || !refKey(row.ref) || !Number.isInteger(row.row) || row.row < 2 ||
+            !['NANG-LUC-CHUP-BANG', 'CANG_THEO_MA_HANG'].includes(row.sheet)) {
+          return sendJson(res, 400, { ok: false, error: 'Một dòng trong kế hoạch Phòng Bảng thiếu mã hàng hoặc vị trí nguồn.' });
+        }
+        const key = refKey(row.ref);
+        (rowsByRef[key] ??= []).push(row);
+      }
+      db.prepare(`INSERT OR REPLACE INTO screen_room_plan (id, file_name, synced_at, rows_by_ref_json)
+                  VALUES (1, ?, ?, ?)`).run(sourceName.trim(), new Date().toISOString(), JSON.stringify(rowsByRef));
+      return sendJson(res, 200, { rows: rows.length, refs: Object.keys(rowsByRef).length });
     }
 
     // Admin-only API Key management (stored exclusively in SQLite server_secrets; raw key is NEVER sent back to browser)

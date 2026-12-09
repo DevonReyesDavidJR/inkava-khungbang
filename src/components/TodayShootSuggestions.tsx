@@ -13,6 +13,7 @@ import { formatVnDateFull, getMachineTechnology, TODAY } from '../data/seedData'
 import { getPermissions } from '../auth/permissions';
 import { getPrepPriority, getPrepTierLabel, suggestPrepSchedule } from '../utils/prepSchedule';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
+import { findKehoachAssignmentsForStyle, type KehoachScheduledAssignment } from '../services/kehoachApi';
 
 interface TodayShootSuggestionsProps {
   onOpenSchedule?: () => void;
@@ -24,6 +25,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
     requests,
     dayLoadSummaries,
     realtimeSync,
+    kehoachAssignments,
     triggerRealtimeSync,
     applySuggestedSchedule,
   } = useKhungBan();
@@ -38,6 +40,16 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
 
   const todaySummary = dayLoadSummaries.find((d) => d.date === TODAY) ?? dayLoadSummaries[0];
   const todayCap = todaySummary?.capacity ?? 50;
+  const planByRequest = useMemo(() => {
+    const byId = new Map<string, KehoachScheduledAssignment[]>();
+    for (const assignment of kehoachAssignments) {
+      if (!assignment.requestId) continue;
+      const matches = byId.get(assignment.requestId) ?? [];
+      matches.push(assignment);
+      byId.set(assignment.requestId, matches);
+    }
+    return byId;
+  }, [kehoachAssignments]);
 
   // Frames scheduled for TODAY (full day, no shift split)
   const todayPlanned = useMemo(() => {
@@ -52,8 +64,9 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
 
   // Any remaining waiting requests that can still fit in the 5-day horizon
   const nextAutoPlan = useMemo(
-    () => suggestPrepSchedule(requests, dayLoadSummaries, TODAY),
-    [requests, dayLoadSummaries]
+    () => suggestPrepSchedule(requests.filter((request) =>
+      !request.id.startsWith('KCC-REQ:') || (!realtimeSync.error && planByRequest.has(request.id))), dayLoadSummaries, TODAY),
+    [requests, dayLoadSummaries, realtimeSync.error, planByRequest]
   );
 
   const totalTodayFrames = todayPlanned.reduce((s, r) => s + r.framesCount, 0);
@@ -68,11 +81,13 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
     const map = new Map<string, Set<string>>();
     for (const r of todayPlanned) {
       const set = map.get(r.styleCode) ?? new Set<string>();
-      set.add(getMachineTechnology(r.machine));
+      const active = findKehoachAssignmentsForStyle(kehoachAssignments, r.styleCode);
+      if (active.length) active.forEach((entry) => { if (entry.technologyLabel) set.add(entry.technologyLabel); });
+      else set.add(getMachineTechnology(r.machine));
       map.set(r.styleCode, set);
     }
     return map;
-  }, [todayPlanned]);
+  }, [todayPlanned, kehoachAssignments]);
 
   const todayTechCountMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -84,8 +99,13 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
   }, [todayPlanned]);
 
   const filteredToday = useMemo(
-    () => todayPlanned.filter((r) => matchesMachineSelection(r.machine, techFilter, machineFilter)),
-    [todayPlanned, techFilter, machineFilter]
+    () => todayPlanned.filter((r) => {
+      const plan = planByRequest.get(r.id);
+      return plan?.length ? plan.some((entry) =>
+        matchesMachineSelection(entry.machine ? `${entry.technologyLabel} (${entry.machine})` : entry.technologyLabel, techFilter, machineFilter)) :
+        matchesMachineSelection(r.id.startsWith('KCC-REQ:') ? 'Chưa gán máy' : r.machine, techFilter, machineFilter);
+    }),
+    [todayPlanned, techFilter, machineFilter, planByRequest]
   );
 
   const groupedToday = useMemo(() => {
@@ -111,6 +131,9 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
       const key = `${tech}::${r.styleCode}`;
       const p = getPrepPriority(r, TODAY);
       const doneCount = r.status === 'DA_XONG' ? r.framesCount : (r.completedFrameIndices?.length ?? 0);
+      const plan = planByRequest.get(r.id);
+      const machineNames = plan?.length ? [...new Set(plan.map((entry) => `${entry.ref} · ${entry.machine || 'chưa có máy'}`))] :
+        [r.id.startsWith('KCC-REQ:') ? 'Chưa có máy trên API Kế hoạch' : r.machine].filter(Boolean);
       const existing = map.get(key);
       if (!existing) {
         map.set(key, {
@@ -119,7 +142,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
           machineTech: tech,
           customer: r.customer,
           artworkCode: r.artworkCode,
-          machines: r.machine ? [r.machine] : [],
+          machines: machineNames,
           items: [r],
           totalFrames: r.framesCount,
           doneFrames: doneCount,
@@ -134,13 +157,11 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
         if (r.neededDate && (!existing.earliestNeededDate || r.neededDate < existing.earliestNeededDate)) {
           existing.earliestNeededDate = r.neededDate;
         }
-        if (r.machine && !existing.machines.includes(r.machine)) {
-          existing.machines.push(r.machine);
-        }
+        for (const machine of machineNames) if (!existing.machines.includes(machine)) existing.machines.push(machine);
       }
     }
     return Array.from(map.values());
-  }, [filteredToday]);
+  }, [filteredToday, planByRequest]);
 
   const visibleRows = expanded ? groupedToday : groupedToday.slice(0, 6);
 

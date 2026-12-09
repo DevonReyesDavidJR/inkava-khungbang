@@ -1,34 +1,37 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { getPermissions } from '../auth/permissions';
-import { getDataSourceInfo, normalizeImportUrl } from '../services/dataAdapter';
-import { fetchSampleFile } from '../services/sampleFileApi';
+import { getDataSourceInfo } from '../services/dataAdapter';
+import { fetchSharePointFile, normalizeSharePointImportUrl, SHAREPOINT_TIMEOUT_MS } from '../services/sharePointFileApi';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { isServerApiMode, serverApiRequest } from '../services/serverSync';
-import { parseSampleExcelFile, type SampleParseResult } from '../utils/excelUtils';
+import { parseSampleExcelFile, type SampleExcelRow, type SampleParseResult } from '../utils/excelUtils';
 import { FeatureIcon } from './FeatureIcon';
+import { KehoachFrameListDialog } from './KehoachFrameListDialog';
 
 interface SampleFilePreview {
   result: SampleParseResult;
   sourceName: string;
-  apiUrl?: string;
+  apiUrl: string;
 }
 
 export function SampleFileImport({
   children,
   title = 'Nhập file Phát Triển Mẫu',
 }: {
-  children?: (ctx: { onSaveLink: (url: string) => void; onSyncNow: () => void; syncing: boolean }) => ReactNode;
+  children?: (ctx: { onSaveLink: (url: string) => void; onSyncNow: (url: string) => Promise<void>; syncing: boolean }) => ReactNode;
   title?: string;
 }) {
   const { currentRole, importSourceUrls, importSampleRows } = useKhungBan();
   const canUpload = getPermissions(currentRole).canUploadSample;
-  const apiUrl = normalizeImportUrl(importSourceUrls?.['phat-trien-mau'] ?? getDataSourceInfo().sharePointSampleUrl);
+  const apiUrl = normalizeSharePointImportUrl(importSourceUrls?.['phat-trien-mau'] ?? getDataSourceInfo().sharePointSampleUrl, 'phat-trien-mau');
   const readRef = useRef<AbortController | null>(null);
   const [reading, setReading] = useState(false);
   const [inspectedFile, setInspectedFile] = useState<SampleFilePreview | null>(null);
   const [readError, setReadError] = useState('');
   const [importMessage, setImportMessage] = useState('');
-  const preview = inspectedFile?.apiUrl && inspectedFile.apiUrl !== apiUrl ? null : inspectedFile;
+  const [inspectedRow, setInspectedRow] = useState<SampleExcelRow | null>(null);
+  const closeFrameList = useCallback(() => setInspectedRow(null), []);
+  const preview = inspectedFile?.apiUrl === apiUrl ? inspectedFile : null;
   const result = preview?.result;
   const totalFrames = result?.rows.reduce((sum, row) => sum + row.soMau, 0) ?? 0;
 
@@ -46,28 +49,27 @@ export function SampleFileImport({
     setImportMessage('');
   };
 
-  const readFile = async (source: File | string) => {
+  const readFile = async (sourceUrl: string) => {
     if (!canUpload) return;
     clearPreview();
     const controller = new AbortController();
-    const sourceUrl = typeof source === 'string' ? source : undefined;
     readRef.current = controller;
     setReading(true);
-    const timer = sourceUrl ? window.setTimeout(() => controller.abort('timeout'), 30_000) : undefined;
+    const timer = window.setTimeout(() => controller.abort('timeout'), SHAREPOINT_TIMEOUT_MS);
 
     try {
-      const file = typeof source === 'string' ? await fetchSampleFile(source, controller.signal) : source;
+      const file = await fetchSharePointFile(sourceUrl, 'phat-trien-mau', controller.signal);
       window.clearTimeout(timer);
       const parsed = await parseSampleExcelFile(file);
       if (readRef.current === controller && !controller.signal.aborted) {
-        setInspectedFile({ result: parsed, sourceName: sourceUrl ? 'API Phát Triển Mẫu' : file.name, apiUrl: sourceUrl });
+        setInspectedFile({ result: parsed, sourceName: file.name, apiUrl: sourceUrl });
       }
     } catch (error) {
       if (readRef.current === controller) {
         if (controller.signal.reason === 'timeout') {
-          setReadError('Hết thời gian tải file từ API Phát Triển Mẫu.');
+          setReadError('Hết thời gian tải file Phát Triển Mẫu.');
         } else if (!controller.signal.aborted) {
-          setReadError(error instanceof Error && sourceUrl ? error.message : 'Không đọc được file Phát Triển Mẫu. Kiểm tra định dạng và thử lại.');
+          setReadError(error instanceof Error ? error.message : 'Không đọc được file Phát Triển Mẫu. Kiểm tra định dạng và thử lại.');
         }
       }
     } finally {
@@ -87,7 +89,7 @@ export function SampleFileImport({
   const handleImport = () => {
     if (!canUpload || !preview?.result.valid || preview.result.rows.length === 0) return;
     const { result } = preview;
-    const { count, frames } = importSampleRows(result.rows, result.meta?.format ?? 'STANDARD', Boolean(preview.apiUrl));
+    const { count, frames } = importSampleRows(result.rows, result.meta?.format ?? 'STANDARD', true);
     if (isServerApiMode()) {
       void serverApiRequest('/api-sync-log', {
         method: 'POST',
@@ -123,15 +125,13 @@ export function SampleFileImport({
           {title}
         </h2>
         <p className="mt-0.5 text-xs text-ink-muted">
-          Gắn link file Excel SharePoint Phát Triển Mẫu và bấm Đồng bộ ngay để đọc danh sách khung mẫu.
+          Gắn link file hoặc thư mục SharePoint Phát Triển Mẫu và bấm Đồng bộ ngay để đọc danh sách khung mẫu.
         </p>
       </div>
 
       {children?.({
         onSaveLink: handleSavedLink,
-        onSyncNow: () => {
-          if (apiUrl) void readFile(apiUrl);
-        },
+        onSyncNow: readFile,
         syncing: reading,
       })}
 
@@ -178,7 +178,11 @@ export function SampleFileImport({
                   <tbody className="divide-y divide-ink-border">
                     {result.rows.slice(0, 10).map((row, index) => (
                       <tr key={index}>
-                        <td className="p-1.5 font-mono">{row.maMau}</td>
+                        <td className="p-1.5 font-mono">
+                          <button type="button" aria-haspopup="dialog" aria-label={`Đối chiếu khung mã ${row.maMau}`} onClick={() => setInspectedRow(row)} className="font-semibold text-ink-cobalt underline underline-offset-2">
+                            {row.maMau}
+                          </button>
+                        </td>
                         <td className="p-1.5">{row.khachHang}</td>
                         <td className="p-1.5 font-mono">{row.ngayCanMau}</td>
                         <td className="p-1.5 text-right font-mono">{row.soMau}</td>
@@ -203,6 +207,13 @@ export function SampleFileImport({
           {result.errors.length > 10 && <p>Đang hiển thị 10 lỗi đầu tiên.</p>}
         </div>
       )}
+
+      {inspectedRow && <KehoachFrameListDialog
+        key={inspectedRow.maMau}
+        styleCode={inspectedRow.maMau}
+        samples={[{ customer: inspectedRow.khachHang, technology: inspectedRow.congNghe, neededDate: inspectedRow.ngayCanMau }]}
+        onClose={closeFrameList}
+      />}
     </section>
   );
 }

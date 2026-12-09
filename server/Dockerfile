@@ -1,7 +1,7 @@
 FROM node:22-alpine
 WORKDIR /app
 
-COPY server/index.mjs ./server/index.mjs
+COPY server/index.mjs server/sharepoint.mjs ./server/
 
 RUN mkdir -p /data && chown -R node:node /data /app
 USER node

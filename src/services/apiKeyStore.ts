@@ -1,4 +1,3 @@
-import type { ImportSource } from '../types/khungban';
 import { isServerApiMode, serverApiRequest } from './serverSync';
 
 export type ApiKeyHeaderMode = 'X-API-Key' | 'Authorization-Bearer' | 'Query-api_key';
@@ -81,13 +80,4 @@ export async function deleteServerApiKey(): Promise<{ ok: boolean; status?: Serv
     return { ok: false, error: res.error || 'Không xóa được khóa API trên server.' };
   }
   return { ok: true, status: res.data };
-}
-
-// Keep no-op pass-through for non-secret SharePoint links (SharePoint uses browser session/link, not client-exposed API keys)
-export function applyApiKeyToRequest(
-  _source: ImportSource,
-  url: string,
-  baseHeaders: Record<string, string> = {}
-): { url: string; headers: Record<string, string>; hasKey: boolean } {
-  return { url, headers: { ...baseHeaders }, hasKey: false };
 }

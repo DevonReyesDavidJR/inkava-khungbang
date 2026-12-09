@@ -1,7 +1,10 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { ArrowSquareOut, ArrowsClockwise, Key, Eye, EyeSlash, Trash, CheckCircle } from '@phosphor-icons/react';
-import { getDataSourceInfo, normalizeImportUrl } from '../services/dataAdapter';
-import { KEHOACH_CAN_CHUP_URL } from '../services/kehoachApi';
+import { getDataSourceInfo } from '../services/dataAdapter';
+import { fetchKhungCanChupRawJson, KEHOACH_CAN_CHUP_URL } from '../services/kehoachApi';
+import { fetchSharePointFile, normalizeSharePointImportUrl, SHAREPOINT_TIMEOUT_MS } from '../services/sharePointFileApi';
+import { saveScreenRoomPlan } from '../services/screenRoomPlan';
+import { parseScreenRoomWorkbook } from '../utils/excelUtils';
 import {
   deleteServerApiKey,
   fetchServerApiKeyStatus,
@@ -202,64 +205,63 @@ function SharePointLinkInput({
   onSave,
   onSyncNow,
   syncing = false,
+  useServerDefault = false,
 }: {
-  source: ImportSource;
+  source: Exclude<ImportSource, 'ke-hoach'>;
   label: string;
   initialUrl?: string;
   onSave?: (url: string) => void;
-  onSyncNow?: (url: string) => void | Promise<void>;
+  onSyncNow: (url: string) => Promise<string | void>;
   syncing?: boolean;
+  useServerDefault?: boolean;
 }) {
   const { importSourceUrls, saveImportSourceUrl } = useKhungBan();
   const savedUrl = importSourceUrls?.[source] ?? initialUrl;
-  const [draftUrl, setDraftUrl] = useState(savedUrl);
+  const [draft, setDraft] = useState<string | null>(null);
   const [localSyncing, setLocalSyncing] = useState(false);
   const [feedback, setFeedback] = useState<{ error: boolean; message: string } | null>(null);
   const inputId = useId();
-  const openUrl = normalizeImportUrl(savedUrl);
+  const draftUrl = draft ?? savedUrl;
+  const openUrl = normalizeSharePointImportUrl(savedUrl, source);
   const isBusy = syncing || localSyncing;
 
   const applyLink = (url: string) => {
     saveImportSourceUrl(source, url);
-    setDraftUrl(url);
+    setDraft(null);
     setFeedback({ error: false, message: url ? 'Đã lưu link SharePoint.' : 'Đã xóa link SharePoint.' });
     onSave?.(url);
   };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const url = normalizeImportUrl(draftUrl);
+    const url = normalizeSharePointImportUrl(draftUrl, source);
     if (url === null) {
-      setFeedback({ error: true, message: 'Dùng link SharePoint HTTP/HTTPS hợp lệ.' });
+      setFeedback({ error: true, message: 'Dùng link HTTPS SharePoint hoặc link tải file được hỗ trợ.' });
       return;
     }
     applyLink(url);
   };
 
   const handleSyncClick = async () => {
-    const candidate = normalizeImportUrl(draftUrl.trim() || savedUrl);
-    if (!candidate) {
+    const candidate = normalizeSharePointImportUrl(draftUrl, source);
+    if (candidate === null || (!candidate && !useServerDefault)) {
       setFeedback({ error: true, message: 'Vui lòng gắn link SharePoint hợp lệ trước khi đồng bộ.' });
       return;
     }
-    if (draftUrl.trim() && draftUrl.trim() !== savedUrl) {
+    if (candidate !== savedUrl) {
       saveImportSourceUrl(source, candidate);
     }
-    if (onSyncNow) {
-      await onSyncNow(candidate);
-      return;
-    }
+    setDraft(null);
     setLocalSyncing(true);
     setFeedback(null);
     try {
-      const resp = await fetch(candidate, { method: 'HEAD', cache: 'no-store' });
-      if (!resp.ok) {
-        setFeedback({ error: true, message: `Link SharePoint trả về HTTP ${resp.status}. Kiểm tra quyền chia sẻ file.` });
-      } else {
-        setFeedback({ error: false, message: `Đã kiểm tra & đồng bộ link SharePoint ${label}.` });
-      }
-    } catch {
-      setFeedback({ error: false, message: `Đã ghi nhận yêu cầu đồng bộ link SharePoint ${label}.` });
+      const message = await onSyncNow(candidate);
+      if (message) setFeedback({ error: false, message });
+    } catch (error) {
+      const message = error instanceof Error && error.name === 'TimeoutError'
+        ? 'Hết thời gian tải file từ SharePoint.'
+        : error instanceof Error ? error.message : 'Không đọc được file SharePoint.';
+      setFeedback({ error: true, message });
     } finally {
       setLocalSyncing(false);
     }
@@ -276,11 +278,12 @@ function SharePointLinkInput({
           type="text"
           inputMode="url"
           value={draftUrl}
+          disabled={isBusy}
           onChange={(event) => {
-            setDraftUrl(event.target.value);
+            setDraft(event.target.value);
             setFeedback(null);
           }}
-          placeholder="https://...sharepoint.com/..."
+          placeholder={useServerDefault ? 'Để trống để dùng nguồn trên server' : 'https://...sharepoint.com/...'}
           autoComplete="off"
           spellCheck={false}
           aria-invalid={feedback?.error || undefined}
@@ -289,14 +292,14 @@ function SharePointLinkInput({
         />
         <button
           type="submit"
-          disabled={draftUrl === savedUrl}
+          disabled={isBusy || draftUrl === savedUrl}
           className="min-h-10 rounded-lg border border-ink-border bg-white px-4 text-xs font-bold text-ink-charcoal hover:bg-ink-well disabled:opacity-45"
         >
           Lưu <span className="sr-only">link SharePoint {label}</span>
         </button>
         <button
           type="button"
-          disabled={isBusy || !(draftUrl.trim() || savedUrl)}
+          disabled={isBusy || (!useServerDefault && !draftUrl.trim())}
           onClick={() => void handleSyncClick()}
           className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-3.5 text-xs font-bold text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
         >
@@ -310,7 +313,7 @@ function SharePointLinkInput({
           </a>
         )}
         {savedUrl && (
-          <button type="button" onClick={() => applyLink('')} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-ink-border bg-white px-3 text-xs font-semibold text-red-800 hover:border-red-300 hover:bg-red-50">
+          <button type="button" disabled={isBusy} onClick={() => applyLink('')} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-ink-border bg-white px-3 text-xs font-semibold text-red-800 hover:border-red-300 hover:bg-red-50 disabled:opacity-45">
             Xóa link <span className="sr-only">SharePoint {label}</span>
           </button>
         )}
@@ -324,9 +327,45 @@ function SharePointLinkInput({
   );
 }
 
+async function readScreenRoomWorkbook(url: string) {
+  const file = await fetchSharePointFile(url, 'phong-bang', AbortSignal.timeout(SHAREPOINT_TIMEOUT_MS));
+  const rows = await parseScreenRoomWorkbook(file);
+  const saved = await saveScreenRoomPlan(file.name, rows);
+  return `Đã đồng bộ ${saved.rows.toLocaleString('vi-VN')} dòng cho ${saved.refs.toLocaleString('vi-VN')} mã hàng từ ${file.name}.`;
+}
+
 export function ApiImportsView() {
   const { sharePointSampleUrl } = getDataSourceInfo();
   const { realtimeSync, triggerRealtimeSync } = useKhungBan();
+  const [openingJson, setOpeningJson] = useState(false);
+  const [jsonError, setJsonError] = useState('');
+
+  const openOriginalJson = async () => {
+    setJsonError('');
+    const tab = window.open('about:blank', '_blank');
+    if (!tab) {
+      setJsonError('Trình duyệt đã chặn tab mới. Cho phép mở cửa sổ bật lên rồi thử lại.');
+      return;
+    }
+    tab.opener = null;
+    tab.document.body.textContent = 'Đang tải JSON gốc từ API Kế hoạch…';
+    setOpeningJson(true);
+    try {
+      const json = await fetchKhungCanChupRawJson();
+      if (!tab.closed) {
+        const url = URL.createObjectURL(json);
+        window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        tab.location.replace(url);
+      }
+    } catch (error) {
+      tab.close();
+      setJsonError(error instanceof Error && error.name !== 'AbortError'
+        ? error.message
+        : 'Không tải được JSON gốc từ API Kế hoạch. Vui lòng thử lại.');
+    } finally {
+      setOpeningJson(false);
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -348,25 +387,20 @@ export function ApiImportsView() {
             </h2>
             <p className="text-xs text-ink-muted">
               Mặc định đọc toàn bộ dữ liệu và nạp vào CSDL từ:{' '}
-              <a
-                href={KEHOACH_CAN_CHUP_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="break-all font-mono font-semibold text-ink-cobalt hover:underline"
-              >
+              <code className="break-all font-mono font-semibold text-ink-cobalt">
                 {KEHOACH_CAN_CHUP_URL}
-              </a>
+              </code>
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <a
-              href={KEHOACH_CAN_CHUP_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={sourceLinkClass}
+            <button
+              type="button"
+              onClick={() => void openOriginalJson()}
+              disabled={openingJson}
+              className={`${sourceLinkClass} disabled:opacity-55`}
             >
-              Mở JSON gốc <ArrowSquareOut size={15} aria-hidden="true" />
-            </a>
+              {openingJson ? 'Đang tải JSON…' : 'Mở JSON gốc'} <ArrowSquareOut size={15} aria-hidden="true" />
+            </button>
             <button
               type="button"
               disabled={realtimeSync.loading}
@@ -378,6 +412,12 @@ export function ApiImportsView() {
             </button>
           </div>
         </div>
+
+        {jsonError && (
+          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
+            {jsonError}
+          </p>
+        )}
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           <div className="rounded-lg border border-ink-border bg-ink-paper px-3 py-2">
@@ -426,13 +466,13 @@ export function ApiImportsView() {
         <div>
           <h2 className="flex items-center gap-2 text-base font-bold text-ink-charcoal">
             <FeatureIcon name="frames" size="section" />
-            Phòng Bảng (Đồng bộ file SharePoint)
+            Kế hoạch chụp khung Phòng Bảng
           </h2>
           <p className="mt-0.5 text-xs text-ink-muted">
-            Gắn link file Excel SharePoint của Phòng Bảng để đồng bộ dữ liệu khung.
+            Đồng bộ workbook SharePoint để đối chiếu theo mã hàng với lịch và yêu cầu mẫu.
           </p>
         </div>
-        <SharePointLinkInput source="phong-bang" label="Phòng Bảng" />
+        <SharePointLinkInput source="phong-bang" label="Phòng Bảng" useServerDefault onSyncNow={readScreenRoomWorkbook} />
       </section>
 
       <SampleFileImport title="Phát Triển Mẫu (Chỉ đọc từ file SharePoint)">
@@ -440,7 +480,7 @@ export function ApiImportsView() {
           <SharePointLinkInput
             source="phat-trien-mau"
             label="Phát Triển Mẫu"
-            initialUrl={normalizeImportUrl(sharePointSampleUrl) ?? ''}
+            initialUrl={normalizeSharePointImportUrl(sharePointSampleUrl, 'phat-trien-mau') ?? ''}
             onSave={onSaveLink}
             onSyncNow={onSyncNow}
             syncing={syncing}
