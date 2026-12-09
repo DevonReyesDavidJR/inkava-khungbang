@@ -16,10 +16,12 @@ export default defineConfig(({ mode }) => {
         server.middlewares.use('/api/sharepoint/source-file', (req, res) => {
           if (req.method !== 'POST') return writeSharePointError(res, new SharePointError('Phương thức không hợp lệ.', 405));
           const host = req.headers.host ?? '';
-          const loopback = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host) &&
-            ['::1', '127.0.0.1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
-          if (!loopback || req.headers.origin !== `http://${host}`) {
-            return writeSharePointError(res, new SharePointError('Mở ứng dụng qua localhost để đồng bộ SharePoint ở chế độ cục bộ.', 403));
+          const remote = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
+          const isPrivateHost = (value: string) =>
+            /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|::1|10\.\d+\.\d+\.\d+|172\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+)(?::\d+)?$/i.test(value);
+          const sameOrigin = !req.headers.origin || req.headers.origin === `http://${host}` || req.headers.origin === `https://${host}`;
+          if (!isPrivateHost(host) || !isPrivateHost(remote) || !sameOrigin) {
+            return writeSharePointError(res, new SharePointError('Chỉ cho phép đồng bộ SharePoint trong mạng nội bộ công ty.', 403));
           }
           void handleSharePointFile(req, res, env.SHAREPOINT_PHONG_BANG_URL);
         });
