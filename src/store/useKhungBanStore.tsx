@@ -24,7 +24,12 @@ import {
   ROLES,
 } from '../data/seedData';
 import type { SampleExcelRow, SampleParseMeta } from '../utils/excelUtils';
-import { getNewKehoachDemandOrders, type KehoachDemandImport } from '../services/kehoachApi';
+import {
+  fetchKhungCanChup,
+  getNewKehoachDemandOrders,
+  mapKhungCanChupToDemandOrders,
+  type KehoachDemandImport,
+} from '../services/kehoachApi';
 import { getPermissions } from '../auth/permissions';
 import { useAuth } from '../auth/authStore';
 import { getDataSourceInfo } from '../services/dataAdapter';
@@ -120,6 +125,19 @@ interface KhungBanContextValue extends KhungBanState {
   importSampleRows: (rows: SampleExcelRow[], format: SampleParseMeta['format'], viaApi: boolean) => { count: number; frames: number };
   importDemandOrdersFromApi: (imports: KehoachDemandImport[], sourceLabel?: string) => number;
   saveImportSourceUrl: (source: ImportSource, url: string) => void;
+  realtimeSync: {
+    loading: boolean;
+    lastSyncAt: string | null;
+    datasetVersion: number | null;
+    syncRun: number | null;
+    from: string | null;
+    to: string | null;
+    totalItems: number;
+    chuaCount: number;
+    chuaCoMaKhungCount: number;
+    error: string | null;
+  };
+  triggerRealtimeSync: (from?: string, to?: string) => Promise<void>;
   // KHSX exception simulators (EC-KB-01, EC-KB-02, EC-KB-03, EC-KB-09)
   simulateKhsxChange: (demandId: string, action: 'SHIFT_DATE' | 'CHANGE_ARTWORK' | 'TOGGLE_PARALLEL' | 'CANCEL_ORDER' | 'LOCK_ARTWORK') => void;
   // Notifications
@@ -233,6 +251,133 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const hydratedRef = useRef<boolean>(!apiMode);
   const applyingRemoteRef = useRef<boolean>(false);
   const lastSavedJsonRef = useRef<string>('');
+  const lastKccKeyRef = useRef<string>('');
+  const kccInFlightRef = useRef<boolean>(false);
+
+  const [realtimeSync, setRealtimeSync] = useState<KhungBanContextValue['realtimeSync']>({
+    loading: false,
+    lastSyncAt: null,
+    datasetVersion: null,
+    syncRun: null,
+    from: null,
+    to: null,
+    totalItems: 0,
+    chuaCount: 0,
+    chuaCoMaKhungCount: 0,
+    error: null,
+  });
+
+  const triggerRealtimeSync = async (from?: string, to?: string) => {
+    if (kccInFlightRef.current) return;
+    kccInFlightRef.current = true;
+    setRealtimeSync((prev) => ({ ...prev, loading: true, error: null }));
+    try {
+      const resp = await fetchKhungCanChup(from, to);
+      const syncKey = `${resp.from}:${resp.to}:${resp.asOf?.datasetVersion ?? 0}:${resp.asOf?.syncRun ?? 0}`;
+      const chuaCount = (resp.items || []).filter((it) => it.chupKhung?.state === 'chua').length;
+      const chuaCoMaKhungCount = Array.isArray(resp.chuaCoMaKhung) ? resp.chuaCoMaKhung.length : 0;
+
+      const isChanged = syncKey !== lastKccKeyRef.current || Boolean(from || to);
+      if (isChanged) {
+        lastKccKeyRef.current = syncKey;
+        const incomingOrders = mapKhungCanChupToDemandOrders(resp);
+
+        setState((prev) => {
+          const existingById = new Map(prev.demands.map((d) => [d.id, d]));
+          const mergedIncoming: DemandOrder[] = incomingOrders.map((inc) => {
+            const old = existingById.get(inc.id);
+            if (!old) return inc;
+            const oldGsById = new Map(old.groupSizes.map((g) => [g.id, g]));
+            const mergedGroupSizes = inc.groupSizes.map((newGs) => {
+              const oldGs = oldGsById.get(newGs.id);
+              if (!oldGs) return newGs;
+              // Preserve local warehouse inspection state while refreshing API specs
+              return {
+                ...newGs,
+                inspectionStatus: oldGs.inspectionStatus,
+                framesToPrep: oldGs.framesToPrep,
+                inspectedAt: oldGs.inspectedAt,
+                inspectedBy: oldGs.inspectedBy,
+                inspectionNote:
+                  oldGs.inspectionStatus !== 'CHUA_KIEM' ? oldGs.inspectionNote : newGs.inspectionNote,
+                frameInUseAtMachine: oldGs.frameInUseAtMachine,
+                expectedReturnTime: oldGs.expectedReturnTime,
+                awaitingFinalConfirm: oldGs.awaitingFinalConfirm,
+              };
+            });
+            return {
+              ...inc,
+              orderCancelled: old.orderCancelled,
+              parallelMachines: old.parallelMachines,
+              groupSizes: mergedGroupSizes,
+            };
+          });
+
+          const incomingIds = new Set(mergedIncoming.map((d) => d.id));
+          const preservedOther = prev.demands.filter((d) => !incomingIds.has(d.id));
+          return {
+            ...prev,
+            demands: [...mergedIncoming, ...preservedOther],
+          };
+        });
+
+        if (apiMode) {
+          void serverApiRequest('/api-sync-log', {
+            method: 'POST',
+            body: {
+              source: 'khung-can-chup',
+              refCode: `${resp.from}..${resp.to}`,
+              season: `v${resp.asOf?.datasetVersion ?? 0}`,
+              syncRun: resp.asOf?.syncRun ?? 0,
+              itemCount: resp.count ?? resp.items.length,
+              rawPayload: {
+                from: resp.from,
+                to: resp.to,
+                asOf: resp.asOf,
+                count: resp.count,
+                chuaCount,
+                chuaCoMaKhungCount,
+              },
+            },
+          });
+        }
+      }
+
+      setRealtimeSync({
+        loading: false,
+        lastSyncAt: nowStr(),
+        datasetVersion: resp.asOf?.datasetVersion ?? null,
+        syncRun: resp.asOf?.syncRun ?? null,
+        from: resp.from,
+        to: resp.to,
+        totalItems: resp.count ?? resp.items.length,
+        chuaCount,
+        chuaCoMaKhungCount,
+        error: null,
+      });
+    } catch (err) {
+      setRealtimeSync((prev) => ({
+        ...prev,
+        loading: false,
+        error: err instanceof Error ? err.message : 'Không đồng bộ được API khung-can-chup.',
+      }));
+    } finally {
+      kccInFlightRef.current = false;
+    }
+  };
+
+  // Automatic realtime sync every 60s (1 req/min << 30 req/min limit), paused when tab is hidden
+  useEffect(() => {
+    if (!currentUser) return;
+    void triggerRealtimeSync();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) {
+        void triggerRealtimeSync();
+      }
+    }, 60_000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id]);
 
   // Persist locally as cache / offline fallback
   useEffect(() => {
@@ -1196,6 +1341,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     importSampleRows,
     importDemandOrdersFromApi,
     saveImportSourceUrl,
+    realtimeSync,
+    triggerRealtimeSync,
     simulateKhsxChange,
     markNotificationRead,
     markAllNotificationsRead,

@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
-import { ArrowSquareOut } from '@phosphor-icons/react';
+import { ArrowSquareOut, ArrowsClockwise } from '@phosphor-icons/react';
 import { getDataSourceInfo, normalizeImportUrl } from '../services/dataAdapter';
 import { getKehoachApiLink } from '../services/kehoachApi';
 import { useKhungBan } from '../store/useKhungBanStore';
@@ -90,8 +90,10 @@ function ApiSourceInput({ source, label, initialUrl = '', onSave }: { source: Im
 
 export function ApiImportsView() {
   const { sharePointSampleUrl } = getDataSourceInfo();
-  const { importSourceUrls } = useKhungBan();
+  const { importSourceUrls, realtimeSync, triggerRealtimeSync } = useKhungBan();
   const kehoachUrl = importSourceUrls?.['ke-hoach'] ?? INITIAL_KEHOACH_URL;
+  const [syncFrom, setSyncFrom] = useState('');
+  const [syncTo, setSyncTo] = useState('');
 
   return (
     <div className="space-y-5">
@@ -99,6 +101,105 @@ export function ApiImportsView() {
         <FeatureIcon name="api" />
         <h1 className="text-2xl font-bold tracking-tight text-ink-charcoal">API &amp; nhập dữ liệu</h1>
       </div>
+
+      {/* Live Realtime Sync Panel for /api/public/khung-can-chup */}
+      <section className="space-y-3 rounded-[2px] border border-ink-cobalt/35 bg-white p-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold text-ink-charcoal">
+              <FeatureIcon name="production" size="section" />
+              Đồng bộ tự động API Khung cần chụp (60 giây/lần)
+            </h2>
+            <p className="text-xs text-ink-muted">
+              Nguồn trực tiếp: <code className="font-mono text-ink-cobalt">/api/public/khung-can-chup</code> - tự động cập nhật mã khung mới vào Kiểm kho và giữ nguyên kết quả đã kiểm.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={realtimeSync.loading}
+            onClick={() => void triggerRealtimeSync(syncFrom || undefined, syncTo || undefined)}
+            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[2px] bg-ink-cobalt px-3.5 text-xs font-semibold text-white hover:bg-ink-cobalt-hover disabled:opacity-55"
+          >
+            <ArrowsClockwise size={15} className={realtimeSync.loading ? 'animate-spin' : ''} aria-hidden="true" />
+            {realtimeSync.loading ? 'Đang đồng bộ...' : 'Đồng bộ ngay'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div className="rounded-[2px] border border-ink-border bg-ink-paper px-3 py-2">
+            <div className="text-[11px] text-ink-muted">Phiên bản dữ liệu</div>
+            <div className="font-mono text-sm font-bold text-ink-charcoal">
+              {realtimeSync.datasetVersion ? `v${realtimeSync.datasetVersion} (#${realtimeSync.syncRun ?? 0})` : 'Chưa đồng bộ'}
+            </div>
+          </div>
+          <div className="rounded-[2px] border border-ink-border bg-ink-paper px-3 py-2">
+            <div className="text-[11px] text-ink-muted">Khoảng ngày API</div>
+            <div className="font-mono text-xs font-semibold text-ink-charcoal">
+              {realtimeSync.from && realtimeSync.to ? `${realtimeSync.from} → ${realtimeSync.to}` : '7 ngày mặc định'}
+            </div>
+          </div>
+          <div className="rounded-[2px] border border-ink-border bg-ink-paper px-3 py-2">
+            <div className="text-[11px] text-ink-muted">Tổng khung / Chưa chụp</div>
+            <div className="font-mono text-sm font-bold text-ink-cobalt tabular-nums">
+              {realtimeSync.totalItems} <span className="text-xs font-normal text-ink-muted">/</span>{' '}
+              <span className="text-amber-800">{realtimeSync.chuaCount} chưa</span>
+            </div>
+          </div>
+          <div className="rounded-[2px] border border-ink-border bg-ink-paper px-3 py-2">
+            <div className="text-[11px] text-ink-muted">Cập nhật gần nhất</div>
+            <div className="font-mono text-xs font-semibold text-emerald-800">
+              {realtimeSync.lastSyncAt ? realtimeSync.lastSyncAt : 'Đang chờ...'}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-end gap-2.5 border-t border-ink-border pt-3 text-xs">
+          <div>
+            <label htmlFor="kcc-from" className="mb-1 block font-semibold text-zinc-700">Từ ngày (tùy chọn)</label>
+            <input
+              id="kcc-from"
+              type="date"
+              value={syncFrom}
+              onChange={(e) => setSyncFrom(e.target.value)}
+              className="h-9 rounded-[2px] border border-ink-border bg-white px-2.5 font-mono text-xs"
+            />
+          </div>
+          <div>
+            <label htmlFor="kcc-to" className="mb-1 block font-semibold text-zinc-700">Đến ngày (tùy chọn)</label>
+            <input
+              id="kcc-to"
+              type="date"
+              value={syncTo}
+              onChange={(e) => setSyncTo(e.target.value)}
+              className="h-9 rounded-[2px] border border-ink-border bg-white px-2.5 font-mono text-xs"
+            />
+          </div>
+          {(syncFrom || syncTo) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSyncFrom('');
+                setSyncTo('');
+                void triggerRealtimeSync();
+              }}
+              className="h-9 rounded-[2px] border border-ink-border bg-ink-paper px-2.5 font-semibold text-zinc-700 hover:bg-ink-well"
+            >
+              Về 7 ngày mặc định
+            </button>
+          )}
+          {realtimeSync.chuaCoMaKhungCount > 0 && (
+            <span className="ml-auto text-xs font-medium text-amber-900">
+              Lưu ý: API báo {realtimeSync.chuaCoMaKhungCount} job chưa có mã khung.
+            </span>
+          )}
+        </div>
+
+        {realtimeSync.error && (
+          <p role="alert" className="rounded-[2px] border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
+            {realtimeSync.error}
+          </p>
+        )}
+      </section>
 
       <KehoachImportPanel title="Kế Hoạch" previewEnabled={Boolean(kehoachUrl)} savedRef={{ ref: SAVED_API_REF, seasons: SAVED_API_SEASONS }}>
         {(onSave) => <ApiSourceInput source="ke-hoach" label="Kế Hoạch" initialUrl={INITIAL_KEHOACH_URL} onSave={onSave} />}

@@ -59,6 +59,231 @@ export interface KehoachDemandImport {
 
 const KEHOACH_KHUNG_URL = 'https://kehoach.inkava.com.vn/api/public/khung';
 const KEHOACH_PROXY_PATH = '/api/kehoach/public/khung';
+const KEHOACH_CAN_CHUP_PROXY_PATH = '/api/kehoach/public/khung-can-chup';
+
+export interface KhungCanChupJob {
+  source: 'chot' | 'book' | string;
+  day: string;
+  side: string;
+  machine: string | null;
+  line: string | null;
+  start: string | null;
+  end: string | null;
+  customer: string;
+  ref: string;
+  model: string;
+  season: string | null;
+  po: string | null;
+  pcs: number | null;
+  due: string | null;
+  orderKey: string | null;
+  tre?: boolean;
+  printId: number | null;
+  print: string | null;
+  than: string | null;
+  chupKhung?: {
+    state: string;
+    label: string;
+    deadline: string | null;
+    overdue?: boolean;
+  };
+}
+
+export interface KhungCanChupItem {
+  machineType: string;
+  machineLabel: string;
+  khung: string;
+  note: string | null;
+  firstNeeded: string;
+  firstNeededSource: 'chot' | 'book' | string;
+  firstMachine: string | null;
+  chupKhung: {
+    state: 'dat' | 'chua' | 'khong_ap_dung' | 'khong_ro' | string;
+    label: string;
+    deadline: string | null;
+  };
+  prints: Array<{
+    printId: number;
+    print: string;
+    ref: string;
+    season: string | null;
+  }>;
+  jobCount: number;
+  jobs: KhungCanChupJob[];
+}
+
+export interface KhungCanChupResponse {
+  from: string;
+  to: string;
+  today: string;
+  asOf: {
+    syncRun: number;
+    syncAt: string;
+    datasetVersion: number;
+    datasetAsOf: string;
+  };
+  count: number;
+  items: KhungCanChupItem[];
+  chuaCoMaKhung?: unknown[];
+  chuaKhopHinhIn?: unknown[];
+  boQuaChuaVeHang?: number;
+}
+
+export async function fetchKhungCanChup(
+  from?: string,
+  to?: string,
+  signal?: AbortSignal
+): Promise<KhungCanChupResponse> {
+  const params = new URLSearchParams();
+  if (from?.trim()) params.set('from', from.trim());
+  if (to?.trim()) params.set('to', to.trim());
+  const qs = params.toString();
+
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal?.throwIfAborted();
+  signal?.addEventListener('abort', abort, { once: true });
+  const timer = window.setTimeout(() => controller.abort(), 15_000);
+  try {
+    const res = await fetch(`${KEHOACH_CAN_CHUP_PROXY_PATH}${qs ? `?${qs}` : ''}`, {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (res.status === 429) {
+      throw new Error('Vượt giới hạn 30 lượt/phút của server Kế hoạch. Sẽ tự đồng bộ lại ở chu kỳ sau.');
+    }
+    if (!res.ok) {
+      throw new Error(`API khung-can-chup trả về HTTP ${res.status}.`);
+    }
+    return (await res.json()) as KhungCanChupResponse;
+  } finally {
+    window.clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
+  }
+}
+
+function minusOneDayIso(isoDate: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate;
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+}
+
+export function mapKhungCanChupToDemandOrders(resp: KhungCanChupResponse): DemandOrder[] {
+  const grouped = new Map<
+    string,
+    {
+      ref: string;
+      season: string;
+      customer: string;
+      machineType: string;
+      machineLabel: string;
+      firstMachine: string | null;
+      productionDate: string;
+      productionTime: string;
+      isChot: boolean;
+      poSet: Set<string>;
+      printSet: Set<string>;
+      totalPcs: number;
+      groupSizes: GroupSizeDemand[];
+    }
+  >();
+
+  // Sort items so 'chua' (chưa chụp) and earliest firstNeeded appear first
+  const sortedItems = [...(resp.items || [])].sort((a, b) => {
+    const aChua = a.chupKhung?.state === 'chua' ? 0 : 1;
+    const bChua = b.chupKhung?.state === 'chua' ? 0 : 1;
+    return aChua - bChua || (a.firstNeeded || '').localeCompare(b.firstNeeded || '');
+  });
+
+  for (const item of sortedItems) {
+    const primaryPrint = item.prints?.[0];
+    const primaryJob = item.jobs?.[0];
+    const ref = primaryPrint?.ref || primaryJob?.ref || item.khung;
+    const season = primaryPrint?.season || primaryJob?.season || '';
+    const customer = primaryJob?.customer || 'Khách KHSX';
+    const machineType = item.machineType || 'other';
+    const machineLabel = item.machineLabel || machineType.toUpperCase();
+    const key = [ref, season, machineType].map((v) => encodeURIComponent(v)).join(':');
+
+    let entry = grouped.get(key);
+    if (!entry) {
+      entry = {
+        ref,
+        season,
+        customer,
+        machineType,
+        machineLabel,
+        firstMachine: item.firstMachine || primaryJob?.machine || null,
+        productionDate: item.firstNeeded || resp.today,
+        productionTime: primaryJob?.start || '',
+        isChot: item.firstNeededSource === 'chot',
+        poSet: new Set<string>(),
+        printSet: new Set<string>(),
+        totalPcs: 0,
+        groupSizes: [],
+      };
+      grouped.set(key, entry);
+    }
+
+    if (item.firstNeeded && item.firstNeeded < entry.productionDate) {
+      entry.productionDate = item.firstNeeded;
+    }
+    if (item.firstNeededSource === 'chot') entry.isChot = true;
+    if (!entry.firstMachine && (item.firstMachine || primaryJob?.machine)) {
+      entry.firstMachine = item.firstMachine || primaryJob?.machine || null;
+    }
+
+    for (const p of item.prints || []) {
+      if (p.print) entry.printSet.add(p.print);
+    }
+    let itemPcs = 0;
+    for (const j of item.jobs || []) {
+      if (j.po) entry.poSet.add(j.po);
+      if (typeof j.pcs === 'number' && j.pcs > 0) itemPcs += j.pcs;
+    }
+    entry.totalPcs += itemPcs;
+
+    const printNames = Array.from(new Set((item.prints || []).map((p) => p.print).filter(Boolean)));
+    const stateLabel = item.chupKhung?.label || item.chupKhung?.state || '';
+    const sourceTag = item.firstNeededSource === 'chot' ? 'Bản Chốt' : 'Book';
+    const layerLabel = `${item.khung} · ${printNames.join(' / ') || 'Hình in'} (${stateLabel} · ${sourceTag})${item.note ? ` - ${item.note}` : ''}`;
+
+    entry.groupSizes.push({
+      id: `KCC-KHUNG:${encodeURIComponent(machineType)}:${encodeURIComponent(item.khung)}`,
+      groupSize: item.khung,
+      framesRequired: 1,
+      colorLayers: [layerLabel],
+      inspectionStatus: 'CHUA_KIEM',
+      framesToPrep: 0,
+      inspectionNote: `${stateLabel} · ${sourceTag} (${item.firstNeeded}) · API v${resp.asOf?.datasetVersion ?? ''}`,
+    });
+  }
+
+  return Array.from(grouped.entries()).map(([key, g]) => {
+    const poList = Array.from(g.poSet).slice(0, 3);
+    const printList = Array.from(g.printSet).slice(0, 3);
+    const machineText = g.firstMachine ? `${g.machineLabel} (${g.firstMachine})` : g.machineLabel;
+    return {
+      id: `KCC-V1:${key}`,
+      styleCode: g.ref,
+      poNumber: poList.length > 0 ? `PO ${poList.join(', ')}` : g.season || 'KHSX',
+      customer: g.season ? `${g.customer} · ${g.season}` : g.customer,
+      artworkCode: printList.join(' / ') || g.ref,
+      artworkVersion: `API v${resp.asOf?.datasetVersion ?? 0} · #${resp.asOf?.syncRun ?? 0}`,
+      artworkLocked: g.isChot,
+      artworkLockDate: g.isChot ? g.productionDate : '',
+      machine: machineText,
+      parallelMachines: false,
+      productionDate: g.productionDate,
+      productionTime: g.productionTime,
+      neededDate: minusOneDayIso(g.productionDate),
+      quantity: g.totalPcs > 0 ? g.totalPcs : undefined,
+      type: 'SAN_XUAT',
+      groupSizes: g.groupSizes,
+    };
+  });
+}
 
 export function getKehoachApiLink(ref: string, season: string): string {
   const url = new URL(KEHOACH_KHUNG_URL);

@@ -49,6 +49,7 @@ export const Layout: React.FC<LayoutProps> = ({
     notifications,
     markNotificationRead,
     markAllNotificationsRead,
+    realtimeSync,
   } = useKhungBan();
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -625,7 +626,9 @@ export const Layout: React.FC<LayoutProps> = ({
 
           <div className="flex items-center divide-x divide-tech-border font-mono tabular-nums">
             <span className="px-3 text-emerald-400">
-              {dataSource.statusLabel}
+              {realtimeSync.datasetVersion
+                ? `Live API v${realtimeSync.datasetVersion} · ${realtimeSync.chuaCount} chưa chụp`
+                : dataSource.statusLabel}
             </span>
             <span className="px-3">Lưu lịch sử: 24 tháng</span>
             <span className="pl-3 text-slate-200">Ca 1 · {formatVnDateFull(TODAY)}</span>
