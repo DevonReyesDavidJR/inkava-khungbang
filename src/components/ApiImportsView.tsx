@@ -1,46 +1,82 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { ArrowSquareOut, ArrowsClockwise, Key, Eye, EyeSlash, Trash, CheckCircle } from '@phosphor-icons/react';
 import { getDataSourceInfo, normalizeImportUrl } from '../services/dataAdapter';
 import { KEHOACH_CAN_CHUP_URL } from '../services/kehoachApi';
-import { getStoredApiKey, type ApiKeyHeaderMode } from '../services/apiKeyStore';
+import {
+  deleteServerApiKey,
+  fetchServerApiKeyStatus,
+  saveServerApiKey,
+  type ApiKeyHeaderMode,
+  type ServerApiKeyStatus,
+} from '../services/apiKeyStore';
 import { formatVnDateFull } from '../data/seedData';
 import { useKhungBan } from '../store/useKhungBanStore';
 import type { ImportSource } from '../types/khungban';
 import { SampleFileImport } from './SampleFileImport';
 import { FeatureIcon } from './FeatureIcon';
 
-function maskApiKey(key: string): string {
-  const k = key.trim();
-  if (k.length <= 8) return '••••••••';
-  return `${k.slice(0, 4)}••••${k.slice(-4)}`;
-}
-
 function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: () => void }) {
-  const { importApiKeys, saveImportApiKey } = useKhungBan();
-  const existingCfg = importApiKeys?.['ke-hoach'] ?? getStoredApiKey('ke-hoach') ?? undefined;
-  const [draftKey, setDraftKey] = useState(existingCfg?.key ?? '');
-  const [headerMode, setHeaderMode] = useState<ApiKeyHeaderMode>(existingCfg?.headerMode ?? 'X-API-Key');
+  const [status, setStatus] = useState<ServerApiKeyStatus>({
+    configured: false,
+    maskedKey: null,
+    headerMode: 'X-API-Key',
+    updatedAt: null,
+    source: null,
+  });
+  const [draftKey, setDraftKey] = useState('');
+  const [headerMode, setHeaderMode] = useState<ApiKeyHeaderMode>('X-API-Key');
   const [showKey, setShowKey] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ error?: boolean; message: string } | null>(null);
 
-  const handleSaveKey = (e: FormEvent<HTMLFormElement>) => {
+  useEffect(() => {
+    let active = true;
+    void fetchServerApiKeyStatus().then((s) => {
+      if (!active) return;
+      setStatus(s);
+      setHeaderMode(s.headerMode || 'X-API-Key');
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSaveKey = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const cleaned = draftKey.trim();
     if (!cleaned) {
-      setFeedback({ error: true, message: 'Vui lòng nhập khóa API Kế Hoạch trước khi lưu.' });
+      setFeedback({ error: true, message: 'Vui lòng nhập khóa API Kế Hoạch mới để lưu lên server.' });
       return;
     }
-    saveImportApiKey('ke-hoach', { key: cleaned, headerMode });
+    setSaving(true);
+    setFeedback(null);
+    const res = await saveServerApiKey(cleaned, headerMode);
+    setSaving(false);
+    if (!res.ok || !res.status) {
+      setFeedback({ error: true, message: res.error || 'Không lưu được khóa API.' });
+      return;
+    }
+    setStatus(res.status);
+    setDraftKey('');
+    setShowKey(false);
     setFeedback({
-      message: `Đã lưu khóa API Kế Hoạch (${headerMode}).`,
+      message: `Đã lưu an toàn khóa API Kế Hoạch trên server (${res.status.maskedKey} · ${headerMode}). Khóa không hiển thị trên trình duyệt.`,
     });
     onKeySavedForKehoach();
   };
 
-  const handleRemoveKey = () => {
-    saveImportApiKey('ke-hoach', null);
+  const handleRemoveKey = async () => {
+    setSaving(true);
+    setFeedback(null);
+    const res = await deleteServerApiKey();
+    setSaving(false);
+    if (!res.ok || !res.status) {
+      setFeedback({ error: true, message: res.error || 'Không xóa được khóa API.' });
+      return;
+    }
+    setStatus(res.status);
     setDraftKey('');
-    setFeedback({ message: 'Đã gỡ khóa API Kế Hoạch.' });
+    setFeedback({ message: 'Đã gỡ khóa API Kế Hoạch lưu trong CSDL server.' });
   };
 
   return (
@@ -51,16 +87,16 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
             <Key size={18} weight="bold" aria-hidden="true" />
           </div>
           <div>
-            <h2 className="text-base font-bold text-ink-charcoal">Khóa API Kế Hoạch (kehoach.inkava.com.vn)</h2>
+            <h2 className="text-base font-bold text-ink-charcoal">Khóa API Kế Hoạch (Bảo mật phía server)</h2>
             <p className="text-xs text-ink-muted">
-              Dùng duy nhất cho API Kế Hoạch (khung-can-chup &amp; khung). Các nguồn còn lại đồng bộ trực tiếp qua file SharePoint bên dưới.
+              Khóa được lưu và gắn trực tiếp trên server (không nhúng vào JS trình duyệt, không lưu localStorage).
             </p>
           </div>
         </div>
-        {existingCfg?.key ? (
+        {status.configured ? (
           <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-900">
             <CheckCircle size={13} weight="fill" aria-hidden="true" />
-            Đã khóa · {maskApiKey(existingCfg.key)}
+            Đã khóa · {status.maskedKey}
           </span>
         ) : (
           <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
@@ -70,11 +106,11 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
       </div>
 
       {/* Add / Update API Key form */}
-      <form onSubmit={handleSaveKey} className="space-y-3 rounded-lg border border-ink-border bg-ink-paper/50 p-3.5">
+      <form onSubmit={(e) => void handleSaveKey(e)} className="space-y-3 rounded-lg border border-ink-border bg-ink-paper/50 p-3.5">
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[1fr_210px]">
           <div>
             <label htmlFor="api-key-input" className="mb-1 block text-xs font-semibold text-ink-charcoal">
-              Khóa API Key (Kế Hoạch)
+              Nhập khóa API Key mới (Kế Hoạch)
             </label>
             <div className="relative flex items-center">
               <input
@@ -85,7 +121,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
                   setDraftKey(e.target.value);
                   setFeedback(null);
                 }}
-                placeholder="Dán API Key vào đây (vd: ink_...)"
+                placeholder={status.configured ? 'Đã lưu khóa trên server - nhập khóa mới nếu cần thay đổi...' : 'Dán API Key vào đây (vd: ink_...)'}
                 autoComplete="off"
                 spellCheck={false}
                 className="h-10 w-full rounded-lg border border-ink-border bg-white pl-3 pr-10 font-mono text-xs text-ink-charcoal"
@@ -102,7 +138,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
           </div>
           <div>
             <label htmlFor="api-key-mode" className="mb-1 block text-xs font-semibold text-ink-charcoal">
-              Cách gửi khóa
+              Cách gửi khóa (server-to-server)
             </label>
             <select
               id="api-key-mode"
@@ -119,14 +155,15 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-[11px] text-ink-muted">
-            {existingCfg?.updatedAt ? `Cập nhật lúc: ${existingCfg.updatedAt}` : 'Khóa sẽ được đồng bộ tới toàn hệ thống để đọc dữ liệu tự động.'}
+            {status.updatedAt ? `Nguồn hiện tại: ${status.updatedAt}` : 'Chỉ Admin có quyền thay đổi khóa API trên server.'}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {existingCfg?.key && (
+            {status.configured && status.source === 'db' && (
               <button
                 type="button"
-                onClick={handleRemoveKey}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-red-700 hover:bg-red-50"
+                disabled={saving}
+                onClick={() => void handleRemoveKey()}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-45"
               >
                 <Trash size={14} aria-hidden="true" />
                 Xóa khóa
@@ -134,10 +171,11 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
             )}
             <button
               type="submit"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-ink-cobalt px-4 text-xs font-bold text-white hover:bg-ink-cobalt-hover"
+              disabled={saving || !draftKey.trim()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-ink-cobalt px-4 text-xs font-bold text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
             >
               <Key size={14} weight="bold" aria-hidden="true" />
-              Lưu khóa API
+              {saving ? 'Đang lưu...' : 'Lưu khóa lên server'}
             </button>
           </div>
         </div>

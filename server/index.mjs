@@ -278,6 +278,14 @@ async function initDatabase() {
       payload_json TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS server_secrets (
+      key_name TEXT PRIMARY KEY,
+      secret_value TEXT NOT NULL,
+      header_mode TEXT NOT NULL DEFAULT 'X-API-Key',
+      updated_at TEXT NOT NULL,
+      updated_by TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS demands_records (
       id TEXT PRIMARY KEY,
       style_code TEXT NOT NULL,
@@ -873,16 +881,154 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    // Admin-only API Key management (stored exclusively in SQLite server_secrets; raw key is NEVER sent back to browser)
+    const maskSecret = (val) => {
+      const k = String(val || '').trim();
+      if (!k) return null;
+      if (k.length <= 8) return '••••••••';
+      return `${k.slice(0, 4)}••••${k.slice(-4)}`;
+    };
+
+    const getStoredKehoachSecret = () => {
+      const row = db
+        .prepare('SELECT secret_value, header_mode, updated_at, updated_by FROM server_secrets WHERE key_name = ?')
+        .get('ke-hoach');
+      if (row && row.secret_value) {
+        return {
+          key: String(row.secret_value).trim(),
+          headerMode: String(row.header_mode || 'X-API-Key'),
+          updatedAt: String(row.updated_at || ''),
+          source: 'db',
+        };
+      }
+      const envKey = String(process.env.KEHOACH_API_KEY || '').trim();
+      if (envKey) {
+        return {
+          key: envKey,
+          headerMode: 'X-API-Key',
+          updatedAt: 'Biến môi trường server (KEHOACH_API_KEY)',
+          source: 'env',
+        };
+      }
+      return null;
+    };
+
+    if (route === '/admin/api-key' && method === 'GET') {
+      const caller = authenticateRequest(req);
+      if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
+      if (caller.role !== 'ADMIN') return sendJson(res, 403, { ok: false, error: 'Chỉ Admin mới có quyền quản lý khóa API.' });
+      const secret = getStoredKehoachSecret();
+      return sendJson(res, 200, {
+        ok: true,
+        configured: Boolean(secret?.key),
+        maskedKey: secret ? maskSecret(secret.key) : null,
+        headerMode: secret?.headerMode ?? 'X-API-Key',
+        updatedAt: secret?.updatedAt ?? null,
+        source: secret?.source ?? null,
+      });
+    }
+
+    if (route === '/admin/api-key' && method === 'PUT') {
+      const caller = authenticateRequest(req);
+      if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
+      if (caller.role !== 'ADMIN') return sendJson(res, 403, { ok: false, error: 'Chỉ Admin mới có quyền cập nhật khóa API.' });
+      const body = await readBody(req);
+      const key = String(body?.key || '').trim();
+      const headerMode = ['X-API-Key', 'Authorization-Bearer', 'Query-api_key'].includes(body?.headerMode)
+        ? body.headerMode
+        : 'X-API-Key';
+      if (!key) return sendJson(res, 400, { ok: false, error: 'Vui lòng nhập khóa API hợp lệ.' });
+      const updatedAt = nowVnLabel();
+      db.prepare(`
+        INSERT OR REPLACE INTO server_secrets (key_name, secret_value, header_mode, updated_at, updated_by)
+        VALUES (?, ?, ?, ?, ?)
+      `).run('ke-hoach', key, headerMode, updatedAt, caller.username);
+      return sendJson(res, 200, {
+        ok: true,
+        configured: true,
+        maskedKey: maskSecret(key),
+        headerMode,
+        updatedAt,
+        source: 'db',
+      });
+    }
+
+    if (route === '/admin/api-key' && method === 'DELETE') {
+      const caller = authenticateRequest(req);
+      if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
+      if (caller.role !== 'ADMIN') return sendJson(res, 403, { ok: false, error: 'Chỉ Admin mới có quyền xóa khóa API.' });
+      db.prepare('DELETE FROM server_secrets WHERE key_name = ?').run('ke-hoach');
+      const fallback = getStoredKehoachSecret();
+      return sendJson(res, 200, {
+        ok: true,
+        configured: Boolean(fallback?.key),
+        maskedKey: fallback ? maskSecret(fallback.key) : null,
+        headerMode: fallback?.headerMode ?? 'X-API-Key',
+        updatedAt: fallback?.updatedAt ?? null,
+        source: fallback?.source ?? null,
+      });
+    }
+
+    // Authenticated server-to-server proxy for kehoach.inkava.com.vn (API key NEVER leaves the server)
+    if (
+      (route === '/kehoach/public/khung-can-chup' || route === '/kehoach/public/khung') &&
+      method === 'GET'
+    ) {
+      const caller = authenticateRequest(req);
+      if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
+
+      const upstreamPath = route.replace(/^\/kehoach/, '/api');
+      const upstreamUrl = new URL(`https://kehoach.inkava.com.vn${upstreamPath}`);
+      for (const [k, v] of url.searchParams.entries()) {
+        if (k.toLowerCase() !== 'api_key') upstreamUrl.searchParams.set(k, v);
+      }
+
+      const headers = { Accept: 'application/json' };
+      const secret = getStoredKehoachSecret();
+      if (secret?.key) {
+        if (secret.headerMode === 'Authorization-Bearer') {
+          headers['Authorization'] = `Bearer ${secret.key}`;
+        } else if (secret.headerMode === 'Query-api_key') {
+          upstreamUrl.searchParams.set('api_key', secret.key);
+        } else {
+          headers['X-Api-Key'] = secret.key;
+        }
+      }
+
+      try {
+        const upstreamResp = await fetch(upstreamUrl.toString(), {
+          method: 'GET',
+          headers,
+          signal: AbortSignal.timeout(15_000),
+        });
+        const text = await upstreamResp.text();
+        res.writeHead(upstreamResp.status, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        res.end(text);
+        return;
+      } catch (err) {
+        return sendJson(res, 502, {
+          ok: false,
+          error: `Không kết nối được server Kế Hoạch: ${err instanceof Error ? err.message : 'timeout'}`,
+        });
+      }
+    }
+
     // Operational state GET
     if (route === '/state' && method === 'GET') {
       const caller = authenticateRequest(req);
       if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
       const st = getAppState();
+      const safeState = st.state && typeof st.state === 'object' ? { ...st.state } : st.state;
+      if (safeState && 'importApiKeys' in safeState) delete safeState.importApiKeys;
       return sendJson(res, 200, {
         ok: true,
         version: st.version,
         updatedAt: st.updatedAt,
-        state: st.state,
+        state: safeState,
       });
     }
 
@@ -895,10 +1041,14 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { ok: false, error: 'Dữ liệu trạng thái không hợp lệ.' });
       }
 
+      // Never persist client-supplied API secrets inside shared app_state
+      const sanitizedState = { ...body.state };
+      delete sanitizedState.importApiKeys;
+
       const prev = getAppState();
       const nextVersion = prev.version + 1;
       const nowIso = new Date().toISOString();
-      const payloadJson = JSON.stringify(body.state);
+      const payloadJson = JSON.stringify(sanitizedState);
 
       db.exec('BEGIN IMMEDIATE');
       try {

@@ -1,5 +1,6 @@
 import { DemandOrder, GroupSizeDemand, PrepRequest } from '../types/khungban';
-import { applyApiKeyToRequest } from './apiKeyStore';
+import { getDataSourceInfo } from './dataAdapter';
+import { getAuthToken, isServerApiMode } from './serverSync';
 
 export interface KehoachKhungMachineMap {
   k3: string | null;
@@ -147,21 +148,24 @@ export async function fetchKhungCanChup(
   signal?.addEventListener('abort', abort, { once: true });
   const timer = window.setTimeout(() => controller.abort(), 15_000);
   try {
-    const reqInfo = applyApiKeyToRequest(
-      'ke-hoach',
-      `${KEHOACH_CAN_CHUP_PROXY_PATH}${qs ? `?${qs}` : ''}`,
-      { Accept: 'application/json' }
-    );
-    const res = await fetch(reqInfo.url, {
-      headers: reqInfo.headers,
+    const useBackendProxy = isServerApiMode();
+    const { apiBaseUrl } = getDataSourceInfo();
+    const endpoint = useBackendProxy
+      ? `${apiBaseUrl}/kehoach/public/khung-can-chup${qs ? `?${qs}` : ''}`
+      : `${KEHOACH_CAN_CHUP_PROXY_PATH}${qs ? `?${qs}` : ''}`;
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (useBackendProxy) {
+      const token = getAuthToken();
+      if (token) headers.Authorization = `Bearer ${token}`;
+    }
+    const res = await fetch(endpoint, {
+      headers,
       cache: 'no-store',
       signal: controller.signal,
     });
     if (res.status === 401 || res.status === 403) {
       throw new Error(
-        reqInfo.hasKey
-          ? `Khóa API bị từ chối (HTTP ${res.status}). Vui lòng kiểm tra lại Khóa API trong mục Kết nối API.`
-          : `API yêu cầu Khóa API để đọc dữ liệu (HTTP ${res.status}). Vui lòng thêm Khóa API ở mục Kết nối API.`
+        `API từ chối truy cập (HTTP ${res.status}). Admin vui lòng kiểm tra Khóa API Kế Hoạch trên server (mục Kết nối API).`
       );
     }
     if (res.status === 429) {
@@ -438,21 +442,24 @@ export async function fetchKhungByRef(
   signal?.addEventListener('abort', abort, { once: true });
   const timer = window.setTimeout(() => controller.abort(), 12_000);
   try {
-    const reqInfo = applyApiKeyToRequest(
-      'ke-hoach',
-      `${KEHOACH_PROXY_PATH}?${params.toString()}`,
-      { Accept: 'application/json' }
-    );
-    const res = await fetch(reqInfo.url, {
-      headers: reqInfo.headers,
+    const useBackendProxy = isServerApiMode();
+    const { apiBaseUrl } = getDataSourceInfo();
+    const endpoint = useBackendProxy
+      ? `${apiBaseUrl}/kehoach/public/khung?${params.toString()}`
+      : `${KEHOACH_PROXY_PATH}?${params.toString()}`;
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (useBackendProxy) {
+      const token = getAuthToken();
+      if (token) headers.Authorization = `Bearer ${token}`;
+    }
+    const res = await fetch(endpoint, {
+      headers,
       cache: 'no-store',
       signal: controller.signal,
     });
     if (res.status === 401 || res.status === 403) {
       throw new Error(
-        reqInfo.hasKey
-          ? `Khóa API bị từ chối (HTTP ${res.status}). Vui lòng kiểm tra lại Khóa API trong mục Kết nối API.`
-          : `API yêu cầu Khóa API để đọc dữ liệu (HTTP ${res.status}). Vui lòng thêm Khóa API ở mục Kết nối API.`
+        `API từ chối truy cập (HTTP ${res.status}). Admin vui lòng kiểm tra Khóa API Kế Hoạch trên server (mục Kết nối API).`
       );
     }
     if (res.status === 429) {

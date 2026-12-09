@@ -10,6 +10,7 @@ services:
       INITIAL_ADMIN_USER: ${INITIAL_ADMIN_USER:-inkava}
       INITIAL_ADMIN_PASS: ${INITIAL_ADMIN_PASS:-inkava}
       SESSION_SECRET: ${SESSION_SECRET:-}
+      KEHOACH_API_KEY: ${KEHOACH_API_KEY:-}
     volumes:
       - ./server-data:/data
     restart: unless-stopped

@@ -39,12 +39,6 @@ import { getPermissions } from '../auth/permissions';
 import { useAuth } from '../auth/authStore';
 import { getDataSourceInfo } from '../services/dataAdapter';
 import { isServerApiMode, serverApiRequest } from '../services/serverSync';
-import {
-  loadStoredApiKeys,
-  persistStoredApiKeys,
-  type ApiKeyConfig,
-  type ApiKeyMap,
-} from '../services/apiKeyStore';
 import { getVietnamDate, suggestPrepSchedule, type PrepAssignment } from '../utils/prepSchedule';
 
 const STORAGE_KEY = 'ink_p2_khung_ban_v08_live_data';
@@ -71,7 +65,6 @@ export interface KhungBanState {
   notifications: AppNotification[];
   auditLogs: AuditLogEntry[];
   importSourceUrls?: Partial<Record<ImportSource, string>>;
-  importApiKeys?: ApiKeyMap;
 }
 
 interface DayLoadSummary {
@@ -172,7 +165,6 @@ interface KhungBanContextValue extends KhungBanState {
   importSampleRows: (rows: SampleExcelRow[], format: SampleParseMeta['format'], viaApi: boolean) => { count: number; frames: number };
   importDemandOrdersFromApi: (imports: KehoachDemandImport[], sourceLabel?: string) => number;
   saveImportSourceUrl: (source: ImportSource, url: string) => void;
-  saveImportApiKey: (source: ImportSource, config: ApiKeyConfig | null) => void;
   realtimeSync: {
     loading: boolean;
     lastSyncAt: string | null;
@@ -492,13 +484,10 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser?.id]);
 
-  // Persist locally as cache / offline fallback
+  // Persist locally as cache / offline fallback (never store API secrets in localStorage)
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      if (state.importApiKeys) {
-        persistStoredApiKeys(state.importApiKeys);
-      }
     } catch {
       // ignore quota errors
     }
@@ -1453,31 +1442,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
-  const saveImportApiKey: KhungBanContextValue['saveImportApiKey'] = (source, config) => {
-    setState((prev) => {
-      if (!getPermissions(prev.currentRole).allowedTabs.includes('api')) return prev;
-      const nextMap: ApiKeyMap = { ...(prev.importApiKeys ?? loadStoredApiKeys()) };
-      if (!config || !config.key.trim()) {
-        delete nextMap[source];
-      } else {
-        nextMap[source] = {
-          key: config.key.trim(),
-          headerMode: config.headerMode || 'X-API-Key',
-          updatedAt: nowFullStr(),
-        };
-      }
-      persistStoredApiKeys(nextMap);
-      const extra = pushLogAndNotif(prev, {
-        action: config?.key.trim() ? 'Cập nhật Khóa API (API Key)' : 'Xóa Khóa API',
-        entity: source,
-        detail: config?.key.trim()
-          ? `Đã gắn khóa API (${config.headerMode}) cho nguồn ${source}.`
-          : `Đã gỡ khóa API khỏi nguồn ${source}.`,
-      });
-      return { ...prev, importApiKeys: nextMap, ...extra };
-    });
-  };
-
   const simulateKhsxChange: KhungBanContextValue['simulateKhsxChange'] = (demandId, action) => {
     setState((prev) => {
       const target = prev.demands.find((d) => d.id === demandId);
@@ -1752,7 +1716,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const value: KhungBanContextValue = {
     ...state,
     shortageAlerts: state.shortageAlerts ?? [],
-    importApiKeys: state.importApiKeys ?? loadStoredApiKeys(),
     setCurrentRole,
     resetDemoData,
     dayLoadSummaries,
@@ -1777,7 +1740,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     importSampleRows,
     importDemandOrdersFromApi,
     saveImportSourceUrl,
-    saveImportApiKey,
     realtimeSync,
     triggerRealtimeSync,
     simulateKhsxChange,
