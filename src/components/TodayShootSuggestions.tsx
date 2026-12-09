@@ -67,7 +67,62 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
 
   const filteredToday =
     shiftFilter === 'CA_1' ? ca1Items : shiftFilter === 'CA_2' ? ca2Items : todayPlanned;
-  const visibleRows = expanded ? filteredToday : filteredToday.slice(0, 8);
+
+  const groupedToday = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        styleCode: string;
+        shift: 'CA_1' | 'CA_2';
+        customer: string;
+        artworkCode: string;
+        machines: string[];
+        items: typeof filteredToday;
+        totalFrames: number;
+        doneFrames: number;
+        minPriority: number;
+        earliestNeededDate: string;
+      }
+    >();
+
+    for (const r of filteredToday) {
+      const shift: 'CA_1' | 'CA_2' = r.plannedShift === 'CA_2' ? 'CA_2' : 'CA_1';
+      const key = `${shift}::${r.styleCode}`;
+      const p = getPrepPriority(r, TODAY);
+      const doneCount = r.status === 'DA_XONG' ? r.framesCount : (r.completedFrameIndices?.length ?? 0);
+      const existing = map.get(key);
+      if (!existing) {
+        map.set(key, {
+          key,
+          styleCode: r.styleCode,
+          shift,
+          customer: r.customer,
+          artworkCode: r.artworkCode,
+          machines: r.machine ? [r.machine] : [],
+          items: [r],
+          totalFrames: r.framesCount,
+          doneFrames: doneCount,
+          minPriority: p,
+          earliestNeededDate: r.neededDate,
+        });
+      } else {
+        existing.items.push(r);
+        existing.totalFrames += r.framesCount;
+        existing.doneFrames += doneCount;
+        if (p < existing.minPriority) existing.minPriority = p;
+        if (r.neededDate && (!existing.earliestNeededDate || r.neededDate < existing.earliestNeededDate)) {
+          existing.earliestNeededDate = r.neededDate;
+        }
+        if (r.machine && !existing.machines.includes(r.machine)) {
+          existing.machines.push(r.machine);
+        }
+      }
+    }
+    return Array.from(map.values());
+  }, [filteredToday]);
+
+  const visibleRows = expanded ? groupedToday : groupedToday.slice(0, 6);
 
   const handleAutoScheduleRemaining = () => {
     if (!canSchedule || nextAutoPlan.assignments.length === 0) return;
@@ -177,19 +232,19 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
         </div>
       ) : (
         <>
-          {/* Mobile Stacked Cards (< md) - Zero Horizontal Overflow */}
+          {/* Mobile Stacked Cards (< md) - Grouped by Style Code */}
           <div className="divide-y divide-zinc-200 md:hidden">
-            {visibleRows.map((r) => {
-              const priority = getPrepPriority(r, TODAY);
-              const tier = getPrepTierLabel(priority);
-              const shiftLabel = r.plannedShift === 'CA_2' ? 'Ca 2' : 'Ca 1';
+            {visibleRows.map((g) => {
+              const tier = getPrepTierLabel(g.minPriority);
+              const shiftLabel = g.shift === 'CA_2' ? 'Ca 2' : 'Ca 1';
+              const allDone = g.doneFrames >= g.totalFrames && g.totalFrames > 0;
               return (
                 <div
-                  key={r.id}
+                  key={g.key}
                   className={`space-y-1.5 p-3 border-l-2 ${
-                    r.status === 'DA_XONG'
+                    allDone
                       ? 'border-l-emerald-600 bg-emerald-50/35'
-                      : priority === 0
+                      : g.minPriority === 0
                         ? 'border-l-red-700 bg-red-50/30'
                         : 'border-l-ink-cobalt'
                   }`}
@@ -203,14 +258,17 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                       >
                         {shiftLabel}
                       </span>
-                      {priority === 0 && (
+                      {g.minPriority === 0 && (
                         <span className="inline-flex shrink-0 items-center gap-0.5 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
                           <Lightning size={10} weight="fill" aria-hidden="true" /> Khẩn
                         </span>
                       )}
-                      <span className="truncate font-mono text-xs font-bold text-ink-cobalt">{r.groupSize}</span>
+                      <span className="truncate font-mono text-xs font-bold text-ink-charcoal">{g.styleCode}</span>
+                      <span className="shrink-0 rounded-[2px] bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink-cobalt tabular-nums">
+                        {g.totalFrames} khung
+                      </span>
                     </div>
-                    {r.status === 'DA_XONG' ? (
+                    {allDone ? (
                       <span className="inline-flex shrink-0 items-center gap-1 rounded-[2px] bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-900">
                         <CheckCircle size={11} weight="fill" aria-hidden="true" /> Xong
                       </span>
@@ -220,50 +278,73 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="truncate font-mono font-semibold text-ink-charcoal">
-                      {r.styleCode} · {r.machine}
-                    </span>
-                    <span className="shrink-0 font-mono text-[11px] text-ink-muted">{formatVnDateFull(r.neededDate)}</span>
+                  <div className="flex flex-wrap gap-1">
+                    {g.items.slice(0, 4).map((item) => (
+                      <span
+                        key={item.id}
+                        className={`max-w-full truncate rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                          item.status === 'DA_XONG'
+                            ? 'bg-emerald-100 text-emerald-900'
+                            : 'bg-ink-well text-ink-cobalt'
+                        }`}
+                      >
+                        {item.status === 'DA_XONG' ? '✓ ' : ''}
+                        {item.groupSize}
+                      </span>
+                    ))}
+                    {g.items.length > 4 && (
+                      <span className="rounded-[2px] border border-ink-border bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink-muted">
+                        +{g.items.length - 4} khung
+                      </span>
+                    )}
                   </div>
-                  <div className="truncate text-xs text-ink-muted">
-                    {r.customer} · {r.artworkCode}
+                  <div className="flex items-center justify-between gap-2 text-xs text-ink-muted">
+                    <span className="truncate">
+                      {g.customer} · {g.machines.join(', ')}
+                    </span>
+                    <span className="shrink-0 font-mono text-[11px]">{formatVnDateFull(g.earliestNeededDate)}</span>
                   </div>
                 </div>
               );
             })}
           </div>
 
-          {/* Desktop Table (md+) */}
-          <div className="hidden overflow-x-auto md:block">
-            <table className="w-full border-collapse text-left text-xs sm:text-sm">
+          {/* Desktop Table (md+) - Grouped by Style Code */}
+          <div className="hidden md:block">
+            <table className="w-full table-fixed border-collapse text-left text-xs sm:text-sm">
+              <colgroup>
+                <col className="w-[8%]" />
+                <col className="w-[22%]" />
+                <col className="w-[34%]" />
+                <col className="w-[18%]" />
+                <col className="w-[18%]" />
+              </colgroup>
               <thead>
                 <tr className="border-b border-ink-border bg-ink-paper text-xs font-semibold text-zinc-700">
-                  <th className="px-4 py-2.5 whitespace-nowrap">Ca</th>
-                  <th className="px-3 py-2.5 whitespace-nowrap">Mã khung cần chụp</th>
-                  <th className="px-3 py-2.5 whitespace-nowrap">Mã hàng (REF) &amp; Hình in</th>
-                  <th className="px-3 py-2.5 whitespace-nowrap">Máy / Khách hàng</th>
-                  <th className="px-3 py-2.5 whitespace-nowrap">Mức ưu tiên</th>
-                  <th className="px-4 py-2.5 text-right whitespace-nowrap">Trạng thái</th>
+                  <th className="px-3 py-2.5">Ca</th>
+                  <th className="px-3 py-2.5">Mã hàng (REF)</th>
+                  <th className="px-3 py-2.5">Các khung rập cần chụp</th>
+                  <th className="px-3 py-2.5">Máy / Khách</th>
+                  <th className="px-3 py-2.5 text-right">Ưu tiên &amp; trạng thái</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200">
-                {visibleRows.map((r) => {
-                  const priority = getPrepPriority(r, TODAY);
-                  const tier = getPrepTierLabel(priority);
-                  const shiftLabel = r.plannedShift === 'CA_2' ? 'Ca 2' : 'Ca 1';
+                {visibleRows.map((g) => {
+                  const tier = getPrepTierLabel(g.minPriority);
+                  const shiftLabel = g.shift === 'CA_2' ? 'Ca 2' : 'Ca 1';
+                  const allDone = g.doneFrames >= g.totalFrames && g.totalFrames > 0;
                   return (
                     <tr
-                      key={r.id}
+                      key={g.key}
                       className={
-                        r.status === 'DA_XONG'
+                        allDone
                           ? 'bg-emerald-50/35'
-                          : priority === 0
+                          : g.minPriority === 0
                             ? 'bg-red-50/35'
                             : 'hover:bg-ink-paper/50'
                       }
                     >
-                      <td className="px-4 py-2.5 whitespace-nowrap">
+                      <td className="px-3 py-2.5 align-middle">
                         <span
                           className={`inline-block rounded-[2px] px-2 py-0.5 font-mono text-[11px] font-bold ${
                             shiftLabel === 'Ca 1'
@@ -274,50 +355,77 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                           {shiftLabel}
                         </span>
                       </td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">
-                        <div className="flex items-center gap-1.5">
-                          {priority === 0 && (
+                      <td className="px-3 py-2.5 align-middle">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {g.minPriority === 0 && (
                             <span className="inline-flex items-center gap-0.5 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
                               <Lightning size={10} weight="fill" aria-hidden="true" /> Khẩn
                             </span>
                           )}
-                          <span className="font-mono font-bold text-ink-cobalt">{r.groupSize}</span>
+                          <span className="font-mono font-bold text-ink-charcoal">{g.styleCode}</span>
+                          <span className="rounded-[2px] bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt tabular-nums">
+                            {g.totalFrames} khung
+                          </span>
+                        </div>
+                        <div title={g.artworkCode} className="mt-0.5 truncate text-xs text-ink-muted">
+                          {g.artworkCode}
                         </div>
                       </td>
-                      <td className="px-3 py-2.5">
-                        <div className="font-mono font-semibold text-ink-charcoal">{r.styleCode}</div>
-                        <div className="max-w-[230px] truncate text-xs text-ink-muted">{r.artworkCode}</div>
+                      <td className="px-3 py-2.5 align-middle">
+                        <div className="flex flex-wrap gap-1">
+                          {g.items.slice(0, 5).map((item) => (
+                            <span
+                              key={item.id}
+                              title={`${item.groupSize} (${item.framesCount} khung)`}
+                              className={`max-w-full truncate rounded-[2px] px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
+                                item.status === 'DA_XONG'
+                                  ? 'bg-emerald-100 text-emerald-900'
+                                  : 'bg-ink-well text-ink-cobalt'
+                              }`}
+                            >
+                              {item.status === 'DA_XONG' ? '✓ ' : ''}
+                              {item.groupSize}
+                            </span>
+                          ))}
+                          {g.items.length > 5 && (
+                            <span className="rounded-[2px] border border-ink-border bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-muted">
+                              +{g.items.length - 5} khung
+                            </span>
+                          )}
+                        </div>
                       </td>
-                      <td className="px-3 py-2.5">
-                        <div className="font-semibold text-zinc-800">{r.machine}</div>
-                        <div className="text-xs text-ink-muted">{r.customer}</div>
+                      <td className="px-3 py-2.5 align-middle">
+                        <div className="truncate font-semibold text-zinc-800">{g.machines.join(', ')}</div>
+                        <div className="truncate text-xs text-ink-muted">{g.customer}</div>
                       </td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">
-                        <span
-                          className={`inline-block rounded-[2px] px-1.5 py-0.5 text-[11px] font-semibold ${
-                            priority === 0
-                              ? 'bg-red-100 text-red-800'
-                              : priority === 1
-                                ? 'bg-ink-cobalt-soft text-ink-cobalt'
-                                : priority === 2
-                                  ? 'bg-amber-100 text-amber-950'
-                                  : 'bg-zinc-100 text-zinc-800'
-                          }`}
-                        >
-                          {tier}
-                        </span>
-                        <span className="ml-1.5 font-mono text-[11px] text-ink-muted">{formatVnDateFull(r.neededDate)}</span>
-                      </td>
-                      <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                        {r.status === 'DA_XONG' ? (
-                          <span className="inline-flex items-center gap-1 rounded-[2px] bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">
-                            <CheckCircle size={12} weight="fill" aria-hidden="true" /> Đã xong
+                      <td className="px-3 py-2.5 text-right align-middle">
+                        <div className="flex flex-wrap items-center justify-end gap-1">
+                          <span
+                            className={`inline-block rounded-[2px] px-1.5 py-0.5 text-[11px] font-semibold ${
+                              g.minPriority === 0
+                                ? 'bg-red-100 text-red-800'
+                                : g.minPriority === 1
+                                  ? 'bg-ink-cobalt-soft text-ink-cobalt'
+                                  : g.minPriority === 2
+                                    ? 'bg-amber-100 text-amber-950'
+                                    : 'bg-zinc-100 text-zinc-800'
+                            }`}
+                          >
+                            {tier}
                           </span>
-                        ) : (
-                          <span className="inline-block rounded-[2px] bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-900">
-                            Đã xếp {shiftLabel}
-                          </span>
-                        )}
+                          {allDone ? (
+                            <span className="inline-flex items-center gap-1 rounded-[2px] bg-emerald-100 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-900">
+                              <CheckCircle size={12} weight="fill" aria-hidden="true" /> Xong
+                            </span>
+                          ) : g.doneFrames > 0 ? (
+                            <span className="inline-block rounded-[2px] bg-amber-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-amber-950">
+                              {g.doneFrames}/{g.totalFrames}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="mt-0.5 font-mono text-[11px] text-ink-muted">
+                          {formatVnDateFull(g.earliestNeededDate)}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -326,9 +434,9 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
             </table>
           </div>
 
-          {(filteredToday.length > 8 || onOpenSchedule) && (
+          {(groupedToday.length > 6 || onOpenSchedule) && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink-border bg-ink-paper/60 px-3 py-2 text-xs sm:px-4">
-              {filteredToday.length > 8 ? (
+              {groupedToday.length > 6 ? (
                 <button
                   type="button"
                   onClick={() => setExpanded((v) => !v)}
@@ -340,12 +448,14 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                     </>
                   ) : (
                     <>
-                      <CaretDown size={13} aria-hidden="true" /> Xem đủ {filteredToday.length} khung hôm nay
+                      <CaretDown size={13} aria-hidden="true" /> Xem đủ {groupedToday.length} mã hàng ({filteredToday.length} khung)
                     </>
                   )}
                 </button>
               ) : (
-                <span className="text-ink-muted">Đang hiển thị đủ {filteredToday.length} khung hôm nay</span>
+                <span className="text-ink-muted">
+                  Đang hiển thị {groupedToday.length} mã hàng ({filteredToday.length} khung hôm nay)
+                </span>
               )}
               {onOpenSchedule && (
                 <button

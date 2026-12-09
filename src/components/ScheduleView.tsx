@@ -110,6 +110,76 @@ function getFramesByGroupSize(req: PrepRequest): FrameGroup[] {
   ];
 }
 
+interface StyleRequestGroup {
+  key: string;
+  styleCode: string;
+  shift?: ShiftType;
+  customer: string;
+  poNumber: string;
+  machines: string[];
+  requests: PrepRequest[];
+  totalFrames: number;
+  doneFrames: number;
+  urgent: boolean;
+  type: WorkOrderType;
+  earliestNeededDate: string;
+  earliestNeededTime?: string;
+  earliestProdDate: string;
+  allArtworkLocked: boolean;
+  anyCancelled: boolean;
+}
+
+function groupRequestsByStyle(items: PrepRequest[], includeShift = false): StyleRequestGroup[] {
+  const map = new Map<string, StyleRequestGroup>();
+  for (const r of items) {
+    const shift: ShiftType = r.plannedShift === 'CA_2' ? 'CA_2' : 'CA_1';
+    const key = includeShift ? `${shift}::${r.styleCode}` : r.styleCode;
+    const doneCount = r.status === 'DA_XONG' ? r.framesCount : (r.completedFrameIndices?.length ?? 0);
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, {
+        key,
+        styleCode: r.styleCode,
+        shift: includeShift ? shift : undefined,
+        customer: r.customer,
+        poNumber: r.poNumber,
+        machines: r.machine ? [r.machine] : [],
+        requests: [r],
+        totalFrames: r.framesCount,
+        doneFrames: doneCount,
+        urgent: r.urgent,
+        type: r.type,
+        earliestNeededDate: r.neededDate,
+        earliestNeededTime: r.neededTime,
+        earliestProdDate: r.productionDate,
+        allArtworkLocked: r.artworkLocked,
+        anyCancelled: Boolean(r.orderCancelled),
+      });
+    } else {
+      existing.requests.push(r);
+      existing.totalFrames += r.framesCount;
+      existing.doneFrames += doneCount;
+      if (r.urgent) existing.urgent = true;
+      if (r.type === 'AD_HOC' || (r.type === 'SAN_XUAT' && existing.type === 'MAU')) {
+        existing.type = r.type;
+      }
+      if (r.neededDate && (!existing.earliestNeededDate || r.neededDate < existing.earliestNeededDate)) {
+        existing.earliestNeededDate = r.neededDate;
+        existing.earliestNeededTime = r.neededTime;
+      }
+      if (r.productionDate && (!existing.earliestProdDate || r.productionDate < existing.earliestProdDate)) {
+        existing.earliestProdDate = r.productionDate;
+      }
+      if (!r.artworkLocked) existing.allArtworkLocked = false;
+      if (r.orderCancelled) existing.anyCancelled = true;
+      if (r.machine && !existing.machines.includes(r.machine)) {
+        existing.machines.push(r.machine);
+      }
+    }
+  }
+  return Array.from(map.values());
+}
+
 function getItemizedFrames(req: PrepRequest): string[] {
   const groups = getFramesByGroupSize(req);
   if (groups.length === 1) {
@@ -262,6 +332,7 @@ export const ScheduleView: React.FC = () => {
     .filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled && matchesFilters(r))
     .sort((a, b) => getPrepPriority(a) - getPrepPriority(b) || a.neededDate.localeCompare(b.neededDate));
 
+  const waitingGroups = groupRequestsByStyle(waitingList, false);
   const waitingCount = requests.filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled).length;
 
   const dayList = requests
@@ -272,21 +343,41 @@ export const ScheduleView: React.FC = () => {
         getPrepPriority(a) - getPrepPriority(b)
     );
 
+  const dayGroups = groupRequestsByStyle(dayList, true);
   const currentDaySummary = dayLoadSummaries.find((d) => d.date === selectedDay);
 
-  const handleAssign = (reqId: string, defaultDate: string) => {
-    const targetDate = draftDateByReq[reqId] || defaultDate;
-    const targetShift = draftShiftByReq[reqId] || 'CA_1';
-    const res = scheduleRequest(reqId, targetDate, targetShift);
-    if (!res.ok) {
-      setAlertMsg({ type: 'error', text: res.error ?? 'Không thể xếp lịch.' });
-    } else if (res.warning) {
-      setAlertMsg({ type: 'warning', text: res.warning });
+  const handleAssignGroup = (group: StyleRequestGroup, defaultDate: string) => {
+    const targetDate = draftDateByReq[group.key] || defaultDate;
+    const targetShift = draftShiftByReq[group.key] || 'CA_1';
+    let scheduledCount = 0;
+    let lastWarning: string | undefined;
+    let lastError: string | undefined;
+    for (const req of group.requests) {
+      const res = scheduleRequest(req.id, targetDate, targetShift);
+      if (!res.ok) {
+        lastError = res.error ?? 'Không thể xếp lịch.';
+      } else {
+        scheduledCount += 1;
+        if (res.warning) lastWarning = res.warning;
+      }
+    }
+    if (scheduledCount === 0 && lastError) {
+      setAlertMsg({ type: 'error', text: lastError });
+    } else if (lastWarning) {
+      setAlertMsg({ type: 'warning', text: lastWarning });
     } else {
       setAlertMsg({
         type: 'success',
-        text: `Đã xếp phiếu ${reqId} vào ngày ${formatVnDateFull(targetDate)} (${targetShift === 'CA_1' ? 'Ca 1' : 'Ca 2'}).`,
+        text: `Đã xếp mã ${group.styleCode} (${group.totalFrames} khung) vào ngày ${formatVnDateFull(targetDate)} (${targetShift === 'CA_1' ? 'Ca 1' : 'Ca 2'}).`,
       });
+    }
+  };
+
+  const handleUnscheduleGroup = (group: StyleRequestGroup) => {
+    for (const req of group.requests) {
+      if (req.status !== 'DA_XONG') {
+        unscheduleRequest(req.id);
+      }
     }
   };
 
@@ -412,90 +503,91 @@ export const ScheduleView: React.FC = () => {
       {/* VIEW 1: WAITING QUEUE */}
       {viewMode === 'WAITING' && (
         <section key={`waiting-${typeFilter}`} className="ink-panel-in min-w-0 max-w-full overflow-hidden rounded-[2px] border border-ink-border bg-white">
-          {/* Mobile Cards (< md) */}
+          {/* Mobile Cards (< md) - Grouped by Style Code */}
           <div className="divide-y divide-ink-border md:hidden">
-            {waitingList.length === 0 ? (
+            {waitingGroups.length === 0 ? (
               <div className="p-6 text-center text-sm text-ink-muted">
                 <EmptyFrameIllustration compact />
                 Không có yêu cầu nào đang chờ xếp theo bộ lọc hiện tại.
               </div>
             ) : (
-              waitingList.map((r) => {
-                const defaultDate = days.some((d) => d.date === r.neededDate) ? r.neededDate : days[0].date;
+              waitingGroups.map((g) => {
+                const defaultDate = days.some((d) => d.date === g.earliestNeededDate)
+                  ? g.earliestNeededDate
+                  : days[0].date;
+                const isExpanded = Boolean(expandedReqIds[g.key]);
+                const allLabels = g.requests.flatMap((req) =>
+                  g.requests.length > 1 ? [`${req.groupSize}${req.framesCount > 1 ? ` (${req.framesCount})` : ''}`] : getItemizedFrames(req)
+                );
+                const visible = isExpanded ? allLabels : allLabels.slice(0, 4);
                 return (
                   <div
-                    key={r.id}
-                    className={`p-4 space-y-2.5 border-l-2 ${
-                      r.urgent ? 'border-l-red-700 bg-red-50/40' : 'border-l-transparent'
+                    key={g.key}
+                    className={`p-3.5 space-y-2 border-l-2 ${
+                      g.urgent ? 'border-l-red-700 bg-red-50/40' : 'border-l-transparent'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {r.urgent && (
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        {g.urgent && (
                           <span className="inline-flex items-center gap-1 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
                             <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
                           </span>
                         )}
-                        {typeBadge(r.type)}
-                        <span className="font-mono text-base font-bold text-ink-charcoal">{r.styleCode}</span>
+                        {typeBadge(g.type)}
+                        <span className="font-mono text-base font-bold text-ink-charcoal break-all">{g.styleCode}</span>
                       </div>
-                      <span className="font-mono text-base font-bold text-ink-cobalt tabular-nums shrink-0">
-                        {r.framesCount} khung
+                      <span className="font-mono text-sm font-bold text-ink-cobalt tabular-nums shrink-0">
+                        {g.totalFrames} khung
                       </span>
                     </div>
 
                     <div className="text-xs text-ink-muted">
-                      {r.customer}, <span className="font-mono">{r.poNumber}</span>, {r.machine} · <strong>{r.groupSize}</strong>
+                      {g.customer} · {g.machines.join(', ')}
+                      {g.requests.length > 1 && (
+                        <span className="ml-1.5 font-mono font-semibold text-ink-charcoal">
+                          ({g.requests.length} khung rập)
+                        </span>
+                      )}
                     </div>
 
-                    {(() => {
-                      const frames = getItemizedFrames(r);
-                      const isExpanded = Boolean(expandedReqIds[r.id]);
-                      const visible = isExpanded ? frames : frames.slice(0, 4);
-                      return (
-                        <div className="space-y-1.5">
-                          <div className="flex flex-wrap gap-1">
-                            {visible.map((l, idx) => (
-                              <span key={idx} className="max-w-full break-words rounded-[2px] bg-ink-well px-1.5 py-0.5 text-[11px] text-zinc-800">
-                                {l}
-                              </span>
-                            ))}
-                            {!isExpanded && frames.length > 4 && (
-                              <button
-                                type="button"
-                                onClick={() => toggleExpandFrames(r.id)}
-                                className="rounded-[2px] border border-ink-border bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-cobalt"
-                              >
-                                +{frames.length - 4} khung
-                              </button>
-                            )}
-                            {isExpanded && frames.length > 4 && (
-                              <button
-                                type="button"
-                                onClick={() => toggleExpandFrames(r.id)}
-                                className="rounded-[2px] border border-ink-border bg-white px-1.5 py-0.5 text-[11px] font-semibold text-zinc-600"
-                              >
-                                Thu gọn
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })()}
+                    <div className="flex flex-wrap gap-1">
+                      {visible.map((l, idx) => (
+                        <span key={idx} className="max-w-full break-words rounded-[2px] bg-ink-well px-1.5 py-0.5 font-mono text-[11px] text-zinc-800">
+                          {l}
+                        </span>
+                      ))}
+                      {!isExpanded && allLabels.length > 4 && (
+                        <button
+                          type="button"
+                          onClick={() => toggleExpandFrames(g.key)}
+                          className="rounded-[2px] border border-ink-border bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-cobalt"
+                        >
+                          +{allLabels.length - 4} khung
+                        </button>
+                      )}
+                      {isExpanded && allLabels.length > 4 && (
+                        <button
+                          type="button"
+                          onClick={() => toggleExpandFrames(g.key)}
+                          className="rounded-[2px] border border-ink-border bg-white px-1.5 py-0.5 text-[11px] font-semibold text-zinc-600"
+                        >
+                          Thu gọn
+                        </button>
+                      )}
+                    </div>
 
                     <div className="flex flex-wrap gap-x-4 text-xs">
-                      <span>Lên máy: <strong className="font-mono">{formatVnDateFull(r.productionDate) || '-'}</strong></span>
-                      <span className="text-red-700">Cần khung: <strong className="font-mono">{formatVnDateFull(r.neededDate) || '-'} {r.neededTime ?? ''}</strong></span>
+                      <span>Lên máy: <strong className="font-mono">{formatVnDateFull(g.earliestProdDate) || '-'}</strong></span>
+                      <span className="text-red-700">Cần khung: <strong className="font-mono">{formatVnDateFull(g.earliestNeededDate) || '-'} {g.earliestNeededTime ?? ''}</strong></span>
                     </div>
-
-                    {r.note && <p className="text-xs text-zinc-600">{r.note}</p>}
 
                     {canManageSchedule && (
                       <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
                         <select
-                          aria-label={`Chọn ngày căng cho ${r.styleCode}`}
-                          value={draftDateByReq[r.id] || defaultDate}
-                          onChange={(e) => setDraftDateByReq((p) => ({ ...p, [r.id]: e.target.value }))}
+                          aria-label={`Chọn ngày căng cho ${g.styleCode}`}
+                          value={draftDateByReq[g.key] || defaultDate}
+                          onChange={(e) => setDraftDateByReq((p) => ({ ...p, [g.key]: e.target.value }))}
                           className="min-h-[42px] w-full min-w-0 max-w-full rounded-[2px] border border-ink-border bg-white px-2 font-mono text-xs"
                         >
                           {dayLoadSummaries.map((d) => (
@@ -505,9 +597,9 @@ export const ScheduleView: React.FC = () => {
                           ))}
                         </select>
                         <select
-                          aria-label={`Chọn ca căng cho ${r.styleCode}`}
-                          value={draftShiftByReq[r.id] || 'CA_1'}
-                          onChange={(e) => setDraftShiftByReq((p) => ({ ...p, [r.id]: e.target.value as ShiftType }))}
+                          aria-label={`Chọn ca căng cho ${g.styleCode}`}
+                          value={draftShiftByReq[g.key] || 'CA_1'}
+                          onChange={(e) => setDraftShiftByReq((p) => ({ ...p, [g.key]: e.target.value as ShiftType }))}
                           className="min-h-[42px] w-full min-w-0 max-w-full rounded-[2px] border border-ink-border bg-white px-2 text-xs"
                         >
                           <option value="CA_1">Ca 1</option>
@@ -515,10 +607,10 @@ export const ScheduleView: React.FC = () => {
                         </select>
                         <button
                           type="button"
-                          onClick={() => handleAssign(r.id, defaultDate)}
+                          onClick={() => handleAssignGroup(g, defaultDate)}
                           className="min-h-[44px] w-full rounded-[2px] bg-ink-cobalt px-3 py-2 text-sm font-bold text-white sm:col-span-2"
                         >
-                          Xếp lịch ({r.framesCount} khung)
+                          Xếp lịch ({g.totalFrames} khung)
                         </button>
                       </div>
                     )}
@@ -528,25 +620,25 @@ export const ScheduleView: React.FC = () => {
             )}
           </div>
 
-          {/* Desktop Compact Table (md+) - Fits 100% Width Without Horizontal Scroll */}
+          {/* Desktop Compact Table (md+) - Grouped by Style Code, Zero Horizontal Scroll */}
           <div className="hidden md:block">
             <table className="w-full table-fixed border-collapse text-left text-xs lg:text-sm">
               <colgroup>
                 <col className="w-[24%]" />
-                <col className="w-[30%]" />
-                <col className="w-[16%]" />
+                <col className="w-[32%]" />
+                <col className="w-[14%]" />
                 <col className="w-[30%]" />
               </colgroup>
               <thead>
                 <tr className="border-b border-ink-border bg-ink-paper text-xs font-semibold text-zinc-700">
                   <th className="px-3 py-2.5">Mã hàng &amp; máy</th>
-                  <th className="px-3 py-2.5">Khung cần căng</th>
-                  <th className="px-3 py-2.5">Lịch &amp; hạn cần</th>
+                  <th className="px-3 py-2.5">Các khung rập cần căng</th>
+                  <th className="px-3 py-2.5">Hạn cần</th>
                   <th className="px-3 py-2.5 text-right">Xếp ngày &amp; ca</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200">
-                {waitingList.length === 0 ? (
+                {waitingGroups.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="px-4 py-8 text-center text-sm text-ink-muted">
                       <EmptyFrameIllustration compact />
@@ -554,19 +646,26 @@ export const ScheduleView: React.FC = () => {
                     </td>
                   </tr>
                 ) : (
-                  waitingList.map((r) => {
-                    const defaultDate = days.some((d) => d.date === r.neededDate) ? r.neededDate : days[0].date;
+                  waitingGroups.map((g) => {
+                    const defaultDate = days.some((d) => d.date === g.earliestNeededDate)
+                      ? g.earliestNeededDate
+                      : days[0].date;
                     const shortType =
-                      r.type === 'SAN_XUAT'
+                      g.type === 'SAN_XUAT'
                         ? { label: 'SX', cls: 'bg-ink-cobalt-soft text-ink-cobalt' }
-                        : r.type === 'MAU'
+                        : g.type === 'MAU'
                           ? { label: 'Mẫu', cls: 'bg-amber-100 text-amber-950' }
                           : { label: 'Đột xuất', cls: 'bg-red-100 text-red-800' };
+                    const isExpanded = Boolean(expandedReqIds[g.key]);
+                    const allLabels = g.requests.flatMap((req) =>
+                      g.requests.length > 1 ? [`${req.groupSize}${req.framesCount > 1 ? ` (${req.framesCount})` : ''}`] : getItemizedFrames(req)
+                    );
+                    const visible = isExpanded ? allLabels : allLabels.slice(0, 3);
                     return (
-                      <tr key={r.id} className={r.urgent ? 'bg-red-50/50' : 'hover:bg-ink-paper/50'}>
+                      <tr key={g.key} className={g.urgent ? 'bg-red-50/50' : 'hover:bg-ink-paper/50'}>
                         <td className="px-3 py-2.5 align-middle">
                           <div className="flex flex-wrap items-center gap-1">
-                            {r.urgent && (
+                            {g.urgent && (
                               <span className="inline-flex items-center gap-0.5 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
                                 <Lightning size={10} weight="fill" aria-hidden="true" /> Khẩn
                               </span>
@@ -575,80 +674,70 @@ export const ScheduleView: React.FC = () => {
                               {shortType.label}
                             </span>
                             <span className="font-mono text-xs lg:text-sm font-bold text-ink-charcoal break-all">
-                              {r.styleCode}
+                              {g.styleCode}
                             </span>
                           </div>
                           <div
-                            title={`${r.customer} · ${r.poNumber} · ${r.machine}`}
+                            title={`${g.customer} · ${g.poNumber} · ${g.machines.join(', ')}`}
                             className="mt-1 truncate text-xs text-ink-muted"
                           >
-                            {r.customer} · {r.machine}
+                            {g.customer} · {g.machines.join(', ')}
                           </div>
-                          {!r.artworkLocked && (
+                          {!g.allArtworkLocked && (
                             <div className="mt-1 inline-flex items-center gap-1 rounded-[2px] bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
                               <LockKeyOpen size={11} aria-hidden="true" /> Chưa chốt rập
                             </div>
                           )}
                         </td>
                         <td className="px-3 py-2.5 align-middle">
-                          {(() => {
-                            const frames = getItemizedFrames(r);
-                            const isExpanded = Boolean(expandedReqIds[r.id]);
-                            const visible = isExpanded ? frames : frames.slice(0, 2);
-                            return (
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="truncate font-mono text-xs font-bold text-ink-charcoal">
-                                    {r.groupSize}
-                                  </span>
-                                  <span className="shrink-0 rounded-[2px] bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt tabular-nums">
-                                    {r.framesCount} khung
-                                  </span>
-                                  {frames.length > 2 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => toggleExpandFrames(r.id)}
-                                      className="text-[11px] font-semibold text-ink-cobalt hover:underline"
-                                    >
-                                      {isExpanded ? 'Thu gọn' : `+${frames.length - 2}`}
-                                    </button>
-                                  )}
-                                </div>
-                                <div className="mt-1 flex flex-wrap gap-1">
-                                  {visible.map((l, idx) => (
-                                    <span
-                                      key={idx}
-                                      title={l}
-                                      className="max-w-full truncate rounded-[2px] bg-ink-well px-1.5 py-0.5 text-[11px] text-zinc-800"
-                                    >
-                                      {l}
-                                    </span>
-                                  ))}
-                                </div>
-                                {r.note && (
-                                  <div title={r.note} className="mt-0.5 truncate text-[11px] text-ink-muted">
-                                    {r.note}
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })()}
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="shrink-0 rounded-[2px] bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt tabular-nums">
+                                {g.totalFrames} khung
+                              </span>
+                              {g.requests.length > 1 && (
+                                <span className="font-mono text-[11px] text-ink-muted">
+                                  ({g.requests.length} mã rập)
+                                </span>
+                              )}
+                              {allLabels.length > 3 && (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleExpandFrames(g.key)}
+                                  className="text-[11px] font-semibold text-ink-cobalt hover:underline"
+                                >
+                                  {isExpanded ? 'Thu gọn' : `+${allLabels.length - 3}`}
+                                </button>
+                              )}
+                            </div>
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {visible.map((l, idx) => (
+                                <span
+                                  key={idx}
+                                  title={l}
+                                  className="max-w-full truncate rounded-[2px] bg-ink-well px-1.5 py-0.5 font-mono text-[11px] text-zinc-800"
+                                >
+                                  {l}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
                         </td>
                         <td className="px-3 py-2.5 align-middle text-xs">
                           <div className="font-mono font-bold text-red-700 tabular-nums">
-                            {formatVnDateFull(r.neededDate) || '-'} {r.neededTime ?? ''}
+                            {formatVnDateFull(g.earliestNeededDate) || '-'} {g.earliestNeededTime ?? ''}
                           </div>
                           <div className="mt-0.5 font-mono text-[11px] text-ink-muted tabular-nums">
-                            In: {formatVnDateFull(r.productionDate) || '-'}
+                            In: {formatVnDateFull(g.earliestProdDate) || '-'}
                           </div>
                         </td>
                         <td className="px-3 py-2.5 align-middle text-right">
                           {canManageSchedule ? (
                             <div className="flex flex-wrap items-center justify-end gap-1">
                               <select
-                                aria-label={`Chọn ngày căng cho ${r.styleCode}`}
-                                value={draftDateByReq[r.id] || defaultDate}
-                                onChange={(e) => setDraftDateByReq((p) => ({ ...p, [r.id]: e.target.value }))}
+                                aria-label={`Chọn ngày căng cho ${g.styleCode}`}
+                                value={draftDateByReq[g.key] || defaultDate}
+                                onChange={(e) => setDraftDateByReq((p) => ({ ...p, [g.key]: e.target.value }))}
                                 className="h-8 min-w-0 max-w-[136px] flex-1 rounded-[2px] border border-ink-border bg-white px-1.5 font-mono text-[11px]"
                               >
                                 {dayLoadSummaries.map((d) => (
@@ -658,9 +747,9 @@ export const ScheduleView: React.FC = () => {
                                 ))}
                               </select>
                               <select
-                                aria-label={`Chọn ca căng cho ${r.styleCode}`}
-                                value={draftShiftByReq[r.id] || 'CA_1'}
-                                onChange={(e) => setDraftShiftByReq((p) => ({ ...p, [r.id]: e.target.value as ShiftType }))}
+                                aria-label={`Chọn ca căng cho ${g.styleCode}`}
+                                value={draftShiftByReq[g.key] || 'CA_1'}
+                                onChange={(e) => setDraftShiftByReq((p) => ({ ...p, [g.key]: e.target.value as ShiftType }))}
                                 className="h-8 w-[58px] shrink-0 rounded-[2px] border border-ink-border bg-white px-1 text-[11px]"
                               >
                                 <option value="CA_1">Ca 1</option>
@@ -668,7 +757,7 @@ export const ScheduleView: React.FC = () => {
                               </select>
                               <button
                                 type="button"
-                                onClick={() => handleAssign(r.id, defaultDate)}
+                                onClick={() => handleAssignGroup(g, defaultDate)}
                                 className="h-8 shrink-0 rounded-[2px] bg-ink-cobalt px-2.5 text-xs font-bold text-white transition-colors hover:bg-ink-cobalt-hover"
                               >
                                 Xếp
@@ -737,389 +826,292 @@ export const ScheduleView: React.FC = () => {
           )}
 
           <section key={`day-${selectedDay}-${typeFilter}`} className="ink-panel-in min-w-0 max-w-full overflow-hidden rounded-[2px] border border-ink-border bg-white">
-            {/* Mobile Stacked Cards (< md) */}
+            {/* Mobile Stacked Cards (< md) - Grouped by Style Code & Shift */}
             <div className="divide-y divide-ink-border md:hidden">
-              {dayList.length === 0 ? (
+              {dayGroups.length === 0 ? (
                 <div className="p-6 text-center text-sm text-ink-muted">
                   <EmptyFrameIllustration compact />
                   Chưa có phiếu nào được xếp vào ngày {formatVnDateFull(selectedDay)}.
                 </div>
               ) : (
-                dayList.map((r) => {
-                  const partialDoneCount = r.completedFrameIndices?.length ?? 0;
-                  const isPartial = r.status !== 'DA_XONG' && partialDoneCount > 0;
+                dayGroups.map((g) => {
+                  const allDone = g.doneFrames >= g.totalFrames && g.totalFrames > 0;
+                  const isPartial = !allDone && g.doneFrames > 0;
+                  const firstPending = g.requests.find((req) => req.status !== 'DA_XONG');
+                  const isExpanded = Boolean(expandedReqIds[g.key]);
+                  const visibleReqs = isExpanded ? g.requests : g.requests.slice(0, 4);
                   return (
-                  <div
-                    key={r.id}
-                    className={`p-4 space-y-2 border-l-2 ${
-                      r.status === 'DA_XONG'
-                        ? 'border-l-emerald-700 bg-emerald-50/30'
-                        : isPartial
-                          ? 'border-l-amber-500 bg-amber-50/30'
-                          : 'border-l-ink-cobalt'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                        <span className="shrink-0 rounded-[2px] bg-ink-well px-2 py-0.5 font-mono text-xs font-bold text-ink-charcoal">
-                          {r.plannedShift === 'CA_1' ? 'Ca 1' : 'Ca 2'}
-                        </span>
-                        {typeBadge(r.type)}
-                        <span className="font-mono text-sm font-bold text-ink-charcoal break-all">{r.styleCode}</span>
-                      </div>
-                      <span className="shrink-0 font-mono text-sm font-bold text-ink-charcoal tabular-nums">
-                        {r.framesCount} khung
-                      </span>
-                    </div>
-
-                    <div className="text-xs text-ink-muted">
-                      {r.customer}, {r.poNumber}, {r.machine} · <strong>{r.groupSize}</strong>
-                    </div>
-                    {(() => {
-                      const groups = getFramesByGroupSize(r);
-                      const frames = getItemizedFrames(r);
-                      const doneSet = new Set(r.completedFrameIndices ?? []);
-                      const isExpanded = Boolean(expandedReqIds[r.id]);
-                      const visible = isExpanded ? frames : frames.slice(0, 3);
-                      return (
-                        <div className="space-y-1.5">
-                          {groups.length > 1 && (
-                            <div className="space-y-1">
-                              <div className="text-[11px] font-semibold text-zinc-600">
-                                Chọn nhóm size để kiểm khung ({groups.length} nhóm):
-                              </div>
-                              <div className="flex flex-wrap gap-1.5">
-                                {groups.map((g) => {
-                                  const gDone =
-                                    r.status === 'DA_XONG'
-                                      ? g.items.length
-                                      : g.items.filter((item) => doneSet.has(item.globalIndex)).length;
-                                  const gFull = gDone === g.items.length;
-                                  const gPart = gDone > 0 && !gFull;
-                                  return (
-                                    <button
-                                      key={g.key}
-                                      type="button"
-                                      onClick={() =>
-                                        canManageSchedule && r.status !== 'DA_XONG'
-                                          ? openConfirmModal(r, g.key)
-                                          : toggleExpandFrames(r.id)
-                                      }
-                                      className={`inline-flex min-h-[34px] items-center gap-1 rounded-[2px] border px-2 py-1 font-mono text-[11px] font-bold transition-colors ${
-                                        gFull
-                                          ? 'border-emerald-300 bg-emerald-100 text-emerald-900'
-                                          : gPart
-                                            ? 'border-amber-400 bg-amber-100 text-amber-950'
-                                            : 'border-ink-cobalt/40 bg-ink-cobalt-soft text-ink-cobalt'
-                                      }`}
-                                    >
-                                      {gFull ? '✓ ' : ''}
-                                      {g.label} ({gDone}/{g.items.length})
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          )}
-                          <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-zinc-600">
-                            <span>Danh sách khung ({frames.length} khung)</span>
-                            {frames.length > 3 && (
-                              <button
-                                type="button"
-                                onClick={() => toggleExpandFrames(r.id)}
-                                className="font-semibold text-ink-cobalt"
-                              >
-                                {isExpanded ? 'Thu gọn' : `Xem đủ ${frames.length} khung`}
-                              </button>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap gap-1">
-                            {visible.map((f, idx) => {
-                              const frameDone = r.status === 'DA_XONG' || doneSet.has(idx);
-                              return (
-                                <span
-                                  key={idx}
-                                  className={`max-w-full break-words rounded-[2px] px-1.5 py-0.5 text-[11px] ${
-                                    frameDone
-                                      ? 'bg-emerald-100 font-semibold text-emerald-900'
-                                      : 'bg-ink-well text-zinc-800'
-                                  }`}
-                                >
-                                  {frameDone ? '✓ ' : ''}
-                                  {f}
-                                </span>
-                              );
-                            })}
-                            {!isExpanded && frames.length > 3 && (
-                              <button
-                                type="button"
-                                onClick={() => toggleExpandFrames(r.id)}
-                                className="rounded-[2px] border border-ink-border bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-cobalt"
-                              >
-                                +{frames.length - 3} khung
-                              </button>
-                            )}
-                          </div>
+                    <div
+                      key={g.key}
+                      className={`p-3.5 space-y-2 border-l-2 ${
+                        allDone
+                          ? 'border-l-emerald-700 bg-emerald-50/30'
+                          : isPartial
+                            ? 'border-l-amber-500 bg-amber-50/30'
+                            : 'border-l-ink-cobalt'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          <span className="shrink-0 rounded-[2px] bg-ink-well px-2 py-0.5 font-mono text-xs font-bold text-ink-charcoal">
+                            {g.shift === 'CA_2' ? 'Ca 2' : 'Ca 1'}
+                          </span>
+                          {typeBadge(g.type)}
+                          <span className="font-mono text-sm font-bold text-ink-charcoal break-all">{g.styleCode}</span>
                         </div>
-                      );
-                    })()}
-
-                    {isPartial && (
-                      <div className="flex items-start gap-1.5 rounded-[2px] border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-950">
-                        <Warning size={14} weight="fill" className="mt-0.5 shrink-0 text-amber-700" aria-hidden="true" />
-                        <span>
-                          <strong>Khung chụp chưa xong, chưa xác nhận đủ khung</strong> (còn thiếu {r.framesCount - partialDoneCount} khung)
-                          {r.partialNote ? ` - ${r.partialNote}` : ''}
+                        <span className="shrink-0 font-mono text-sm font-bold text-ink-charcoal tabular-nums">
+                          {g.doneFrames}/{g.totalFrames} khung
                         </span>
                       </div>
-                    )}
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      {r.status === 'DA_XONG' ? (
-                        <span className="inline-flex items-center gap-1 rounded-[2px] bg-emerald-100 px-2 py-1 text-xs font-bold text-emerald-900">
-                          <CheckCircle size={14} weight="fill" aria-hidden="true" /> Đã xong ({r.completedAt})
-                        </span>
-                      ) : isPartial ? (
-                        <span className="inline-flex items-center gap-1 rounded-[2px] bg-amber-100 px-2 py-1 text-xs font-bold text-amber-950">
-                          <PauseCircle size={14} weight="fill" aria-hidden="true" /> Chưa đủ khung ({partialDoneCount}/{r.framesCount})
-                        </span>
-                      ) : (
-                        <span className="rounded-[2px] bg-ink-cobalt-soft px-2 py-1 text-xs font-bold text-ink-cobalt">
-                          Đã xếp
-                        </span>
-                      )}
+                      <div className="text-xs text-ink-muted">
+                        {g.customer} · {g.machines.join(', ')}
+                      </div>
 
-                      {canManageSchedule && r.status !== 'DA_XONG' && (
-                        <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap gap-1.5">
+                        {visibleReqs.map((req) => {
+                          const reqDone = req.status === 'DA_XONG';
+                          const reqPart = !reqDone && (req.completedFrameIndices?.length ?? 0) > 0;
+                          return (
+                            <button
+                              key={req.id}
+                              type="button"
+                              onClick={() =>
+                                canManageSchedule && !reqDone
+                                  ? openConfirmModal(req)
+                                  : toggleExpandFrames(g.key)
+                              }
+                              className={`inline-flex min-h-[32px] max-w-full items-center gap-1 rounded-[2px] border px-2 py-0.5 font-mono text-[11px] font-bold ${
+                                reqDone
+                                  ? 'border-emerald-300 bg-emerald-100 text-emerald-900'
+                                  : reqPart
+                                    ? 'border-amber-400 bg-amber-100 text-amber-950'
+                                    : 'border-ink-cobalt/35 bg-ink-cobalt-soft text-ink-cobalt'
+                              }`}
+                            >
+                              <span className="truncate">
+                                {reqDone ? '✓ ' : ''}
+                                {req.groupSize}
+                              </span>
+                            </button>
+                          );
+                        })}
+                        {!isExpanded && g.requests.length > 4 && (
                           <button
                             type="button"
-                            onClick={() => openConfirmModal(r)}
-                            className={`inline-flex min-h-[40px] items-center gap-1 rounded-[2px] px-3 py-1.5 text-xs font-bold text-white ${
-                              isPartial ? 'bg-amber-600' : 'bg-emerald-700'
-                            }`}
+                            onClick={() => toggleExpandFrames(g.key)}
+                            className="rounded-[2px] border border-ink-border bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-cobalt"
                           >
-                            <ListChecks size={15} weight="bold" aria-hidden="true" />
-                            {isPartial ? `Kiểm tiếp (${partialDoneCount}/${r.framesCount})` : 'Kiểm & xác nhận'}
+                            +{g.requests.length - 4} khung
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => unscheduleRequest(r.id)}
-                            className="inline-flex min-h-[40px] items-center gap-1 rounded-[2px] border border-ink-border bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-700"
-                          >
-                            <ArrowUUpLeft size={14} aria-hidden="true" /> Đổi
-                          </button>
-                        </div>
-                      )}
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        {allDone ? (
+                          <span className="inline-flex items-center gap-1 rounded-[2px] bg-emerald-100 px-2 py-1 text-xs font-bold text-emerald-900">
+                            <CheckCircle size={14} weight="fill" aria-hidden="true" /> Đã xong
+                          </span>
+                        ) : isPartial ? (
+                          <span className="inline-flex items-center gap-1 rounded-[2px] bg-amber-100 px-2 py-1 text-xs font-bold text-amber-950">
+                            <PauseCircle size={14} weight="fill" aria-hidden="true" /> Đang làm ({g.doneFrames}/{g.totalFrames})
+                          </span>
+                        ) : (
+                          <span className="rounded-[2px] bg-ink-cobalt-soft px-2 py-1 text-xs font-bold text-ink-cobalt">
+                            Đã xếp
+                          </span>
+                        )}
+
+                        {canManageSchedule && firstPending && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openConfirmModal(firstPending)}
+                              className={`inline-flex min-h-[38px] items-center gap-1 rounded-[2px] px-3 py-1.5 text-xs font-bold text-white ${
+                                isPartial ? 'bg-amber-600' : 'bg-emerald-700'
+                              }`}
+                            >
+                              <ListChecks size={15} weight="bold" aria-hidden="true" />
+                              Kiểm &amp; xác nhận
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleUnscheduleGroup(g)}
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-[2px] border border-ink-border bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-700"
+                            >
+                              <ArrowUUpLeft size={14} aria-hidden="true" /> Đổi
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
                   );
                 })
               )}
             </div>
 
-            {/* Desktop Table (md+) */}
-            <div className="hidden overflow-x-auto md:block">
-              <table className="w-full border-collapse text-left text-sm">
+            {/* Desktop Table (md+) - Grouped by Style Code & Shift, Zero Horizontal Scroll */}
+            <div className="hidden md:block">
+              <table className="w-full table-fixed border-collapse text-left text-xs lg:text-sm">
+                <colgroup>
+                  <col className="w-[9%]" />
+                  <col className="w-[22%]" />
+                  <col className="w-[33%]" />
+                  <col className="w-[14%]" />
+                  <col className="w-[22%]" />
+                </colgroup>
                 <thead>
                   <tr className="border-b border-ink-border bg-ink-paper text-xs font-semibold text-zinc-700">
-                    <th className="px-4 py-3 whitespace-nowrap">Ca</th>
-                    <th className="px-4 py-3 whitespace-nowrap">Mã hàng & máy in</th>
-                    <th className="px-4 py-3">Group size & màu/lớp in</th>
-                    <th className="px-4 py-3 text-right whitespace-nowrap">Số khung</th>
-                    <th className="px-4 py-3 whitespace-nowrap">Trạng thái</th>
-                    <th className="px-4 py-3 text-right whitespace-nowrap">Thao tác</th>
+                    <th className="px-3 py-2.5">Ca</th>
+                    <th className="px-3 py-2.5">Mã hàng &amp; máy</th>
+                    <th className="px-3 py-2.5">Các khung rập</th>
+                    <th className="px-3 py-2.5">Trạng thái</th>
+                    <th className="px-3 py-2.5 text-right">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-200">
-                  {dayList.length === 0 ? (
+                  {dayGroups.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-4 py-8 text-center text-sm text-ink-muted">
+                      <td colSpan={5} className="px-4 py-8 text-center text-sm text-ink-muted">
                         <EmptyFrameIllustration compact />
                         Chưa có phiếu nào được xếp vào ngày {formatVnDateFull(selectedDay)}.
                       </td>
                     </tr>
                   ) : (
-                    dayList.map((r) => {
-                      const partialDoneCount = r.completedFrameIndices?.length ?? 0;
-                      const isPartial = r.status !== 'DA_XONG' && partialDoneCount > 0;
+                    dayGroups.map((g) => {
+                      const allDone = g.doneFrames >= g.totalFrames && g.totalFrames > 0;
+                      const isPartial = !allDone && g.doneFrames > 0;
+                      const firstPending = g.requests.find((req) => req.status !== 'DA_XONG');
+                      const isExpanded = Boolean(expandedReqIds[g.key]);
+                      const visibleReqs = isExpanded ? g.requests : g.requests.slice(0, 4);
+                      const shortType =
+                        g.type === 'SAN_XUAT'
+                          ? { label: 'SX', cls: 'bg-ink-cobalt-soft text-ink-cobalt' }
+                          : g.type === 'MAU'
+                            ? { label: 'Mẫu', cls: 'bg-amber-100 text-amber-950' }
+                            : { label: 'Đột xuất', cls: 'bg-red-100 text-red-800' };
                       return (
-                      <tr
-                        key={r.id}
-                        className={
-                          r.status === 'DA_XONG'
-                            ? 'bg-emerald-50/35'
-                            : isPartial
-                              ? 'bg-amber-50/35'
-                              : 'hover:bg-ink-paper/50'
-                        }
-                      >
-                        <td className="px-4 py-3.5 align-middle whitespace-nowrap">
-                          <span className="inline-flex items-center gap-1.5 rounded-[2px] border border-ink-border bg-ink-paper px-2.5 py-1 font-mono text-xs font-bold text-ink-charcoal whitespace-nowrap">
-                            <CalendarBlank size={14} aria-hidden="true" />
-                            {r.plannedShift === 'CA_1' ? 'Ca 1' : 'Ca 2'}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3.5 align-middle">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {r.urgent && (
-                              <span className="rounded-[2px] bg-red-700 px-1.5 py-0.5 text-xs font-bold text-white whitespace-nowrap">Khẩn</span>
-                            )}
-                            {typeBadge(r.type)}
-                            <span className="font-mono text-sm font-bold text-ink-charcoal whitespace-nowrap">{r.styleCode}</span>
-                            {r.orderCancelled && (
-                              <span className="rounded-[2px] bg-zinc-700 px-1.5 py-0.5 text-xs font-bold text-white whitespace-nowrap">
-                                Đơn đã hủy
+                        <tr
+                          key={g.key}
+                          className={
+                            allDone
+                              ? 'bg-emerald-50/35'
+                              : isPartial
+                                ? 'bg-amber-50/35'
+                                : 'hover:bg-ink-paper/50'
+                          }
+                        >
+                          <td className="px-3 py-2.5 align-middle">
+                            <span className="inline-flex items-center gap-1 rounded-[2px] border border-ink-border bg-ink-paper px-2 py-0.5 font-mono text-xs font-bold text-ink-charcoal">
+                              <CalendarBlank size={13} aria-hidden="true" />
+                              {g.shift === 'CA_2' ? 'Ca 2' : 'Ca 1'}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5 align-middle">
+                            <div className="flex flex-wrap items-center gap-1">
+                              {g.urgent && (
+                                <span className="rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">Khẩn</span>
+                              )}
+                              <span className={`rounded-[2px] px-1.5 py-0.5 text-[10px] font-bold ${shortType.cls}`}>
+                                {shortType.label}
+                              </span>
+                              <span className="font-mono text-xs lg:text-sm font-bold text-ink-charcoal break-all">
+                                {g.styleCode}
+                              </span>
+                            </div>
+                            <div
+                              title={`${g.customer} · ${g.poNumber} · ${g.machines.join(', ')}`}
+                              className="mt-1 truncate text-xs text-ink-muted"
+                            >
+                              {g.customer} · {g.machines.join(', ')}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 align-middle">
+                            <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                              <span className="rounded-[2px] bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt tabular-nums">
+                                {g.doneFrames}/{g.totalFrames} khung
+                              </span>
+                              {g.requests.length > 4 && (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleExpandFrames(g.key)}
+                                  className="text-[11px] font-semibold text-ink-cobalt hover:underline"
+                                >
+                                  {isExpanded ? 'Thu gọn' : `Xem đủ ${g.requests.length} khung`}
+                                </button>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              {visibleReqs.map((req) => {
+                                const reqDone = req.status === 'DA_XONG';
+                                const reqPart = !reqDone && (req.completedFrameIndices?.length ?? 0) > 0;
+                                return (
+                                  <button
+                                    key={req.id}
+                                    type="button"
+                                    onClick={() =>
+                                      canManageSchedule && !reqDone
+                                        ? openConfirmModal(req)
+                                        : toggleExpandFrames(g.key)
+                                    }
+                                    title={canManageSchedule && !reqDone ? `Kiểm & xác nhận ${req.groupSize}` : req.groupSize}
+                                    className={`max-w-full truncate rounded-[2px] border px-1.5 py-0.5 font-mono text-[11px] font-semibold transition-colors ${
+                                      reqDone
+                                        ? 'border-emerald-300 bg-emerald-100 text-emerald-900'
+                                        : reqPart
+                                          ? 'border-amber-400 bg-amber-100 text-amber-950'
+                                          : 'border-ink-cobalt/35 bg-ink-cobalt-soft text-ink-cobalt hover:bg-blue-100'
+                                    }`}
+                                  >
+                                    {reqDone ? '✓ ' : ''}
+                                    {req.groupSize}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 align-middle">
+                            {allDone ? (
+                              <span className="inline-flex items-center gap-1 rounded-[2px] bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-900">
+                                <CheckCircle size={13} weight="fill" aria-hidden="true" /> Đã xong
+                              </span>
+                            ) : isPartial ? (
+                              <span className="inline-flex items-center gap-1 rounded-[2px] bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">
+                                <PauseCircle size={13} weight="fill" aria-hidden="true" /> {g.doneFrames}/{g.totalFrames}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center rounded-[2px] bg-ink-cobalt-soft px-2 py-0.5 text-xs font-bold text-ink-cobalt">
+                                Đã xếp
                               </span>
                             )}
-                          </div>
-                          <div className="mt-1 text-[13px] text-ink-muted">
-                            {r.customer}, {r.poNumber}, {r.machine}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5 align-middle">
-                          {(() => {
-                            const groups = getFramesByGroupSize(r);
-                            const frames = getItemizedFrames(r);
-                            const doneSet = new Set(r.completedFrameIndices ?? []);
-                            const isExpanded = Boolean(expandedReqIds[r.id]);
-                            const visible = isExpanded ? frames : frames.slice(0, 3);
-                            return (
-                              <div>
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="font-mono text-[13px] font-bold text-ink-charcoal">{r.groupSize}</span>
-                                  {frames.length > 3 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => toggleExpandFrames(r.id)}
-                                      className="text-xs font-semibold text-ink-cobalt hover:underline"
-                                    >
-                                      {isExpanded ? 'Thu gọn' : `Xem đủ ${frames.length} khung`}
-                                    </button>
-                                  )}
-                                </div>
-                                {groups.length > 1 && (
-                                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                                    {groups.map((g) => {
-                                      const gDone =
-                                        r.status === 'DA_XONG'
-                                          ? g.items.length
-                                          : g.items.filter((item) => doneSet.has(item.globalIndex)).length;
-                                      const gFull = gDone === g.items.length;
-                                      const gPart = gDone > 0 && !gFull;
-                                      return (
-                                        <button
-                                          key={g.key}
-                                          type="button"
-                                          onClick={() =>
-                                            canManageSchedule && r.status !== 'DA_XONG'
-                                              ? openConfirmModal(r, g.key)
-                                              : toggleExpandFrames(r.id)
-                                          }
-                                          title={
-                                            canManageSchedule && r.status !== 'DA_XONG'
-                                              ? `Mở kiểm bộ khung riêng của ${g.label}`
-                                              : undefined
-                                          }
-                                          className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 font-mono text-xs font-bold transition-colors ${
-                                            gFull
-                                              ? 'border-emerald-300 bg-emerald-100 text-emerald-900'
-                                              : gPart
-                                                ? 'border-amber-400 bg-amber-100 text-amber-950'
-                                                : 'border-ink-cobalt/40 bg-ink-cobalt-soft text-ink-cobalt hover:bg-blue-100'
-                                          }`}
-                                        >
-                                          {gFull ? '✓ ' : ''}
-                                          {g.label} ({gDone}/{g.items.length})
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                )}
-                                <div className="mt-1.5 flex flex-wrap gap-1">
-                                  {visible.map((f, i) => {
-                                    const frameDone = r.status === 'DA_XONG' || doneSet.has(i);
-                                    return (
-                                      <span
-                                        key={i}
-                                        className={`rounded-[2px] px-1.5 py-0.5 text-xs ${
-                                          frameDone
-                                            ? 'bg-emerald-100 font-semibold text-emerald-900'
-                                            : 'bg-ink-well text-zinc-800'
-                                        }`}
-                                      >
-                                        {frameDone ? '✓ ' : ''}
-                                        {f}
-                                      </span>
-                                    );
-                                  })}
-                                  {!isExpanded && frames.length > 3 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => toggleExpandFrames(r.id)}
-                                      className="rounded-[2px] border border-ink-border bg-white px-1.5 py-0.5 font-mono text-xs font-semibold text-ink-cobalt hover:bg-ink-cobalt-soft"
-                                    >
-                                      +{frames.length - 3} khung
-                                    </button>
-                                  )}
-                                </div>
-                                {isPartial && (
-                                  <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-[2px] border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-medium text-amber-950">
-                                    <Warning size={14} weight="fill" className="shrink-0 text-amber-700" aria-hidden="true" />
-                                    <span>
-                                      Khung chụp chưa xong, chưa xác nhận đủ khung (còn thiếu {r.framesCount - partialDoneCount} khung)
-                                      {r.partialNote ? ` - ${r.partialNote}` : ''}
-                                    </span>
-                                  </div>
-                                )}
+                          </td>
+                          <td className="px-3 py-2.5 text-right align-middle">
+                            {canManageSchedule && firstPending && (
+                              <div className="flex flex-wrap items-center justify-end gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => openConfirmModal(firstPending)}
+                                  className={`inline-flex h-8 items-center gap-1 rounded-[2px] px-2.5 text-xs font-bold text-white transition-colors ${
+                                    isPartial
+                                      ? 'bg-amber-600 hover:bg-amber-700'
+                                      : 'bg-emerald-700 hover:bg-emerald-800'
+                                  }`}
+                                >
+                                  <ListChecks size={14} weight="bold" aria-hidden="true" />
+                                  Kiểm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleUnscheduleGroup(g)}
+                                  title="Trả các khung chưa xong của mã này về hàng chờ"
+                                  className="inline-flex h-8 items-center gap-1 rounded-[2px] border border-ink-border bg-white px-2 text-xs font-semibold text-zinc-700 transition-colors hover:bg-ink-well"
+                                >
+                                  <ArrowUUpLeft size={13} aria-hidden="true" /> Đổi
+                                </button>
                               </div>
-                            );
-                          })()}
-                        </td>
-                        <td className="px-4 py-3.5 text-right align-middle font-mono text-base font-bold text-ink-charcoal tabular-nums whitespace-nowrap">
-                          {r.framesCount}
-                        </td>
-                        <td className="px-4 py-3.5 align-middle whitespace-nowrap">
-                          {r.status === 'DA_XONG' ? (
-                            <span className="inline-flex items-center gap-1.5 rounded-[2px] bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-900 whitespace-nowrap">
-                              <CheckCircle size={14} weight="fill" aria-hidden="true" /> Đã xong ({r.completedAt})
-                            </span>
-                          ) : isPartial ? (
-                            <span className="inline-flex items-center gap-1.5 rounded-[2px] bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-950 whitespace-nowrap">
-                              <PauseCircle size={14} weight="fill" aria-hidden="true" /> Chưa đủ khung ({partialDoneCount}/{r.framesCount})
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center rounded-[2px] bg-ink-cobalt-soft px-2.5 py-1 text-xs font-bold text-ink-cobalt whitespace-nowrap">
-                              Đã xếp
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3.5 text-right align-middle whitespace-nowrap">
-                          {canManageSchedule && r.status !== 'DA_XONG' && (
-                            <div className="inline-flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => openConfirmModal(r)}
-                                className={`inline-flex h-9 items-center gap-1.5 rounded-[2px] px-3 text-xs font-bold text-white transition-colors whitespace-nowrap ${
-                                  isPartial
-                                    ? 'bg-amber-600 hover:bg-amber-700'
-                                    : 'bg-emerald-700 hover:bg-emerald-800'
-                                }`}
-                              >
-                                <ListChecks size={15} weight="bold" aria-hidden="true" />
-                                {isPartial ? `Kiểm tiếp (${partialDoneCount}/${r.framesCount})` : 'Kiểm & xác nhận'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => unscheduleRequest(r.id)}
-                                title="Trả về hàng chờ xếp để chuyển ngày khác"
-                                className="inline-flex h-9 items-center gap-1.5 rounded-[2px] border border-ink-border bg-white px-3 text-xs font-semibold text-zinc-700 transition-colors hover:bg-ink-well whitespace-nowrap"
-                              >
-                                <ArrowUUpLeft size={14} aria-hidden="true" /> Đổi lịch
-                              </button>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
+                            )}
+                          </td>
+                        </tr>
                       );
                     })
                   )}
