@@ -55,9 +55,6 @@ export const DisposalView: React.FC = () => {
   const [proposalFeedback, setProposalFeedback] = useState<string | null>(null);
 
   const [showCreate, setShowCreate] = useState(false);
-  const [reqTech, setReqTech] = useState('');
-  const [reqFrameSize, setReqFrameSize] = useState('60x80 cm');
-  const [reqQuantity, setReqQuantity] = useState(10);
 
   const techOptions = Array.from(
     new Set([
@@ -68,6 +65,32 @@ export const DisposalView: React.FC = () => {
       'Máy in phẳng',
     ])
   );
+
+  const frameSizeOptions = ['40x60 cm', '50x70 cm', '60x80 cm', '70x90 cm', '80x100 cm', '100x120 cm'];
+
+  const [reqRows, setReqRows] = useState<
+    Array<{ id: string; machineTech: string; frameSize: string; quantityNeeded: number }>
+  >([{ id: 'row-1', machineTech: '', frameSize: '60x80 cm', quantityNeeded: 10 }]);
+
+  const addReqRow = () => {
+    const usedTechs = new Set(reqRows.map((r) => r.machineTech || techOptions[0] || 'Máy Oval'));
+    const nextTech = techOptions.find((t) => !usedTechs.has(t)) || techOptions[0] || 'Máy Oval';
+    setReqRows((prev) => [
+      ...prev,
+      { id: `row-${Date.now()}-${prev.length + 1}`, machineTech: nextTech, frameSize: '60x80 cm', quantityNeeded: 5 },
+    ]);
+  };
+
+  const updateReqRow = (
+    id: string,
+    patch: Partial<{ machineTech: string; frameSize: string; quantityNeeded: number }>
+  ) => {
+    setReqRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  };
+
+  const removeReqRow = (id: string) => {
+    setReqRows((prev) => (prev.length > 1 ? prev.filter((r) => r.id !== id) : prev));
+  };
 
   const [keepUntilMap, setKeepUntilMap] = useState<Record<string, string>>({});
   const [noteMap, setNoteMap] = useState<Record<string, string>>({});
@@ -175,16 +198,23 @@ export const DisposalView: React.FC = () => {
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    const chosenTech = reqTech || techOptions[0] || 'Máy Oval';
-    const qty = Math.max(1, Math.round(reqQuantity) || 1);
-    reportFrameShortageToPlanner({
-      machineTech: chosenTech,
-      frameSize: reqFrameSize,
-      quantityNeeded: qty,
-    });
+    let totalFrames = 0;
+    const summaryParts: string[] = [];
+    for (const row of reqRows) {
+      const chosenTech = row.machineTech || techOptions[0] || 'Máy Oval';
+      const qty = Math.max(1, Math.round(row.quantityNeeded) || 1);
+      totalFrames += qty;
+      summaryParts.push(`${qty} khung ${chosenTech} (${row.frameSize})`);
+      reportFrameShortageToPlanner({
+        machineTech: chosenTech,
+        frameSize: row.frameSize,
+        quantityNeeded: qty,
+      });
+    }
     setProposalFeedback(
-      `Đã gửi đề nghị hủy ${qty} khung (${chosenTech} · ${reqFrameSize}) sang Phòng Kế hoạch để chọn khung trong kho.`
+      `Đã gửi đề nghị hủy ${totalFrames} khung (${summaryParts.join(', ')}) sang Phòng Kế hoạch để chọn khung trong kho.`
     );
+    setReqRows([{ id: `row-${Date.now()}`, machineTech: techOptions[0] || 'Máy Oval', frameSize: '60x80 cm', quantityNeeded: 10 }]);
     setShowCreate(false);
   };
 
@@ -437,7 +467,7 @@ export const DisposalView: React.FC = () => {
         ))}
       </div>
 
-      {/* Simple 3-field Create form for Screen Room -> Planner chooses specific frames */}
+      {/* Simple multi-row Create form for Screen Room -> Planner chooses specific frames */}
       {showCreate && (
         <form onSubmit={handleCreate} className="rounded-xl border border-ink-cobalt/40 bg-white p-4 space-y-3.5 shadow-2xs">
           <div className="flex items-center justify-between border-b border-ink-border pb-2.5">
@@ -447,7 +477,7 @@ export const DisposalView: React.FC = () => {
                 Đề nghị hủy khung gửi Kế hoạch
               </h2>
               <p className="mt-0.5 text-xs text-ink-muted">
-                Chỉ cần nhập công nghệ khung, kích thước và số lượng cần - Kế hoạch sẽ chọn khung cụ thể trong kho để duyệt hủy.
+                Chỉ cần nhập công nghệ khung, kích thước và số lượng cần (có thể thêm nhiều dòng công nghệ) - Kế hoạch sẽ chọn khung cụ thể trong kho để duyệt hủy.
               </p>
             </div>
             <button
@@ -460,72 +490,112 @@ export const DisposalView: React.FC = () => {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div>
-              <label htmlFor="disp-tech" className="mb-1 block text-xs font-semibold text-zinc-700">
-                Công nghệ khung *
-              </label>
-              <select
-                id="disp-tech"
-                value={reqTech || techOptions[0] || 'Máy Oval'}
-                onChange={(e) => setReqTech(e.target.value)}
-                className="h-10 w-full rounded-lg border border-ink-border bg-white px-3 text-sm font-semibold text-ink-charcoal"
+          <div className="space-y-2.5">
+            {reqRows.map((row, idx) => (
+              <div
+                key={row.id}
+                className="grid grid-cols-1 gap-2.5 rounded-lg border border-ink-border bg-ink-paper/40 p-3 sm:grid-cols-[1fr_1fr_130px_auto] sm:items-end"
               >
-                {techOptions.map((tech) => (
-                  <option key={tech} value={tech}>
-                    {tech}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="disp-size" className="mb-1 block text-xs font-semibold text-zinc-700">
-                Kích thước khung *
-              </label>
-              <select
-                id="disp-size"
-                value={reqFrameSize}
-                onChange={(e) => setReqFrameSize(e.target.value)}
-                className="h-10 w-full rounded-lg border border-ink-border bg-white px-3 font-mono text-sm font-semibold text-ink-charcoal"
-              >
-                {['40x60 cm', '50x70 cm', '60x80 cm', '70x90 cm', '80x100 cm', '100x120 cm'].map((sz) => (
-                  <option key={sz} value={sz}>
-                    {sz}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="disp-qty" className="mb-1 block text-xs font-semibold text-zinc-700">
-                Số lượng khung cần *
-              </label>
-              <input
-                id="disp-qty"
-                type="number"
-                required
-                min={1}
-                max={200}
-                value={reqQuantity}
-                onChange={(e) => setReqQuantity(Math.max(1, Number(e.target.value) || 1))}
-                className="h-10 w-full rounded-lg border border-ink-border bg-white px-3 font-mono text-sm font-bold text-ink-charcoal"
-              />
-            </div>
+                <div>
+                  <label htmlFor={`disp-tech-${row.id}`} className="mb-1 block text-xs font-semibold text-zinc-700">
+                    Công nghệ khung {reqRows.length > 1 ? `#${idx + 1}` : ''} *
+                  </label>
+                  <select
+                    id={`disp-tech-${row.id}`}
+                    value={row.machineTech || techOptions[0] || 'Máy Oval'}
+                    onChange={(e) => updateReqRow(row.id, { machineTech: e.target.value })}
+                    className="h-10 w-full rounded-lg border border-ink-border bg-white px-3 text-sm font-semibold text-ink-charcoal"
+                  >
+                    {techOptions.map((tech) => (
+                      <option key={tech} value={tech}>
+                        {tech}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor={`disp-size-${row.id}`} className="mb-1 block text-xs font-semibold text-zinc-700">
+                    Kích thước khung *
+                  </label>
+                  <select
+                    id={`disp-size-${row.id}`}
+                    value={row.frameSize}
+                    onChange={(e) => updateReqRow(row.id, { frameSize: e.target.value })}
+                    className="h-10 w-full rounded-lg border border-ink-border bg-white px-3 font-mono text-sm font-semibold text-ink-charcoal"
+                  >
+                    {frameSizeOptions.map((sz) => (
+                      <option key={sz} value={sz}>
+                        {sz}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor={`disp-qty-${row.id}`} className="mb-1 block text-xs font-semibold text-zinc-700">
+                    Số lượng *
+                  </label>
+                  <input
+                    id={`disp-qty-${row.id}`}
+                    type="number"
+                    required
+                    min={1}
+                    max={200}
+                    value={row.quantityNeeded}
+                    onChange={(e) =>
+                      updateReqRow(row.id, { quantityNeeded: Math.max(1, Number(e.target.value) || 1) })
+                    }
+                    className="h-10 w-full rounded-lg border border-ink-border bg-white px-3 font-mono text-sm font-bold text-ink-charcoal"
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-1.5">
+                  {idx === reqRows.length - 1 && (
+                    <button
+                      type="button"
+                      onClick={addReqRow}
+                      title="Thêm dòng công nghệ khung khác"
+                      className="inline-flex h-10 items-center gap-1 rounded-lg border border-ink-cobalt/40 bg-ink-cobalt-soft px-3 text-xs font-bold text-ink-cobalt hover:bg-ink-cobalt hover:text-white transition-colors"
+                    >
+                      <Plus size={15} weight="bold" aria-hidden="true" />
+                      Thêm
+                    </button>
+                  )}
+                  {reqRows.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeReqRow(row.id)}
+                      aria-label={`Xóa dòng ${idx + 1}`}
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-red-200 bg-white text-red-600 hover:bg-red-50"
+                    >
+                      <Trash size={15} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
           </div>
 
-          <div className="flex justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => setShowCreate(false)}
-              className="rounded-lg border border-ink-border px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-ink-well"
-            >
-              Đóng
-            </button>
-            <button
-              type="submit"
-              className="rounded-lg bg-ink-cobalt px-4 py-2 text-xs font-bold text-white hover:bg-ink-cobalt-hover"
-            >
-              Gửi đề nghị hủy sang Kế hoạch
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <span className="text-xs font-semibold text-ink-muted">
+              Tổng cộng:{' '}
+              <strong className="font-mono text-ink-cobalt">
+                {reqRows.length} dòng · {reqRows.reduce((s, r) => s + (r.quantityNeeded || 0), 0)} khung
+              </strong>
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCreate(false)}
+                className="rounded-lg border border-ink-border px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-ink-well"
+              >
+                Đóng
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-ink-cobalt px-4 py-2 text-xs font-bold text-white hover:bg-ink-cobalt-hover"
+              >
+                Gửi đề nghị hủy ({reqRows.reduce((s, r) => s + (r.quantityNeeded || 0), 0)} khung)
+              </button>
+            </div>
           </div>
         </form>
       )}

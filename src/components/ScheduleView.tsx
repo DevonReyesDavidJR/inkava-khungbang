@@ -13,6 +13,8 @@ import {
   CheckSquare,
   Square,
   PauseCircle,
+  Plus,
+  Trash,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { formatVnDateFull, getMachineTechnology, TODAY } from '../data/seedData';
@@ -245,9 +247,9 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
   const [search, setSearch] = useState('');
   const [techFilter, setTechFilter] = useState<string>('ALL');
   const [showShortageBar, setShowShortageBar] = useState(false);
-  const [shortageTech, setShortageTech] = useState('');
-  const [shortageSize, setShortageSize] = useState('60x80 cm');
-  const [shortageQty, setShortageQty] = useState(10);
+  const [shortageRows, setShortageRows] = useState<
+    Array<{ id: string; machineTech: string; frameSize: string; quantityNeeded: number }>
+  >([{ id: 'srow-1', machineTech: '', frameSize: '60x80 cm', quantityNeeded: 10 }]);
   const [draftDateByReq, setDraftDateByReq] = useState<Record<string, string>>({});
   const [alertMsg, setAlertMsg] = useState<{ type: 'error' | 'warning' | 'success'; text: string } | null>(null);
   const [expandedReqIds, setExpandedReqIds] = useState<Record<string, boolean>>({});
@@ -543,100 +545,165 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
         </div>
       </div>
 
-      {showShortageBar && canConfirmFrames && (
-        <div className="ink-panel-in rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-xs sm:text-sm font-bold text-amber-950">
-              Báo thiếu khung nhôm gửi Phòng Kế hoạch lọc kho &amp; đề xuất hủy khung
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowShortageBar(false)}
-              className="text-xs font-semibold text-amber-900 hover:underline"
-            >
-              Đóng
-            </button>
-          </div>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4 sm:items-end">
-            <div>
-              <label htmlFor="shortage-tech" className="mb-1 block text-[11px] font-semibold text-amber-950">
-                Công nghệ khung *
-              </label>
-              <select
-                id="shortage-tech"
-                value={shortageTech || activeTechOptions[0]?.[0] || 'Máy Oval'}
-                onChange={(e) => setShortageTech(e.target.value)}
-                className="h-10 w-full rounded-lg border border-amber-300 bg-white px-2.5 text-xs font-semibold text-ink-charcoal"
+      {showShortageBar && canConfirmFrames && (() => {
+        const shortageTechOptions = Array.from(
+          new Set([
+            ...activeTechOptions.map(([t]) => t),
+            'Máy Oval',
+            'Bàn dài',
+            'Máy xoay',
+            'Máy in phẳng',
+          ])
+        );
+        const totalShortageFrames = shortageRows.reduce((s, r) => s + (r.quantityNeeded || 0), 0);
+        const addShortageRow = () => {
+          const used = new Set(shortageRows.map((r) => r.machineTech || shortageTechOptions[0] || 'Máy Oval'));
+          const nextTech = shortageTechOptions.find((t) => !used.has(t)) || shortageTechOptions[0] || 'Máy Oval';
+          setShortageRows((prev) => [
+            ...prev,
+            { id: `srow-${Date.now()}-${prev.length + 1}`, machineTech: nextTech, frameSize: '60x80 cm', quantityNeeded: 5 },
+          ]);
+        };
+        const updateShortageRow = (
+          id: string,
+          patch: Partial<{ machineTech: string; frameSize: string; quantityNeeded: number }>
+        ) => {
+          setShortageRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+        };
+        const removeShortageRow = (id: string) => {
+          setShortageRows((prev) => (prev.length > 1 ? prev.filter((r) => r.id !== id) : prev));
+        };
+
+        return (
+          <div className="ink-panel-in rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs sm:text-sm font-bold text-amber-950">
+                Đề nghị hủy khung gửi Phòng Kế hoạch (chọn công nghệ, kích thước, số lượng - thêm dòng nếu cần nhiều loại)
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowShortageBar(false)}
+                className="text-xs font-semibold text-amber-900 hover:underline shrink-0"
               >
-                {Array.from(
-                  new Set([
-                    ...activeTechOptions.map(([t]) => t),
-                    'Máy Oval',
-                    'Bàn dài',
-                    'Máy xoay',
-                    'Máy in phẳng',
-                  ])
-                ).map((tech) => (
-                  <option key={tech} value={tech}>
-                    {tech}
-                  </option>
-                ))}
-              </select>
+                Đóng
+              </button>
             </div>
-            <div>
-              <label htmlFor="shortage-size" className="mb-1 block text-[11px] font-semibold text-amber-950">
-                Kích thước khung *
-              </label>
-              <select
-                id="shortage-size"
-                value={shortageSize}
-                onChange={(e) => setShortageSize(e.target.value)}
-                className="h-10 w-full rounded-lg border border-amber-300 bg-white px-2.5 font-mono text-xs font-semibold text-ink-charcoal"
+            <div className="space-y-2">
+              {shortageRows.map((row, idx) => (
+                <div
+                  key={row.id}
+                  className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_120px_auto] sm:items-end"
+                >
+                  <div>
+                    <label htmlFor={`shortage-tech-${row.id}`} className="mb-1 block text-[11px] font-semibold text-amber-950">
+                      Công nghệ khung {shortageRows.length > 1 ? `#${idx + 1}` : ''} *
+                    </label>
+                    <select
+                      id={`shortage-tech-${row.id}`}
+                      value={row.machineTech || shortageTechOptions[0] || 'Máy Oval'}
+                      onChange={(e) => updateShortageRow(row.id, { machineTech: e.target.value })}
+                      className="h-10 w-full rounded-lg border border-amber-300 bg-white px-2.5 text-xs font-semibold text-ink-charcoal"
+                    >
+                      {shortageTechOptions.map((tech) => (
+                        <option key={tech} value={tech}>
+                          {tech}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor={`shortage-size-${row.id}`} className="mb-1 block text-[11px] font-semibold text-amber-950">
+                      Kích thước khung *
+                    </label>
+                    <select
+                      id={`shortage-size-${row.id}`}
+                      value={row.frameSize}
+                      onChange={(e) => updateShortageRow(row.id, { frameSize: e.target.value })}
+                      className="h-10 w-full rounded-lg border border-amber-300 bg-white px-2.5 font-mono text-xs font-semibold text-ink-charcoal"
+                    >
+                      {['40x60 cm', '50x70 cm', '60x80 cm', '70x90 cm', '80x100 cm', '100x120 cm'].map((sz) => (
+                        <option key={sz} value={sz}>
+                          {sz}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor={`shortage-qty-${row.id}`} className="mb-1 block text-[11px] font-semibold text-amber-950">
+                      Số lượng *
+                    </label>
+                    <input
+                      id={`shortage-qty-${row.id}`}
+                      type="number"
+                      min={1}
+                      max={200}
+                      value={row.quantityNeeded}
+                      onChange={(e) =>
+                        updateShortageRow(row.id, { quantityNeeded: Math.max(1, Number(e.target.value) || 1) })
+                      }
+                      className="h-10 w-full rounded-lg border border-amber-300 bg-white px-3 font-mono text-sm font-bold text-ink-charcoal"
+                    />
+                  </div>
+                  <div className="flex items-center justify-end gap-1.5">
+                    {idx === shortageRows.length - 1 && (
+                      <button
+                        type="button"
+                        onClick={addShortageRow}
+                        title="Thêm dòng công nghệ khung khác"
+                        className="inline-flex h-10 items-center gap-1 rounded-lg border border-amber-400 bg-white px-3 text-xs font-bold text-amber-950 hover:bg-amber-100"
+                      >
+                        <Plus size={14} weight="bold" aria-hidden="true" />
+                        Thêm
+                      </button>
+                    )}
+                    {shortageRows.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeShortageRow(row.id)}
+                        aria-label={`Xóa dòng ${idx + 1}`}
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-red-200 bg-white text-red-600 hover:bg-red-50"
+                      >
+                        <Trash size={14} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-200 pt-2.5">
+              <span className="text-xs font-semibold text-amber-950">
+                Tổng cộng: <strong className="font-mono">{shortageRows.length} dòng · {totalShortageFrames} khung</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const summaryParts: string[] = [];
+                  for (const row of shortageRows) {
+                    const chosenTech = row.machineTech || shortageTechOptions[0] || 'Máy Oval';
+                    const qty = Math.max(1, Math.round(row.quantityNeeded) || 1);
+                    summaryParts.push(`${qty} khung ${chosenTech} (${row.frameSize})`);
+                    reportFrameShortageToPlanner({
+                      machineTech: chosenTech,
+                      frameSize: row.frameSize,
+                      quantityNeeded: qty,
+                    });
+                  }
+                  setAlertMsg({
+                    type: 'warning',
+                    text: `Đã gửi đề nghị hủy ${totalShortageFrames} khung (${summaryParts.join(', ')}) tới Phòng Kế hoạch chọn khung trong kho.`,
+                  });
+                  setShortageRows([{ id: `srow-${Date.now()}`, machineTech: shortageTechOptions[0] || 'Máy Oval', frameSize: '60x80 cm', quantityNeeded: 10 }]);
+                  setShowShortageBar(false);
+                }}
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-red-600 px-4 text-xs font-bold text-white hover:bg-red-700"
               >
-                {['40x60 cm', '50x70 cm', '60x80 cm', '70x90 cm', '80x100 cm', '100x120 cm'].map((sz) => (
-                  <option key={sz} value={sz}>
-                    {sz}
-                  </option>
-                ))}
-              </select>
+                <Warning size={15} weight="fill" aria-hidden="true" />
+                Gửi Kế hoạch ({totalShortageFrames} khung)
+              </button>
             </div>
-            <div>
-              <label htmlFor="shortage-qty" className="mb-1 block text-[11px] font-semibold text-amber-950">
-                Số lượng khung cần *
-              </label>
-              <input
-                id="shortage-qty"
-                type="number"
-                min={1}
-                max={200}
-                value={shortageQty}
-                onChange={(e) => setShortageQty(Math.max(1, Number(e.target.value) || 1))}
-                className="h-10 w-full rounded-lg border border-amber-300 bg-white px-3 font-mono text-sm font-bold text-ink-charcoal"
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                const chosenTech = shortageTech || activeTechOptions[0]?.[0] || 'Máy Oval';
-                reportFrameShortageToPlanner({
-                  machineTech: chosenTech,
-                  frameSize: shortageSize,
-                  quantityNeeded: shortageQty,
-                });
-                setAlertMsg({
-                  type: 'warning',
-                  text: `Đã gửi đề nghị hủy ${shortageQty} khung (${chosenTech} · KT ${shortageSize}) tới Phòng Kế hoạch chọn khung trong kho.`,
-                });
-                setShowShortageBar(false);
-              }}
-              className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-red-600 px-4 text-xs font-bold text-white hover:bg-red-700"
-            >
-              <Warning size={15} weight="fill" aria-hidden="true" />
-              Gửi Kế hoạch ({shortageQty} khung)
-            </button>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {alertMsg && (
         <div
