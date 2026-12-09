@@ -54,7 +54,7 @@ const ROLE_DASHBOARD_COPY: Record<UserRole, { title: string; subtitle: string }>
   },
   SAMPLE_TEAM: {
     title: 'Theo dõi chụp khung mẫu',
-    subtitle: 'Nạp danh sách chụp mẫu từ API / file Excel và theo dõi xác nhận hoàn thành từ Phòng bản.',
+    subtitle: 'Nạp danh sách chụp mẫu từ API server và theo dõi xác nhận hoàn thành từ Phòng bản.',
   },
   MANAGER: {
     title: 'Điều hành xưởng - Năng lực & điểm nghẽn',
@@ -1332,7 +1332,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
       {/* 4. SAMPLE_TEAM: Sample API/File Import + Screen Room Confirmation Tracker */}
       {currentRole === 'SAMPLE_TEAM' && (
         <div className="space-y-5">
-          <SampleFileImport title="Nạp thông tin chụp mẫu từ API / File Excel" />
+          <SampleFileImport title="Nạp thông tin chụp mẫu từ API server" />
 
           <section className="rounded-xl border border-ink-border bg-white shadow-2xs overflow-hidden">
             <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
@@ -1356,7 +1356,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
               {sampleRequests.length === 0 ? (
                 <div className="p-6 text-center text-sm text-ink-muted">
                   <EmptyFrameIllustration compact />
-                  Chưa có khung mẫu nào. Hãy bấm nạp file Excel hoặc đọc từ API Phát Triển Mẫu ở trên.
+                  Chưa có khung mẫu nào. Hãy bấm Nạp thông tin từ API server ở trên.
                 </div>
               ) : (
                 sampleRequests.map((r) => {

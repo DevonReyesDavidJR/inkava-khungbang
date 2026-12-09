@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { CloudArrowDown, UploadSimple } from '@phosphor-icons/react';
+import { CloudArrowDown } from '@phosphor-icons/react';
 import { getPermissions } from '../auth/permissions';
 import { getDataSourceInfo, normalizeImportUrl } from '../services/dataAdapter';
 import { fetchSampleFile } from '../services/sampleFileApi';
@@ -18,7 +18,6 @@ export function SampleFileImport({ children, title = 'Nhập file Phát Triển 
   const { currentRole, importSourceUrls, importSampleRows } = useKhungBan();
   const canUpload = getPermissions(currentRole).canUploadSample;
   const apiUrl = normalizeImportUrl(importSourceUrls?.['phat-trien-mau'] ?? getDataSourceInfo().sharePointSampleUrl);
-  const inputRef = useRef<HTMLInputElement>(null);
   const readRef = useRef<AbortController | null>(null);
   const [reading, setReading] = useState(false);
   const [inspectedFile, setInspectedFile] = useState<SampleFilePreview | null>(null);
@@ -40,7 +39,6 @@ export function SampleFileImport({ children, title = 'Nhập file Phát Triển 
     setInspectedFile(null);
     setReadError('');
     setImportMessage('');
-    if (inputRef.current) inputRef.current.value = '';
   };
 
   const readFile = async (source: File | string) => {
@@ -126,34 +124,14 @@ export function SampleFileImport({ children, title = 'Nhập file Phát Triển 
           type="button"
           disabled={!canUpload || reading || !apiUrl}
           onClick={() => { if (apiUrl) void readFile(apiUrl); }}
-          className="inline-flex min-h-11 items-center gap-2 rounded-[2px] bg-ink-cobalt px-4 text-sm font-bold text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
+          className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-ink-cobalt px-4 text-sm font-bold text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
         >
           <CloudArrowDown size={19} aria-hidden="true" />
-          Đọc file từ API
-        </button>
-        <input
-          ref={inputRef}
-          type="file"
-          accept=".xlsx,.xls,.csv"
-          onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            if (file) void readFile(file);
-          }}
-          aria-label="Chọn file Phát Triển Mẫu đã tải về"
-          className="hidden"
-        />
-        <button
-          type="button"
-          disabled={!canUpload || reading}
-          onClick={() => inputRef.current?.click()}
-          className="inline-flex min-h-11 items-center gap-2 rounded-[2px] border border-ink-border px-4 text-sm font-semibold text-ink-charcoal hover:bg-ink-well disabled:opacity-45"
-        >
-          <UploadSimple size={18} aria-hidden="true" />
-          Chọn file đã tải từ server
+          {reading ? 'Đang nạp từ API server...' : 'Nạp thông tin từ API server'}
         </button>
       </div>
 
-      {!apiUrl && <p className="text-xs text-ink-muted">Link tải file Phát Triển Mẫu được lưu trong Admin → API &amp; nhập dữ liệu.</p>}
+      {!apiUrl && <p className="text-xs text-ink-muted">Link API Phát Triển Mẫu được cấu hình trong Admin → Kết nối API.</p>}
       {reading && <p role="status" className="text-sm text-ink-muted">Đang đọc file Phát Triển Mẫu…</p>}
       {readError && <p role="alert" className="rounded-[2px] border border-red-200 bg-red-50 p-3 text-sm text-red-900">{readError}</p>}
       {importMessage && <p role="status" className="rounded-[2px] border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950">{importMessage}</p>}
