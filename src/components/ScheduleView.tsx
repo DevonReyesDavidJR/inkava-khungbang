@@ -551,7 +551,11 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       if (!matchesFilters(r)) return false;
       if (selectedDay === 'WEEK') {
         if (isSampleTeam) return true;
-        return !r.plannedDate || weekDateSet.has(r.plannedDate);
+        if (!r.plannedDate || weekDateSet.has(r.plannedDate)) return true;
+        if (realtimeSync.from && realtimeSync.to && r.plannedDate >= realtimeSync.from && r.plannedDate <= realtimeSync.to) {
+          return true;
+        }
+        return false;
       }
       return (r.plannedDate || r.neededDate) === selectedDay;
     })

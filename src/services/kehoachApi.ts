@@ -281,6 +281,10 @@ export interface KhungCanChupResponse {
 const kehoachRefKey = (ref: string) => ref.trim().normalize('NFC').toUpperCase();
 const kehoachPlanDay = (value: string | undefined) => value?.match(/^\d{4}-\d{2}-\d{2}/)?.[0] ?? '';
 
+export function buildKehoachRequestId(machineType: string, khung: string, ref: string): string {
+  return `KCC-REQ:${encodeURIComponent(machineType)}:${encodeURIComponent(khung)}:${encodeURIComponent(kehoachRefKey(ref))}`;
+}
+
 export function getKehoachScheduledAssignments(response: KhungCanChupResponse): KehoachScheduledAssignment[] {
   const jobs = new Map<string, { assignment: KehoachScheduledAssignment; frames: Map<string, KehoachScheduledAssignment> }>();
   const jobKey = (job: KhungCanChupJob) => {
@@ -331,7 +335,7 @@ export function getKehoachScheduledAssignments(response: KhungCanChupResponse): 
         }
       }
       if (!item.khung) continue;
-      const requestId = `KCC-REQ:${encodeURIComponent(item.machineType)}:${encodeURIComponent(item.khung)}`;
+      const requestId = buildKehoachRequestId(item.machineType, item.khung, job.ref);
       const assignment = entry.frames.get(requestId) ?? {
         ...entry.assignment,
         technologyLabel: item.machineLabel || entry.assignment.technologyLabel,
@@ -504,9 +508,15 @@ function minusOneDayIso(isoDate: string): string {
   return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
 }
 
-function getKehoachApprovalChecklist(item: KhungCanChupItem) {
-  const primary = item.prints?.[0];
-  const technologyTotal = getKehoachTechnologyFrameCount(item);
+function getKehoachApprovalChecklist(item: KhungCanChupItem, targetRef?: string, targetSeason?: string) {
+  const primary = targetRef
+    ? (item.prints ?? []).find(
+        (p) =>
+          kehoachRefKey(p.ref) === kehoachRefKey(targetRef) &&
+          (!targetSeason || !p.season || kehoachRefKey(p.season) === kehoachRefKey(targetSeason))
+      ) ?? item.prints?.[0]
+    : item.prints?.[0];
+  const technologyTotal = positiveFrameCount(primary?.soKhung) ?? getKehoachTechnologyFrameCount(item);
   const prints = item.prints ?? [];
 
   type PrintCandidate = { print: string; rows: KehoachFrameDetail[]; total: number; isPrimary: boolean };
@@ -647,6 +657,24 @@ export function mergeKehoachRequestProgress(incoming: PrepRequest, previous: Pre
   };
 }
 
+function getItemRefEntries(item: KhungCanChupItem): Array<{ ref: string; season: string }> {
+  const seen = new Map<string, { ref: string; season: string }>();
+  for (const j of item.jobs ?? []) {
+    const key = kehoachRefKey(j.ref || '');
+    if (!key || seen.has(key)) continue;
+    seen.set(key, { ref: j.ref.trim(), season: (j.season ?? '').trim() });
+  }
+  for (const p of item.prints ?? []) {
+    const key = kehoachRefKey(p.ref || '');
+    if (!key || seen.has(key)) continue;
+    seen.set(key, { ref: p.ref.trim(), season: (p.season ?? '').trim() });
+  }
+  if (seen.size === 0) {
+    return [{ ref: item.khung, season: '' }];
+  }
+  return Array.from(seen.values());
+}
+
 export function mapKhungCanChupToDemandOrders(resp: KhungCanChupResponse): DemandOrder[] {
   const grouped = new Map<
     string,
@@ -675,66 +703,73 @@ export function mapKhungCanChupToDemandOrders(resp: KhungCanChupResponse): Deman
   });
 
   for (const item of sortedItems) {
-    const primaryPrint = item.prints?.[0];
-    const firstJob = item.jobs?.[0];
-    const ref = primaryPrint?.ref || firstJob?.ref || item.khung;
-    const season = primaryPrint?.season || firstJob?.season || '';
-    const primaryJob = item.jobs?.find((job) => job.ref === ref && (!season || job.season === season));
-    const customer = primaryJob?.customer || 'Khách KHSX';
     const machineType = item.machineType || 'other';
     const machineLabel = item.machineLabel || machineType.toUpperCase();
-    const key = [ref, season, machineType].map((v) => encodeURIComponent(v)).join(':');
-
-    let entry = grouped.get(key);
-    if (!entry) {
-      entry = {
-        ref,
-        season,
-        customer,
-        machineType,
-        machineLabel,
-        firstMachine: getPlannedKehoachMachine(item, ref, season),
-        productionDate: kehoachPlanDay(item.firstNeeded) || resp.today,
-        productionTime: primaryJob?.start || '',
-        isChot: item.firstNeededSource === 'chot',
-        poSet: new Set<string>(),
-        printSet: new Set<string>(),
-        totalPcs: 0,
-        groupSizes: [],
-      };
-      grouped.set(key, entry);
-    }
-
-    const planDate = kehoachPlanDay(item.firstNeeded);
-    if (planDate && planDate < entry.productionDate) {
-      entry.productionDate = planDate;
-    }
-    if (item.firstNeededSource === 'chot') entry.isChot = true;
-    entry.firstMachine ??= getPlannedKehoachMachine(item, ref, season);
-
-    for (const p of item.prints || []) {
-      if (p.print) entry.printSet.add(p.print);
-    }
-    let itemPcs = 0;
-    for (const j of item.jobs || []) {
-      if (j.po) entry.poSet.add(j.po);
-      if (typeof j.pcs === 'number' && j.pcs > 0) itemPcs += j.pcs;
-    }
-    entry.totalPcs += itemPcs;
-
     const stateLabel = item.chupKhung?.label || item.chupKhung?.state || '';
     const sourceTag = item.firstNeededSource === 'chot' ? 'Bản Chốt' : 'Book';
-    const checklist = getKehoachApprovalChecklist(item);
 
-    entry.groupSizes.push({
-      id: `KCC-KHUNG:${encodeURIComponent(machineType)}:${encodeURIComponent(item.khung)}`,
-      groupSize: item.khung,
-      framesRequired: checklist.keys.length,
-      colorLayers: checklist.labels,
-      inspectionStatus: 'CHUA_KIEM',
-      framesToPrep: 0,
-      inspectionNote: `${stateLabel} · ${sourceTag} (${item.firstNeeded}) · API v${resp.asOf?.datasetVersion ?? ''}`,
-    });
+    for (const { ref, season } of getItemRefEntries(item)) {
+      const refKey = kehoachRefKey(ref);
+      const refJobs = (item.jobs || []).filter((job) => kehoachRefKey(job.ref || '') === refKey);
+      const primaryJob = refJobs.find((job) => !season || !job.season || kehoachRefKey(job.season) === kehoachRefKey(season)) ?? refJobs[0] ?? item.jobs?.[0];
+      const customer = primaryJob?.customer || 'Khách KHSX';
+      const key = [ref, season, machineType].map((v) => encodeURIComponent(v)).join(':');
+
+      const refDays = refJobs.map((j) => kehoachPlanDay(j.day)).filter(Boolean).sort();
+      const planDate = refDays[0] || kehoachPlanDay(item.firstNeeded) || resp.today;
+      const isChot = refJobs.some((j) => j.source === 'chot') || item.firstNeededSource === 'chot';
+
+      let entry = grouped.get(key);
+      if (!entry) {
+        entry = {
+          ref,
+          season,
+          customer,
+          machineType,
+          machineLabel,
+          firstMachine: getPlannedKehoachMachine(item, ref, season),
+          productionDate: planDate,
+          productionTime: primaryJob?.start || '',
+          isChot,
+          poSet: new Set<string>(),
+          printSet: new Set<string>(),
+          totalPcs: 0,
+          groupSizes: [],
+        };
+        grouped.set(key, entry);
+      }
+
+      if (planDate && planDate < entry.productionDate) {
+        entry.productionDate = planDate;
+      }
+      if (isChot) entry.isChot = true;
+      entry.firstMachine ??= getPlannedKehoachMachine(item, ref, season);
+
+      const refPrints = (item.prints || []).filter((p) => kehoachRefKey(p.ref || '') === refKey);
+      for (const p of refPrints.length ? refPrints : (item.prints || [])) {
+        if (p.print) entry.printSet.add(p.print);
+      }
+      let itemPcs = 0;
+      for (const j of refJobs.length ? refJobs : (item.jobs || [])) {
+        if (j.po) entry.poSet.add(j.po);
+        if (typeof j.pcs === 'number' && j.pcs > 0) itemPcs += j.pcs;
+      }
+      entry.totalPcs += itemPcs;
+
+      const checklist = getKehoachApprovalChecklist(item, ref, season);
+      const gsId = `KCC-KHUNG:${encodeURIComponent(machineType)}:${encodeURIComponent(item.khung)}:${encodeURIComponent(refKey)}`;
+      if (!entry.groupSizes.some((gs) => gs.id === gsId)) {
+        entry.groupSizes.push({
+          id: gsId,
+          groupSize: item.khung,
+          framesRequired: checklist.keys.length,
+          colorLayers: checklist.labels,
+          inspectionStatus: 'CHUA_KIEM',
+          framesToPrep: 0,
+          inspectionNote: `${stateLabel} · ${sourceTag} (${planDate}) · API v${resp.asOf?.datasetVersion ?? ''}`,
+        });
+      }
+    }
   }
 
   return Array.from(grouped.entries()).map(([key, g]) => {
@@ -776,73 +811,75 @@ export function mapKhungCanChupToPrepRequests(resp: KhungCanChupResponse): {
 
   for (const item of resp.items || []) {
     const machineType = item.machineType || 'other';
-    const reqId = `KCC-REQ:${encodeURIComponent(machineType)}:${encodeURIComponent(item.khung)}`;
+    const refEntries = getItemRefEntries(item);
+    const allRefs = refEntries.map((r) => r.ref);
 
     if (item.chupKhung?.state === 'dat') {
-      completedIds.add(reqId);
+      for (const { ref } of refEntries) {
+        completedIds.add(buildKehoachRequestId(machineType, item.khung, ref));
+      }
       continue;
     }
     if (item.chupKhung?.state !== 'chua') {
       continue;
     }
 
-    const primaryPrint = item.prints?.[0];
-    const firstJob = item.jobs?.[0];
-    const ref = primaryPrint?.ref || firstJob?.ref || item.khung;
-    const season = primaryPrint?.season || firstJob?.season || '';
-    const primaryJob = item.jobs?.find((job) => job.ref === ref && (!season || job.season === season));
-    const customer = primaryJob?.customer || 'Khách KHSX';
     const machineLabel = item.machineLabel || machineType.toUpperCase();
-    const plannedMachine = getPlannedKehoachMachine(item, ref, season);
-    const machineText = plannedMachine ? `${machineLabel} (${plannedMachine})` : machineLabel;
 
-    const poList = Array.from(new Set((item.jobs || []).map((j) => j.po).filter(Boolean))).slice(0, 2);
-    const printNames = Array.from(new Set((item.prints || []).map((p) => p.print).filter(Boolean))).slice(0, 3);
-    const isChot = item.firstNeededSource === 'chot';
-    const sourceTag = isChot ? 'Bản Chốt' : 'Book';
-    const deadlineOverdue = Boolean(item.chupKhung?.deadline && item.chupKhung.deadline < todayIso);
-    const hasLateJob = (item.jobs || []).some((j) => Boolean(j.tre));
-    const planDate = kehoachPlanDay(item.firstNeeded) || todayIso;
-    const isDueTodayOrPast = Boolean(item.firstNeeded && planDate <= todayIso);
-    const urgent = isDueTodayOrPast && (isChot || deadlineOverdue || hasLateJob);
+    for (const { ref, season } of refEntries) {
+      const refKey = kehoachRefKey(ref);
+      const reqId = buildKehoachRequestId(machineType, item.khung, ref);
+      const refJobs = (item.jobs || []).filter((job) => kehoachRefKey(job.ref || '') === refKey);
+      const primaryJob = refJobs.find((job) => !season || !job.season || kehoachRefKey(job.season) === kehoachRefKey(season)) ?? refJobs[0] ?? item.jobs?.[0];
+      const customer = primaryJob?.customer || 'Khách KHSX';
+      const plannedMachine = getPlannedKehoachMachine(item, ref, season);
+      const machineText = plannedMachine ? `${machineLabel} (${plannedMachine})` : machineLabel;
 
-    const demandKey = [ref, season, machineType].map((v) => encodeURIComponent(v)).join(':');
-    const gsId = `KCC-KHUNG:${encodeURIComponent(machineType)}:${encodeURIComponent(item.khung)}`;
-    const checklist = getKehoachApprovalChecklist(item);
-    const technologyCount = getKehoachTechnologyFrameCount(item);
-    const allRefs = Array.from(
-      new Set([
-        ...(item.prints || []).map((p) => p.ref).filter(Boolean),
-        ...(item.jobs || []).map((j) => j.ref).filter(Boolean),
-      ])
-    );
-    const sharedRefs = allRefs.filter((r) => kehoachRefKey(r) !== kehoachRefKey(ref));
+      const poList = Array.from(new Set((refJobs.length ? refJobs : (item.jobs || [])).map((j) => j.po).filter(Boolean))).slice(0, 2);
+      const refPrints = (item.prints || []).filter((p) => kehoachRefKey(p.ref || '') === refKey);
+      const printNames = Array.from(new Set((refPrints.length ? refPrints : (item.prints || [])).map((p) => p.print).filter(Boolean))).slice(0, 3);
+      const isChot = refJobs.some((j) => j.source === 'chot') || item.firstNeededSource === 'chot';
+      const sourceTag = isChot ? 'Bản Chốt' : 'Book';
+      const deadlineOverdue = Boolean(item.chupKhung?.deadline && item.chupKhung.deadline < todayIso);
+      const hasLateJob = (refJobs.length ? refJobs : (item.jobs || [])).some((j) => Boolean(j.tre));
+      const refDays = refJobs.map((j) => kehoachPlanDay(j.day)).filter(Boolean).sort();
+      const planDate = refDays[0] || kehoachPlanDay(item.firstNeeded) || todayIso;
+      const isDueTodayOrPast = Boolean(planDate && planDate <= todayIso);
+      const urgent = isDueTodayOrPast && (isChot || deadlineOverdue || hasLateJob);
 
-    pendingRequests.push({
-      id: reqId,
-      demandOrderId: `KCC-V1:${demandKey}`,
-      groupSizeId: gsId,
-      styleCode: ref,
-      poNumber: poList.length > 0 ? `PO ${poList.join(', ')}` : season || 'KHSX',
-      customer: season ? `${customer} · ${season}` : customer,
-      artworkCode: printNames.join(' / ') || item.khung,
-      machine: machineText,
-      kehoachSeason: season || undefined,
-      kehoachTechnologyCount: technologyCount,
-      type: 'SAN_XUAT',
-      groupSize: item.khung,
-      selectedLayers: checklist.labels,
-      frameApprovalKeys: checklist.keys,
-      framesCount: checklist.keys.length,
-      productionDate: planDate,
-      neededDate: planDate,
-      urgent,
-      note: `${sourceTag} · ${item.jobCount} lệnh in${sharedRefs.length ? ` · Chung khung: ${sharedRefs.join(', ')}` : ''}${item.note ? ` · ${item.note}` : ''}`,
-      status: 'CHO_XEP',
-      createdBy: 'API Kế hoạch (Tự động)',
-      createdAt: resp.asOf?.datasetAsOf || todayIso,
-      artworkLocked: true,
-    });
+      const demandKey = [ref, season, machineType].map((v) => encodeURIComponent(v)).join(':');
+      const gsId = `KCC-KHUNG:${encodeURIComponent(machineType)}:${encodeURIComponent(item.khung)}:${encodeURIComponent(refKey)}`;
+      const checklist = getKehoachApprovalChecklist(item, ref, season);
+      const refPrintCount = positiveFrameCount(refPrints[0]?.soKhung);
+      const technologyCount = refPrintCount ?? getKehoachTechnologyFrameCount(item);
+      const sharedRefs = allRefs.filter((r) => kehoachRefKey(r) !== refKey);
+
+      pendingRequests.push({
+        id: reqId,
+        demandOrderId: `KCC-V1:${demandKey}`,
+        groupSizeId: gsId,
+        styleCode: ref,
+        poNumber: poList.length > 0 ? `PO ${poList.join(', ')}` : season || 'KHSX',
+        customer: season ? `${customer} · ${season}` : customer,
+        artworkCode: printNames.join(' / ') || item.khung,
+        machine: machineText,
+        kehoachSeason: season || undefined,
+        kehoachTechnologyCount: technologyCount,
+        type: 'SAN_XUAT',
+        groupSize: item.khung,
+        selectedLayers: checklist.labels,
+        frameApprovalKeys: checklist.keys,
+        framesCount: checklist.keys.length,
+        productionDate: planDate,
+        neededDate: planDate,
+        urgent,
+        note: `${sourceTag} · ${refJobs.length || item.jobCount} lệnh in${sharedRefs.length ? ` · Chung khung: ${sharedRefs.join(', ')}` : ''}${item.note ? ` · ${item.note}` : ''}`,
+        status: 'CHO_XEP',
+        createdBy: 'API Kế hoạch (Tự động)',
+        createdAt: resp.asOf?.datasetAsOf || todayIso,
+        artworkLocked: true,
+      });
+    }
   }
 
   pendingRequests.sort((a, b) => {
@@ -852,6 +889,7 @@ export function mapKhungCanChupToPrepRequests(resp: KhungCanChupResponse): {
     return (
       a.neededDate.localeCompare(b.neededDate) ||
       aChot - bChot ||
+      a.styleCode.localeCompare(b.styleCode) ||
       a.groupSize.localeCompare(b.groupSize)
     );
   });

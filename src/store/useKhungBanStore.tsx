@@ -503,14 +503,27 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const autoById = new Map(autoPlan.assignments.map((a) => [a.requestId, a]));
 
           const finalReqs: PrepRequest[] = combinedReqs.map((r) => {
+            if (r.status !== 'CHO_XEP') return r;
             const assigned = autoById.get(r.id);
-            if (!assigned || r.status !== 'CHO_XEP') return r;
-            return {
-              ...r,
-              status: 'DA_XEP',
-              plannedDate: assigned.date,
-              plannedShift: assigned.shift,
-            };
+            if (assigned) {
+              return {
+                ...r,
+                status: 'DA_XEP',
+                plannedDate: assigned.date,
+                plannedShift: assigned.shift,
+              };
+            }
+            // Keep 1-to-1 sync with Planning API: any KCC-REQ actively scheduled by Planning API
+            // appears directly in the daily/weekly shoot schedule on its planned date (never stranded in waiting).
+            if (r.id.startsWith('KCC-REQ:') && assignedFrameIds.has(r.id)) {
+              return {
+                ...r,
+                status: 'DA_XEP',
+                plannedDate: r.neededDate || r.productionDate || getVietnamDate(),
+                plannedShift: 'CA_1',
+              };
+            }
+            return r;
           });
 
           return {
