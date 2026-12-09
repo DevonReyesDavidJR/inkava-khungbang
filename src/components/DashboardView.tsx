@@ -670,20 +670,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
         </div>
       </div>
 
-      {/* Role-Specific Telemetry Strip */}
+      {/* Role-Specific KPI Cards - Clean Airy Minimalist Grid */}
       <section
         ref={kpiSectionRef}
         aria-label={`Chỉ số theo dõi - ${ROLES[currentRole].shortLabel}`}
-        className="grid grid-cols-2 divide-x divide-y divide-ink-border overflow-hidden rounded-[2px] border border-ink-border bg-white sm:grid-cols-4 sm:divide-y-0"
+        className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4"
       >
         {kpiCards.map((card) => (
           <div
             key={card.label}
-            className={`ink-kpi-card flex min-w-0 min-h-[104px] flex-col justify-between border-t-2 p-3 sm:p-4 ${card.accentClass}`}
+            className={`ink-kpi-card flex min-w-0 min-h-[104px] flex-col justify-between rounded-xl border border-ink-border border-t-[3px] bg-white p-3.5 sm:p-4 shadow-2xs ${card.accentClass}`}
           >
             <div className="text-xs font-medium text-ink-muted">{card.label}</div>
-            <div className="my-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-              <span className="font-mono text-xl sm:text-2xl font-bold leading-none text-ink-charcoal tabular-nums">
+            <div className="my-1.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+              <span className="font-mono text-2xl sm:text-[26px] font-bold leading-none text-ink-charcoal tabular-nums">
                 {card.value}
               </span>
               {card.unit && <span className="text-xs text-ink-muted">{card.unit}</span>}
@@ -700,7 +700,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
 
       {/* 5-Day Capacity Ledger - Shown only for CANH_KHUNG_LEAD, PLANNER, MANAGER, ADMIN */}
       {showCapacityLedger && (
-        <section ref={capacitySectionRef} className="ink-card-lift rounded-[2px] border border-ink-border bg-white">
+        <section ref={capacitySectionRef} className="ink-card-lift overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
           <div className="flex flex-col gap-2 border-b border-ink-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="flex items-center gap-2 text-sm sm:text-base font-bold text-ink-charcoal">

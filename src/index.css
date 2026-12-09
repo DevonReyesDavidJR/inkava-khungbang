@@ -4,20 +4,20 @@
   --font-sans: "Inter V", "InterVariable", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "Inter V", "InterVariable", "Inter", system-ui, -apple-system, sans-serif;
 
-  /* Sharp Tech-Industrial MES Palette */
-  --color-ink-paper: #f3f5f8;
+  /* Clean Minimalist Swiss Palette */
+  --color-ink-paper: #f8fafc;
   --color-ink-surface: #ffffff;
-  --color-ink-well: #e9edf3;
-  --color-ink-border: #d2d7e0;
-  --color-ink-charcoal: #090c12;
-  --color-ink-muted: #4b5563;
-  --color-ink-cobalt: #143a6e;
-  --color-ink-cobalt-hover: #0e2a52;
-  --color-ink-cobalt-soft: #eaf1fb;
-  --color-tech-bar: #080c14;
-  --color-tech-surface: #111827;
-  --color-tech-border: #1e293b;
-  --color-tech-accent: #38bdf8;
+  --color-ink-well: #f1f5f9;
+  --color-ink-border: #e2e8f0;
+  --color-ink-charcoal: #0f172a;
+  --color-ink-muted: #64748b;
+  --color-ink-cobalt: #1e3a8a;
+  --color-ink-cobalt-hover: #172554;
+  --color-ink-cobalt-soft: #eff6ff;
+  --color-tech-bar: #ffffff;
+  --color-tech-surface: #f8fafc;
+  --color-tech-border: #e2e8f0;
+  --color-tech-accent: #2563eb;
 }
 
 :root {

@@ -8,9 +8,6 @@ import {
   List,
   X,
   Check,
-  Cpu,
-  Lightning,
-  WarningOctagon,
   CaretDown,
   SignOut,
 } from '@phosphor-icons/react';
@@ -20,7 +17,6 @@ import { formatVnDateFull, ROLES, TODAY } from '../data/seedData';
 import { UserRole } from '../types/khungban';
 import { MOTION, useFocusTrap, useReducedMotion } from '../motion/motionTokens';
 import { getPermissions } from '../auth/permissions';
-import { getDataSourceInfo } from '../services/dataAdapter';
 import { FeatureIcon } from './FeatureIcon';
 
 gsap.registerPlugin(useGSAP);
@@ -47,12 +43,9 @@ export const Layout: React.FC<LayoutProps> = ({
     requests,
     disposals,
     demands,
-    settings,
-    dayLoadSummaries,
     notifications,
     markNotificationRead,
     markAllNotificationsRead,
-    realtimeSync,
   } = useKhungBan();
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -124,9 +117,6 @@ export const Layout: React.FC<LayoutProps> = ({
     (d) => !d.orderCancelled && d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM' || g.awaitingFinalConfirm)
   ).length;
 
-  const todaySummary = dayLoadSummaries.find((d) => d.date === TODAY) ?? dayLoadSummaries[0];
-  const overloadCount = dayLoadSummaries.filter((d) => d.over > 0).length;
-
   const perms = getPermissions(currentRole);
   const roleNotifications = perms.canViewAllNotifications
     ? notifications
@@ -156,7 +146,7 @@ export const Layout: React.FC<LayoutProps> = ({
     },
     {
       id: 'schedule',
-      label: 'Kế hoạch căng khung',
+      label: 'Kế hoạch chụp khung',
       mobileLabel: 'Kế hoạch',
       group: 'core',
       badge: waitingCount || undefined,
@@ -192,9 +182,7 @@ export const Layout: React.FC<LayoutProps> = ({
   const visibleNavItems = navItems.filter((item) => perms.allowedTabs.includes(item.id));
   const coreNavItems = visibleNavItems.filter((item) => item.group === 'core');
   const systemNavItems = visibleNavItems.filter((item) => item.group === 'system');
-  const activeNav = visibleNavItems.find((i) => i.id === activeTab) ?? visibleNavItems[0];
   const roleMeta = ROLES[currentRole];
-  const dataSource = getDataSourceInfo();
 
   const handleNavClick = (e: React.MouseEvent<HTMLAnchorElement>, tab: NavTab) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
@@ -203,125 +191,40 @@ export const Layout: React.FC<LayoutProps> = ({
     setMobileNavOpen(false);
   };
 
-  const todayPct = todaySummary?.utilizationPct ?? 0;
-  const filledSegments = Math.min(10, Math.round(todayPct / 10));
-
   const mobileBottomTabs = coreNavItems.length > 0 ? coreNavItems.slice(0, 4) : visibleNavItems.slice(0, 4);
   const hasMoreMobileTabs = systemNavItems.length > 0 || perms.canCreateAdHoc;
 
   return (
     <div className="min-h-dvh w-full max-w-full overflow-x-hidden bg-ink-paper text-ink-charcoal flex flex-col">
-      {/* FIXED Top Command & Telemetry Status Bar - locked identically across all roles & devices */}
-      <header className="tech-chrome fixed top-0 inset-x-0 z-40 w-full max-w-full overflow-x-clip border-b border-tech-border bg-tech-bar text-slate-100 pt-[env(safe-area-inset-top)]">
-        {/* Top 2px precision accent hairline */}
-        <div className="h-[2px] w-full bg-gradient-to-r from-ink-cobalt via-sky-400 to-ink-cobalt" aria-hidden="true" />
-
-        {/* Row 1: Fixed 3-Column Grid on Desktop (1fr / auto / 1fr) so center & right NEVER shift on role switch */}
-        <div className="mx-auto flex h-12 max-w-[1600px] items-center justify-between gap-1.5 px-2.5 sm:px-6 lg:grid lg:h-14 lg:grid-cols-[1fr_auto_1fr] lg:gap-2 lg:px-8">
-          {/* Col 1 (Left): Brand Mark + Active Screen */}
-          <div className="flex h-9 items-center gap-2 min-w-0">
-            <a
-              href="#dashboard"
-              onClick={(e) => handleNavClick(e, 'dashboard')}
-              className="inline-flex h-9 items-center gap-2 min-w-0"
-            >
-              <img
-                src="/assets/inkava-logo-light.png"
-                alt="Inkava"
-                className="block h-[16px] sm:h-[18px] w-auto shrink-0 -translate-y-[2px] object-contain"
-              />
-              <span className="hidden h-3.5 w-[1px] shrink-0 bg-slate-700 sm:inline-block" aria-hidden="true" />
-              <span className="hidden font-mono text-xs font-semibold leading-none tracking-tight text-sky-400 whitespace-nowrap sm:inline">
-                Screen Ops
-              </span>
-            </a>
-            <span className="hidden text-xs leading-none text-slate-600 xl:inline" aria-hidden="true">/</span>
-            <span className="hidden truncate text-xs font-medium leading-none text-slate-300 xl:inline">
-              {activeNav.mobileLabel}
-            </span>
-          </div>
-
-          {/* Col 2 (Center - Desktop lg+): IDENTICAL 3-slot Telemetry Dock across EVERY role (never shifts!) */}
-          <div
-            role="group"
-            aria-label="Thanh trạng thái vận hành trực tiếp"
-            className="hidden lg:flex h-9 items-stretch divide-x divide-tech-border rounded-[2px] border border-tech-border bg-tech-surface text-xs"
+      {/* Clean Minimalist Light Top Header */}
+      <header className="fixed top-0 inset-x-0 z-40 w-full max-w-full overflow-x-clip border-b border-ink-border bg-white/95 backdrop-blur-sm pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-2 px-3 sm:px-6 lg:px-8">
+          {/* Left: Crisp Brand Mark */}
+          <a
+            href="#dashboard"
+            onClick={(e) => handleNavClick(e, perms.defaultTab)}
+            className="inline-flex items-center gap-2.5 min-w-0"
           >
-            <button
-              type="button"
-              onClick={() => onChangeTab('dashboard')}
-              className="flex items-center gap-2.5 px-3 transition-colors hover:bg-slate-800/80 whitespace-nowrap"
-              title="Xem biểu đồ tải 5 ngày tới"
-            >
-              <span className="text-slate-400">Tải hôm nay</span>
-              <span className="font-mono font-bold text-white tabular-nums">
-                {todaySummary?.total ?? 0}/{todaySummary?.capacity ?? 50}
-              </span>
-              <span className="inline-flex items-center gap-[2px]" aria-hidden="true">
-                {Array.from({ length: 10 }, (_, idx) => {
-                  const on = idx < filledSegments;
-                  const segColor =
-                    !on
-                      ? 'bg-slate-800'
-                      : todayPct > 100
-                        ? 'bg-red-500'
-                        : idx >= 8
-                          ? 'bg-amber-400'
-                          : 'bg-sky-400';
-                  return <span key={idx} className={`h-2.5 w-1 ${segColor}`} />;
-                })}
-              </span>
-              <span className="font-mono text-[11px] font-bold text-sky-400 tabular-nums w-8 text-right">
-                {todayPct}%
-              </span>
-            </button>
+            <img
+              src="/assets/inkava-favicon-64.png"
+              alt="Inkava"
+              className="h-8 w-8 shrink-0 rounded-lg"
+            />
+            <div className="min-w-0 leading-tight">
+              <div className="text-sm font-bold tracking-tight text-ink-charcoal">Inkava</div>
+              <div className="hidden text-[11px] font-medium text-ink-muted sm:block">
+                Khung bảng · {formatVnDateFull(TODAY)}
+              </div>
+            </div>
+          </a>
 
-            <button
-              type="button"
-              onClick={() => {
-                if (perms.allowedTabs.includes('schedule')) onChangeTab('schedule');
-              }}
-              className="flex items-center gap-2 px-3 transition-colors hover:bg-slate-800/80 whitespace-nowrap"
-              title="Danh sách việc chờ xếp"
-            >
-              <span className="text-slate-400">Chờ xếp</span>
-              <span className="font-mono font-bold text-white tabular-nums">{waitingCount}</span>
-              {urgentCount > 0 && (
-                <span className="ink-urgent-pulse inline-flex items-center gap-1 rounded-[2px] bg-red-600 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
-                  <Lightning size={10} weight="fill" aria-hidden="true" />
-                  {urgentCount} khẩn
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onChangeTab('dashboard')}
-              className="flex items-center gap-1.5 px-3 transition-colors hover:bg-slate-800/80 whitespace-nowrap"
-              title="Tình trạng quá tải 5 ngày tới"
-            >
-              {overloadCount > 0 ? (
-                <>
-                  <span className="ink-live-beacon text-amber-400" aria-hidden="true" />
-                  <WarningOctagon size={14} weight="fill" className="text-amber-400" aria-hidden="true" />
-                  <span className="font-mono font-bold text-amber-400 tabular-nums">
-                    Quá tải {overloadCount} ngày
-                  </span>
-                </>
-              ) : (
-                <span className="font-mono font-semibold text-emerald-400">Năng lực ổn định</span>
-              )}
-            </button>
-          </div>
-
-          {/* Col 3 (Right): Role Switcher + Notif + Logout */}
-          <div className="flex min-w-0 items-center justify-end gap-1 sm:gap-2">
-            {/* Compact on narrow mobile so Row 1 always fits inside 360px */}
-            <div className="relative flex h-9 w-[124px] min-w-0 items-center sm:w-[205px]">
+          {/* Right: Role Switcher + Urgent CTA + Notif + Logout */}
+          <div className="flex min-w-0 items-center justify-end gap-1.5 sm:gap-2">
+            <div className="relative flex h-9 w-[132px] min-w-0 items-center sm:w-[205px]">
               <UserCircle
                 size={16}
                 weight="fill"
-                className="pointer-events-none absolute left-2.5 hidden text-sky-400 sm:block"
+                className="pointer-events-none absolute left-2.5 hidden text-ink-cobalt sm:block"
                 aria-hidden="true"
               />
               <label htmlFor="role-switcher" className="sr-only">
@@ -331,7 +234,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 id="role-switcher"
                 value={currentRole}
                 onChange={(e) => setCurrentRole(e.target.value as UserRole)}
-                className="h-9 w-full min-w-0 max-w-full appearance-none truncate rounded-[2px] border border-tech-border bg-tech-surface pl-2.5 pr-7 text-xs font-semibold text-slate-100 transition-colors hover:border-slate-500 sm:pl-8 sm:pr-8 sm:text-[13px] [&>option]:bg-slate-900 [&>option]:text-white"
+                className="h-9 w-full min-w-0 max-w-full appearance-none truncate rounded-lg border border-ink-border bg-ink-paper pl-2.5 pr-7 text-xs font-semibold text-ink-charcoal transition-colors hover:border-slate-300 sm:pl-8 sm:pr-8 sm:text-[13px]"
               >
                 {(Object.keys(ROLES) as UserRole[]).map((roleKey) => (
                   <option key={roleKey} value={roleKey}>
@@ -342,7 +245,7 @@ export const Layout: React.FC<LayoutProps> = ({
               <CaretDown
                 size={13}
                 weight="bold"
-                className="pointer-events-none absolute right-2.5 text-slate-400"
+                className="pointer-events-none absolute right-2.5 text-ink-muted"
                 aria-hidden="true"
               />
             </div>
@@ -351,10 +254,10 @@ export const Layout: React.FC<LayoutProps> = ({
               <button
                 type="button"
                 onClick={onOpenAdHoc}
-                className="hidden h-9 items-center gap-1.5 rounded-[2px] bg-red-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-red-500 lg:inline-flex whitespace-nowrap"
+                className="hidden h-9 items-center gap-1.5 rounded-lg bg-red-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-red-700 lg:inline-flex whitespace-nowrap"
               >
                 <Siren size={15} weight="fill" aria-hidden="true" />
-                Báo đột xuất
+                Báo in khẩn
               </button>
             )}
 
@@ -364,14 +267,14 @@ export const Layout: React.FC<LayoutProps> = ({
                 ref={bellButtonRef}
                 type="button"
                 onClick={() => setNotifOpen((v) => !v)}
-                aria-label="Thông báo và cảnh báo"
+                aria-label="Thông báo"
                 aria-expanded={notifOpen}
                 aria-controls="notif-popover"
-                className="relative inline-flex h-9 min-w-[36px] items-center justify-center rounded-[2px] border border-tech-border bg-tech-surface px-2 text-slate-200 transition-colors hover:border-slate-500 hover:text-white"
+                className="relative inline-flex h-9 min-w-[36px] items-center justify-center rounded-lg border border-ink-border bg-white px-2 text-slate-600 transition-colors hover:bg-ink-well hover:text-ink-charcoal"
               >
                 <Bell size={18} weight={unreadCount > 0 ? 'fill' : 'regular'} aria-hidden="true" />
                 {unreadCount > 0 && (
-                  <span className="ml-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-[2px] bg-red-600 px-1 font-mono text-[10px] font-bold text-white">
+                  <span className="ml-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-bold text-white">
                     {unreadCount}
                   </span>
                 )}
@@ -382,9 +285,9 @@ export const Layout: React.FC<LayoutProps> = ({
                   id="notif-popover"
                   role="region"
                   aria-label="Danh sách thông báo"
-                  className="ink-panel-in absolute right-0 mt-2 w-[calc(100vw-1.5rem)] max-w-sm overflow-hidden rounded-[2px] border border-ink-border bg-white text-ink-charcoal shadow-2xl z-50"
+                  className="ink-panel-in absolute right-0 mt-2 w-[calc(100vw-1.5rem)] max-w-sm overflow-hidden rounded-xl border border-ink-border bg-white text-ink-charcoal shadow-xl z-50"
                 >
-                  <div className="flex items-center justify-between border-b border-ink-border bg-ink-paper px-3.5 py-2.5">
+                  <div className="flex items-center justify-between border-b border-ink-border bg-ink-paper px-4 py-2.5">
                     <span className="text-xs font-bold text-ink-charcoal">
                       Thông báo ({roleNotifications.length})
                     </span>
@@ -396,17 +299,17 @@ export const Layout: React.FC<LayoutProps> = ({
                       <Check size={13} aria-hidden="true" /> Đọc tất cả
                     </button>
                   </div>
-                  <div className="max-h-96 divide-y divide-slate-200 overflow-y-auto">
+                  <div className="max-h-96 divide-y divide-slate-100 overflow-y-auto">
                     {roleNotifications.length === 0 ? (
-                      <div className="p-4 text-center text-xs text-ink-muted">Không có thông báo mới.</div>
+                      <div className="p-5 text-center text-xs text-ink-muted">Không có thông báo mới.</div>
                     ) : (
                       roleNotifications.map((n) => (
                         <button
                           key={n.id}
                           type="button"
                           onClick={() => markNotificationRead(n.id)}
-                          className={`w-full text-left px-3.5 py-3 transition-colors hover:bg-ink-paper ${
-                            n.read ? 'opacity-60' : 'bg-ink-cobalt-soft/50'
+                          className={`w-full text-left px-4 py-3 transition-colors hover:bg-ink-paper ${
+                            n.read ? 'opacity-60' : 'bg-ink-cobalt-soft/60'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -425,7 +328,7 @@ export const Layout: React.FC<LayoutProps> = ({
                             </span>
                             <span className="shrink-0 font-mono text-[11px] text-ink-muted">{n.createdAt}</span>
                           </div>
-                          <p className="mt-1 text-xs text-slate-700 leading-relaxed">{n.message}</p>
+                          <p className="mt-1 text-xs text-slate-600 leading-relaxed">{n.message}</p>
                         </button>
                       ))
                     )}
@@ -437,65 +340,13 @@ export const Layout: React.FC<LayoutProps> = ({
             <button
               type="button"
               onClick={logout}
-              title="Đăng xuất tài khoản"
-              aria-label="Đăng xuất tài khoản"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-[2px] border border-tech-border bg-tech-surface text-xs font-semibold text-slate-300 transition-colors hover:border-slate-500 hover:text-white xl:w-auto xl:px-2.5"
+              title="Đăng xuất"
+              aria-label="Đăng xuất"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-ink-border bg-white text-slate-600 transition-colors hover:bg-ink-well hover:text-ink-charcoal"
             >
-              <SignOut size={16} aria-hidden="true" />
-              <span className="hidden xl:inline">Đăng xuất</span>
+              <SignOut size={17} aria-hidden="true" />
             </button>
           </div>
-        </div>
-
-        {/* Row 2 (Mobile & Tablet < lg): FIXED 3-column Equal-Width Telemetry Status Bar */}
-        <div
-          aria-label="Thanh trạng thái di động"
-          className="grid h-10 grid-cols-3 divide-x divide-tech-border border-t border-tech-border bg-tech-surface text-[11px] sm:text-xs lg:hidden"
-        >
-          <button
-            type="button"
-            onClick={() => onChangeTab('dashboard')}
-            className="flex min-w-0 items-center justify-center gap-1 px-1 active:bg-slate-800"
-          >
-            <span className="text-slate-400">Tải</span>
-            <span className="truncate font-mono font-bold text-white tabular-nums">
-              {todaySummary?.total ?? 0}/{todaySummary?.capacity ?? 50}
-            </span>
-            <span className="hidden font-mono text-[11px] font-bold text-sky-400 tabular-nums xs:inline sm:inline">
-              {todayPct}%
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (perms.allowedTabs.includes('schedule')) onChangeTab('schedule');
-            }}
-            className="flex min-w-0 items-center justify-center gap-1 px-1 active:bg-slate-800"
-          >
-            <span className="text-slate-400">Chờ</span>
-            <span className="font-mono font-bold text-white tabular-nums">{waitingCount}</span>
-            {urgentCount > 0 && (
-              <span className="truncate rounded-[2px] bg-red-600 px-1 py-0.5 font-mono text-[10px] font-bold text-white">
-                {urgentCount}K
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onChangeTab('dashboard')}
-            className="flex min-w-0 items-center justify-center gap-1 px-1 active:bg-slate-800"
-          >
-            {overloadCount > 0 ? (
-              <span className="inline-flex items-center gap-1 font-mono font-bold text-amber-400 tabular-nums">
-                <WarningOctagon size={13} weight="fill" aria-hidden="true" />
-                Vượt {overloadCount} ngày
-              </span>
-            ) : (
-              <span className="font-mono font-semibold text-emerald-400">Ổn định</span>
-            )}
-          </button>
         </div>
       </header>
 
@@ -503,18 +354,18 @@ export const Layout: React.FC<LayoutProps> = ({
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-[90px] lg:top-[58px] inset-x-0 z-30 border-b border-amber-300 bg-amber-50 px-4 py-2 text-center text-xs font-semibold text-amber-950"
+          className="fixed top-14 inset-x-0 z-30 border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-xs font-semibold text-amber-900"
         >
-          Mất kết nối mạng - Dữ liệu cục bộ vẫn được giữ, thao tác gọi API sẽ hoạt động lại khi có mạng.
+          Mất kết nối mạng - Dữ liệu cục bộ vẫn được giữ.
         </div>
       )}
 
-      {/* Main Shell - exact top offset for fixed header (mobile 90px / desktop 58px) */}
-      <div className="mx-auto flex w-full min-w-0 max-w-[1600px] flex-1 overflow-x-hidden px-2.5 sm:px-6 lg:px-8 pt-[100px] lg:pt-[76px] pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-14 lg:gap-7">
-        {/* Desktop Sidebar */}
-        <aside className="hidden lg:flex lg:w-56 lg:shrink-0 lg:flex-col lg:gap-5">
-          <nav className="sticky top-[76px] space-y-5" aria-label="Điều hướng chính">
-            <div className="space-y-0.5">
+      {/* Clean Spacious Main Shell */}
+      <div className="mx-auto flex w-full min-w-0 max-w-[1440px] flex-1 overflow-x-hidden px-3 sm:px-6 lg:px-8 pt-[70px] lg:pt-[78px] pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-10 lg:gap-7">
+        {/* Clean Light Desktop Sidebar */}
+        <aside className="hidden lg:flex lg:w-56 lg:shrink-0 lg:flex-col">
+          <nav className="sticky top-[78px] space-y-5" aria-label="Điều hướng chính">
+            <div className="space-y-1">
               <div className="px-3 pb-1 text-[11px] font-semibold text-ink-muted">
                 Khung bảng
               </div>
@@ -526,10 +377,10 @@ export const Layout: React.FC<LayoutProps> = ({
                     href={`#${item.id}`}
                     aria-current={active ? 'page' : undefined}
                     onClick={(e) => handleNavClick(e, item.id)}
-                    className={`flex w-full items-center justify-between border-l-2 px-3 py-2.5 text-[13px] transition-[transform,background-color,border-color,color] duration-150 ${
+                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-[13px] transition-colors ${
                       active
-                        ? 'ink-nav-active border-transparent bg-white font-bold text-ink-charcoal shadow-2xs'
-                        : 'border-transparent font-medium text-slate-600 hover:translate-x-[2px] hover:border-slate-400 hover:bg-white/80 hover:text-ink-charcoal'
+                        ? 'bg-ink-cobalt-soft font-bold text-ink-cobalt'
+                        : 'font-medium text-slate-600 hover:bg-white hover:text-ink-charcoal'
                     }`}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
@@ -538,12 +389,12 @@ export const Layout: React.FC<LayoutProps> = ({
                     </span>
                     {item.badge !== undefined && (
                       <span
-                        className={`ml-2 shrink-0 rounded-[2px] px-1.5 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                        className={`ml-2 shrink-0 rounded-full px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
                           item.badgeAlert
-                            ? 'bg-red-700 text-white'
+                            ? 'bg-red-600 text-white'
                             : active
                               ? 'bg-ink-cobalt text-white'
-                              : 'bg-ink-well text-slate-800'
+                              : 'bg-slate-200/80 text-slate-700'
                         }`}
                       >
                         {item.badge}
@@ -555,7 +406,7 @@ export const Layout: React.FC<LayoutProps> = ({
             </div>
 
             {systemNavItems.length > 0 && (
-              <div className="border-t border-ink-border pt-3 space-y-0.5">
+              <div className="border-t border-ink-border pt-4 space-y-1">
                 <div className="px-3 pb-1 text-[11px] font-semibold text-ink-muted">
                   Hệ thống
                 </div>
@@ -567,10 +418,10 @@ export const Layout: React.FC<LayoutProps> = ({
                       href={`#${item.id}`}
                       aria-current={active ? 'page' : undefined}
                       onClick={(e) => handleNavClick(e, item.id)}
-                      className={`flex w-full items-center justify-between border-l-2 px-3 py-2 text-[13px] transition-[transform,background-color,border-color,color] duration-150 ${
+                      className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-[13px] transition-colors ${
                         active
-                          ? 'ink-nav-active border-transparent bg-white font-bold text-ink-charcoal shadow-2xs'
-                          : 'border-transparent font-medium text-slate-600 hover:translate-x-[2px] hover:border-slate-400 hover:bg-white/80 hover:text-ink-charcoal'
+                          ? 'bg-ink-cobalt-soft font-bold text-ink-cobalt'
+                          : 'font-medium text-slate-600 hover:bg-white hover:text-ink-charcoal'
                       }`}
                     >
                       <span className="flex items-center gap-2.5 min-w-0">
@@ -585,39 +436,42 @@ export const Layout: React.FC<LayoutProps> = ({
           </nav>
         </aside>
 
-        {/* Mobile Full Drawer */}
+        {/* Clean Light Mobile Drawer */}
         {mobileNavOpen && (
           <div className="fixed inset-0 z-50 flex lg:hidden">
             <button
               type="button"
-              aria-label="Đóng menu điều hướng"
+              aria-label="Đóng menu"
               onClick={() => setMobileNavOpen(false)}
-              className="fixed inset-0 bg-slate-950/65"
+              className="fixed inset-0 bg-slate-900/35 backdrop-blur-[1px]"
             />
             <nav
               ref={mobileDrawerRef}
               aria-label="Menu mở rộng di động"
-              className="relative z-10 flex h-full w-72 flex-col bg-tech-bar text-slate-100 p-4 pt-[max(1rem,env(safe-area-inset-top))] shadow-2xl border-r border-tech-border space-y-1"
+              className="relative z-10 flex h-full w-72 flex-col bg-white text-ink-charcoal p-4 pt-[max(1rem,env(safe-area-inset-top))] shadow-2xl border-r border-ink-border space-y-1"
             >
-              <div className="flex items-center justify-between border-b border-tech-border pb-3 mb-2">
-                <div className="flex h-8 items-center gap-2.5">
+              <div className="flex items-center justify-between border-b border-ink-border pb-3 mb-2">
+                <div className="flex items-center gap-2.5">
                   <img
-                    src="/assets/inkava-logo-light.png"
+                    src="/assets/inkava-favicon-64.png"
                     alt="Inkava"
-                    className="block h-[18px] w-auto -translate-y-[2px] object-contain"
+                    className="h-8 w-8 rounded-lg"
                   />
-                  <span className="h-3.5 w-[1px] bg-slate-700" aria-hidden="true" />
-                  <span className="font-mono text-xs font-semibold leading-none text-sky-400">Screen Ops</span>
+                  <div>
+                    <div className="text-sm font-bold text-ink-charcoal">Inkava</div>
+                    <div className="text-[11px] text-ink-muted">{roleMeta.shortLabel}</div>
+                  </div>
                 </div>
                 <button
                   type="button"
                   aria-label="Đóng menu"
                   onClick={() => setMobileNavOpen(false)}
-                  className="rounded-[2px] p-2 text-slate-400 hover:bg-tech-surface hover:text-white"
+                  className="rounded-lg p-2 text-ink-muted hover:bg-ink-well hover:text-ink-charcoal"
                 >
                   <X size={20} aria-hidden="true" />
                 </button>
               </div>
+
               {coreNavItems.map((item) => {
                 const active = activeTab === item.id;
                 return (
@@ -626,10 +480,10 @@ export const Layout: React.FC<LayoutProps> = ({
                     href={`#${item.id}`}
                     aria-current={active ? 'page' : undefined}
                     onClick={(e) => handleNavClick(e, item.id)}
-                    className={`flex min-h-[44px] w-full items-center justify-between border-l-2 px-3 py-2 text-sm font-semibold ${
+                    className={`flex min-h-[44px] w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-semibold ${
                       active
-                        ? 'border-sky-400 bg-tech-surface text-white'
-                        : 'border-transparent text-slate-300 hover:bg-tech-surface/60 hover:text-white'
+                        ? 'bg-ink-cobalt-soft text-ink-cobalt'
+                        : 'text-slate-700 hover:bg-ink-paper'
                     }`}
                   >
                     <span className="flex items-center gap-2.5">
@@ -637,7 +491,7 @@ export const Layout: React.FC<LayoutProps> = ({
                       <span>{item.label}</span>
                     </span>
                     {item.badge !== undefined && (
-                      <span className="rounded-[2px] bg-slate-800 px-1.5 py-0.5 font-mono text-xs font-bold text-slate-100">
+                      <span className="rounded-full bg-slate-200 px-2 py-0.5 font-mono text-xs font-bold text-slate-800">
                         {item.badge}
                       </span>
                     )}
@@ -652,16 +506,16 @@ export const Layout: React.FC<LayoutProps> = ({
                     setMobileNavOpen(false);
                     onOpenAdHoc();
                   }}
-                  className="mt-2 flex min-h-[44px] w-full items-center gap-2.5 rounded-[2px] bg-red-700 px-3 py-2 text-sm font-bold text-white"
+                  className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-3 py-2 text-sm font-bold text-white"
                 >
                   <Siren size={18} weight="fill" aria-hidden="true" />
-                  <span>Báo căng đột xuất</span>
+                  <span>Báo in khẩn</span>
                 </button>
               )}
 
               {systemNavItems.length > 0 && (
-                <div className="mt-3 border-t border-tech-border pt-3 space-y-1">
-                  <div className="px-3 pb-1 text-[11px] font-semibold text-slate-400">Hệ thống</div>
+                <div className="mt-3 border-t border-ink-border pt-3 space-y-1">
+                  <div className="px-3 pb-1 text-[11px] font-semibold text-ink-muted">Hệ thống</div>
                   {systemNavItems.map((item) => {
                     const active = activeTab === item.id;
                     return (
@@ -670,10 +524,10 @@ export const Layout: React.FC<LayoutProps> = ({
                         href={`#${item.id}`}
                         aria-current={active ? 'page' : undefined}
                         onClick={(e) => handleNavClick(e, item.id)}
-                        className={`flex min-h-[42px] w-full items-center gap-2.5 border-l-2 px-3 py-2 text-sm font-semibold ${
+                        className={`flex min-h-[42px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-semibold ${
                           active
-                            ? 'border-sky-400 bg-tech-surface text-white'
-                            : 'border-transparent text-slate-300 hover:bg-tech-surface/60 hover:text-white'
+                            ? 'bg-ink-cobalt-soft text-ink-cobalt'
+                            : 'text-slate-600 hover:bg-ink-paper'
                         }`}
                       >
                         <FeatureIcon name={item.id} size="navigation" />
@@ -683,11 +537,6 @@ export const Layout: React.FC<LayoutProps> = ({
                   })}
                 </div>
               )}
-
-              <div className="mt-auto border-t border-tech-border pt-3 text-xs text-slate-400 space-y-1">
-                <div className="font-semibold text-slate-200">{roleMeta.label}</div>
-                <div className="font-mono text-[11px] text-sky-400">{dataSource.statusLabel}</div>
-              </div>
             </nav>
           </div>
         )}
@@ -696,41 +545,10 @@ export const Layout: React.FC<LayoutProps> = ({
         <main className="w-full min-w-0 max-w-full flex-1">{children}</main>
       </div>
 
-      {/* Pinned Desktop Tech System Status Bar */}
-      <footer
-        aria-label="Thanh trạng thái hệ thống"
-        className="fixed bottom-0 inset-x-0 z-20 hidden h-8 border-t border-tech-border bg-tech-bar text-[11px] text-slate-400 lg:block"
-      >
-        <div className="mx-auto flex h-full max-w-[1600px] items-center justify-between px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center divide-x divide-tech-border">
-            <span className="flex items-center gap-1.5 pr-3 font-medium text-slate-200">
-              <Cpu size={13} weight="fill" className="text-sky-400" aria-hidden="true" />
-              Inkava - Screen Ops
-            </span>
-            <span className="px-3">
-              Vai trò: <strong className="text-slate-200">{roleMeta.label}</strong>
-            </span>
-            <span className="px-3 font-mono tabular-nums">
-              Năng lực chuẩn: <strong className="text-slate-200">{settings.defaultDailyCapacity}</strong> khung/ngày · Mẫu ≤ <strong className="text-slate-200">{settings.sampleMaxPercent}%</strong>
-            </span>
-          </div>
-
-          <div className="flex items-center divide-x divide-tech-border font-mono tabular-nums">
-            <span className="px-3 text-emerald-400">
-              {realtimeSync.datasetVersion
-                ? `Live API v${realtimeSync.datasetVersion} · ${realtimeSync.chuaCount} chưa chụp`
-                : dataSource.statusLabel}
-            </span>
-            <span className="px-3">Lưu lịch sử: 24 tháng</span>
-            <span className="pl-3 text-slate-200">Ngày {formatVnDateFull(TODAY)}</span>
-          </div>
-        </div>
-      </footer>
-
-      {/* Mobile-First Fixed Bottom Navigation Dock (with safe-area inset + direct Ad-hoc button when permitted) */}
+      {/* Clean White Mobile Bottom Navigation */}
       <nav
         aria-label="Điều hướng nhanh di động"
-        className="tech-chrome fixed bottom-0 inset-x-0 z-30 flex w-full max-w-full overflow-x-hidden border-t border-tech-border bg-tech-bar text-slate-400 pb-[env(safe-area-inset-bottom)] lg:hidden"
+        className="fixed bottom-0 inset-x-0 z-30 flex w-full max-w-full overflow-x-hidden border-t border-ink-border bg-white/95 backdrop-blur-sm text-slate-500 pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         {mobileBottomTabs.map((item) => {
           const active = activeTab === item.id;
@@ -740,18 +558,16 @@ export const Layout: React.FC<LayoutProps> = ({
               href={`#${item.id}`}
               aria-current={active ? 'page' : undefined}
               onClick={(e) => handleNavClick(e, item.id)}
-              className={`relative flex min-w-0 flex-1 min-h-[60px] flex-col items-center justify-center gap-1 border-t-2 px-1 py-2 text-[11px] font-semibold transition-colors ${
-                active
-                  ? 'border-sky-400 bg-tech-surface text-white'
-                  : 'border-transparent text-slate-400 active:bg-slate-900'
+              className={`relative flex min-w-0 flex-1 min-h-[58px] flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] font-semibold transition-colors ${
+                active ? 'text-ink-cobalt' : 'text-slate-500 active:bg-ink-paper'
               }`}
             >
-              <span className="relative">
+              <span className={`relative rounded-full px-2.5 py-0.5 ${active ? 'bg-ink-cobalt-soft' : ''}`}>
                 <FeatureIcon name={item.id} size="navigation" />
                 {item.badge !== undefined && (
                   <span
-                    className={`absolute -right-2.5 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-[2px] px-1 font-mono text-[9px] font-bold text-white ${
-                      item.badgeAlert ? 'bg-red-600' : 'bg-sky-600'
+                    className={`absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 font-mono text-[9px] font-bold text-white ${
+                      item.badgeAlert ? 'bg-red-600' : 'bg-ink-cobalt'
                     }`}
                   >
                     {item.badge}
@@ -768,7 +584,7 @@ export const Layout: React.FC<LayoutProps> = ({
             type="button"
             onClick={() => setMobileNavOpen(true)}
             aria-label="Mở thêm mục điều hướng"
-            className="flex min-w-0 flex-1 min-h-[60px] flex-col items-center justify-center gap-1 border-t-2 border-transparent px-1 py-2 text-[11px] font-semibold text-slate-400 active:bg-slate-900"
+            className="flex min-w-0 flex-1 min-h-[58px] flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] font-semibold text-slate-500 active:bg-ink-paper"
           >
             <List size={20} aria-hidden="true" />
             <span className="max-w-full truncate leading-none">Thêm</span>

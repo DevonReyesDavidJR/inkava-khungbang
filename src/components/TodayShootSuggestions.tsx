@@ -125,8 +125,8 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
   };
 
   return (
-    <section className="ink-card-lift min-w-0 max-w-full overflow-hidden rounded-[2px] border border-ink-cobalt/35 bg-white">
-      <div className="flex flex-col gap-3 border-b border-ink-border bg-ink-cobalt-soft/45 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+    <section className="ink-card-lift min-w-0 max-w-full overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
+      <div className="flex flex-col gap-3 border-b border-ink-border bg-white px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <ListChecks size={18} weight="bold" className="shrink-0 text-ink-cobalt" aria-hidden="true" />
@@ -147,9 +147,9 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
             </strong>
           </p>
           <div className="mt-2 flex items-center gap-2">
-            <div className="h-2 flex-1 overflow-hidden rounded-[2px] bg-slate-200">
+            <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
               <div
-                className={`h-full transition-[width] duration-300 ${
+                className={`h-full rounded-full transition-[width] duration-300 ${
                   todayProgressPct === 100 && totalTodayFrames > 0 ? 'bg-emerald-600' : 'bg-ink-cobalt'
                 }`}
                 style={{ width: `${todayProgressPct}%` }}

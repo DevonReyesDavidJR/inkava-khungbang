@@ -506,13 +506,13 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
       )}
 
       {/* Mode Switch + Filters */}
-      <div className="flex flex-col gap-3 rounded-[2px] border border-ink-border bg-white p-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="grid grid-cols-2 rounded-[2px] bg-ink-well p-1 sm:inline-flex">
+      <div className="flex flex-col gap-3 rounded-xl border border-ink-border bg-white p-3.5 shadow-2xs lg:flex-row lg:items-center lg:justify-between">
+        <div className="grid grid-cols-2 rounded-lg bg-ink-well p-1 sm:inline-flex">
           <button
             type="button"
             onClick={() => setViewMode('BY_DAY')}
-            className={`min-h-[38px] min-w-0 truncate rounded-[2px] px-2.5 py-1.5 text-xs font-bold transition-colors sm:px-3 ${
-              viewMode === 'BY_DAY' ? 'bg-white text-ink-cobalt shadow-2xs' : 'text-zinc-700 hover:text-ink-charcoal'
+            className={`min-h-[38px] min-w-0 truncate rounded-md px-3 py-1.5 text-xs font-bold transition-colors ${
+              viewMode === 'BY_DAY' ? 'bg-white text-ink-cobalt shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
             }`}
           >
             Lịch chụp theo ngày
@@ -520,8 +520,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
           <button
             type="button"
             onClick={() => setViewMode('WAITING')}
-            className={`min-h-[38px] min-w-0 truncate rounded-[2px] px-2.5 py-1.5 text-xs font-bold transition-colors sm:px-3 ${
-              viewMode === 'WAITING' ? 'bg-white text-ink-cobalt shadow-2xs' : 'text-zinc-700 hover:text-ink-charcoal'
+            className={`min-h-[38px] min-w-0 truncate rounded-md px-3 py-1.5 text-xs font-bold transition-colors ${
+              viewMode === 'WAITING' ? 'bg-white text-ink-cobalt shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
             }`}
           >
             Chờ xếp ({waitingCount})
@@ -568,7 +568,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
 
       {/* VIEW 1: WAITING QUEUE */}
       {viewMode === 'WAITING' && (
-        <section key={`waiting-${typeFilter}`} className="ink-panel-in min-w-0 max-w-full overflow-hidden rounded-[2px] border border-ink-border bg-white">
+        <section key={`waiting-${typeFilter}`} className="ink-panel-in min-w-0 max-w-full overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
           {/* Mobile Cards (< md) - Grouped by Style Code */}
           <div className="divide-y divide-ink-border md:hidden">
             {waitingGroups.length === 0 ? (
@@ -829,7 +829,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
       {viewMode === 'BY_DAY' && (
         <div className="space-y-3">
           {/* Compact 5-Day Date Selector */}
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
             {dayLoadSummaries.map((d) => {
               const active = d.date === selectedDay;
               return (
@@ -837,16 +837,16 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                   key={d.date}
                   type="button"
                   onClick={() => setSelectedDay(d.date)}
-                  className={`flex items-center justify-between gap-1.5 rounded-[2px] border px-2.5 py-2 text-left transition-colors ${
+                  className={`flex items-center justify-between gap-1.5 rounded-lg border px-3 py-2.5 text-left transition-colors ${
                     active
-                      ? 'border-ink-cobalt bg-ink-cobalt text-white'
+                      ? 'border-ink-cobalt bg-ink-cobalt text-white shadow-xs'
                       : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-paper'
                   }`}
                 >
                   <span className="truncate text-xs font-bold">{d.label}</span>
                   <span
-                    className={`shrink-0 font-mono text-[11px] font-bold tabular-nums ${
-                      active ? 'text-sky-200' : 'text-ink-cobalt'
+                    className={`shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                      active ? 'bg-white/20 text-white' : 'bg-ink-cobalt-soft text-ink-cobalt'
                     }`}
                   >
                     {d.total}
@@ -856,7 +856,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
             })}
           </div>
 
-          <section key={`day-${selectedDay}-${typeFilter}`} className="ink-panel-in min-w-0 max-w-full overflow-hidden rounded-[2px] border border-ink-border bg-white">
+          <section key={`day-${selectedDay}-${typeFilter}`} className="ink-panel-in min-w-0 max-w-full overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
             {/* Mobile Stacked Cards (< md) - Clean Confirmation View */}
             <div className="divide-y divide-ink-border md:hidden">
               {dayGroups.length === 0 ? (
@@ -1159,24 +1159,24 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
         >
           <div
             ref={confirmModalRef}
-            className="ink-modal-in w-full max-w-lg overflow-hidden rounded-t-[2px] sm:rounded-[2px] border border-ink-border bg-white shadow-2xl"
+            className="ink-modal-in w-full max-w-lg overflow-hidden rounded-t-2xl sm:rounded-2xl border border-ink-border bg-white shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-ink-border bg-tech-bar px-4 py-3.5 text-white">
+            <div className="flex items-center justify-between border-b border-ink-border bg-white px-5 py-4">
               <div className="min-w-0">
-                <h2 id="confirm-frames-title" className="flex items-center gap-2 text-sm font-bold">
+                <h2 id="confirm-frames-title" className="flex items-center gap-2 text-sm font-bold text-ink-charcoal">
                   <FeatureIcon name="inspection" size="section" />
                   Kiểm &amp; duyệt tất cả khung ({confirmingGroup.styleCode})
                 </h2>
-                <p className="mt-0.5 truncate text-xs text-slate-300">
+                <p className="mt-0.5 truncate text-xs text-ink-muted">
                   {confirmingGroup.customer} · {confirmingGroup.machines.join(', ')} · Tổng{' '}
-                  <strong className="font-mono text-sky-400">{totalConfirmFrames} khung</strong>
+                  <strong className="font-mono text-ink-cobalt">{totalConfirmFrames} khung</strong>
                 </p>
               </div>
               <button
                 type="button"
                 aria-label="Đóng hộp xác nhận"
                 onClick={() => setConfirmingGroup(null)}
-                className="rounded-[2px] p-1.5 text-slate-400 hover:bg-tech-surface hover:text-white"
+                className="rounded-lg p-1.5 text-ink-muted hover:bg-ink-well hover:text-ink-charcoal"
               >
                 <X size={18} aria-hidden="true" />
               </button>
