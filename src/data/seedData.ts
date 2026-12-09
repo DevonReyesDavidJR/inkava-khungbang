@@ -135,7 +135,7 @@ export const ROLES: Record<UserRole, RoleMeta> = {
     shortLabel: 'TT Căng khung',
     userName: 'Tổ trưởng căng khung',
     department: 'Phòng căng khung bản',
-    permissionsSummary: 'Xếp & chốt kế hoạch căng, xử lý đột xuất, duyệt hủy khung NG',
+    permissionsSummary: 'Nhận lịch chụp từ Kế hoạch & Tổ SX, kiểm duyệt hoàn thành khung và duyệt hủy khung NG',
   },
   SX_LEAD: {
     id: 'SX_LEAD',

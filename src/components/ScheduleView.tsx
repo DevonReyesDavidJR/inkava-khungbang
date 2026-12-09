@@ -361,6 +361,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
 
   const perms = getPermissions(currentRole);
   const canManageSchedule = perms.canSchedulePrep;
+  const canConfirmFrames = perms.canConfirmPrep;
   const canReschedule = perms.canReschedulePlan;
 
   const matchesFilters = (r: (typeof requests)[number]) => {
@@ -533,26 +534,32 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
       {/* Mode Switch + Filters */}
       <div className="space-y-3 rounded-xl border border-ink-border bg-white p-3.5 shadow-2xs">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="grid grid-cols-2 rounded-lg bg-ink-well p-1 sm:inline-flex">
-          <button
-            type="button"
-            onClick={() => setViewMode('BY_DAY')}
-            className={`min-h-[38px] min-w-0 truncate rounded-md px-3 py-1.5 text-xs font-bold transition-colors ${
-              viewMode === 'BY_DAY' ? 'bg-white text-ink-cobalt shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
-            }`}
-          >
-            Lịch chụp theo ngày
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('WAITING')}
-            className={`min-h-[38px] min-w-0 truncate rounded-md px-3 py-1.5 text-xs font-bold transition-colors ${
-              viewMode === 'WAITING' ? 'bg-white text-ink-cobalt shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
-            }`}
-          >
-            Chờ xếp ({waitingCount})
-          </button>
-        </div>
+        {canManageSchedule ? (
+          <div className="grid grid-cols-2 rounded-lg bg-ink-well p-1 sm:inline-flex">
+            <button
+              type="button"
+              onClick={() => setViewMode('BY_DAY')}
+              className={`min-h-[38px] min-w-0 truncate rounded-md px-3 py-1.5 text-xs font-bold transition-colors ${
+                viewMode === 'BY_DAY' ? 'bg-white text-ink-cobalt shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
+              }`}
+            >
+              Lịch chụp theo ngày
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('WAITING')}
+              className={`min-h-[38px] min-w-0 truncate rounded-md px-3 py-1.5 text-xs font-bold transition-colors ${
+                viewMode === 'WAITING' ? 'bg-white text-ink-cobalt shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
+              }`}
+            >
+              Chờ xếp ({waitingCount})
+            </button>
+          </div>
+        ) : (
+          <div className="text-xs font-semibold text-ink-muted">
+            Lịch chụp từ Phòng Kế hoạch &amp; Tổ SX
+          </div>
+        )}
 
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           <div className="relative flex-1 sm:flex-initial">
@@ -623,8 +630,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
         )}
       </div>
 
-      {/* VIEW 1: WAITING QUEUE */}
-      {viewMode === 'WAITING' && (
+      {/* VIEW 1: WAITING QUEUE (Planner & Admin only) */}
+      {canManageSchedule && viewMode === 'WAITING' && (
         <section key={`waiting-${typeFilter}`} className="ink-panel-in min-w-0 max-w-full overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
           {/* Mobile Cards (< md) - Grouped by Style Code */}
           <div className="divide-y divide-ink-border md:hidden">
@@ -901,8 +908,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
         </section>
       )}
 
-      {/* VIEW 2: SCHEDULE BY DAY & SHIFT */}
-      {viewMode === 'BY_DAY' && (
+      {/* VIEW 2: SCHEDULE BY DAY */}
+      {(!canManageSchedule || viewMode === 'BY_DAY') && (
         <div className="space-y-3">
           {/* Compact 5-Day Date Selector */}
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
@@ -1013,7 +1020,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                           <span className="inline-flex items-center gap-1 rounded-[2px] bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-900">
                             <CheckCircle size={14} weight="fill" aria-hidden="true" /> Đã xong
                           </span>
-                        ) : canManageSchedule && firstPending ? (
+                        ) : canConfirmFrames && firstPending ? (
                           <>
                             <button
                               type="button"
@@ -1025,13 +1032,15 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                               <ListChecks size={15} weight="bold" aria-hidden="true" />
                               Kiểm &amp; duyệt ({g.doneFrames}/{g.totalFrames})
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => handleUnscheduleGroup(g)}
-                              className="inline-flex min-h-[38px] items-center gap-1 rounded-[2px] border border-ink-border bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-700"
-                            >
-                              <ArrowUUpLeft size={14} aria-hidden="true" /> Đổi
-                            </button>
+                            {canManageSchedule && (
+                              <button
+                                type="button"
+                                onClick={() => handleUnscheduleGroup(g)}
+                                className="inline-flex min-h-[38px] items-center gap-1 rounded-[2px] border border-ink-border bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-700"
+                              >
+                                <ArrowUUpLeft size={14} aria-hidden="true" /> Đổi
+                              </button>
+                            )}
                           </>
                         ) : canReschedule && firstPending ? (
                           <div className="flex w-full items-center gap-1.5">
@@ -1181,7 +1190,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                               <span className="inline-flex items-center gap-1 rounded-[2px] bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-900">
                                 <CheckCircle size={13} weight="fill" aria-hidden="true" /> Đã xong
                               </span>
-                            ) : canManageSchedule && firstPending ? (
+                            ) : canConfirmFrames && firstPending ? (
                               <div className="flex flex-wrap items-center justify-end gap-1.5">
                                 <button
                                   type="button"
@@ -1195,14 +1204,16 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                                   <ListChecks size={14} weight="bold" aria-hidden="true" />
                                   Kiểm &amp; duyệt
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleUnscheduleGroup(g)}
-                                  title="Trả các khung chưa xong của mã này về hàng chờ"
-                                  className="inline-flex h-8 items-center gap-1 rounded-[2px] border border-ink-border bg-white px-2 text-xs font-semibold text-zinc-700 transition-colors hover:bg-ink-well"
-                                >
-                                  <ArrowUUpLeft size={13} aria-hidden="true" /> Đổi
-                                </button>
+                                {canManageSchedule && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleUnscheduleGroup(g)}
+                                    title="Trả các khung chưa xong của mã này về hàng chờ"
+                                    className="inline-flex h-8 items-center gap-1 rounded-[2px] border border-ink-border bg-white px-2 text-xs font-semibold text-zinc-700 transition-colors hover:bg-ink-well"
+                                  >
+                                    <ArrowUUpLeft size={13} aria-hidden="true" /> Đổi
+                                  </button>
+                                )}
                               </div>
                             ) : canReschedule && firstPending ? (
                               <div className="flex flex-wrap items-center justify-end gap-1">

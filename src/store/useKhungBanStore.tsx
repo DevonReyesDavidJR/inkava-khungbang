@@ -648,6 +648,10 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             }
       );
 
+      const plannedDay = params.urgent
+        ? prev.days[0]?.date ?? params.neededDate
+        : params.neededDate || prev.days[0]?.date;
+
       const newReq: PrepRequest = {
         id: requestId,
         demandOrderId: demand.id,
@@ -665,7 +669,9 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         neededDate: params.neededDate,
         urgent: params.urgent,
         note: params.note,
-        status: 'CHO_XEP',
+        status: 'DA_XEP',
+        plannedDate: plannedDay,
+        plannedShift: 'CA_1',
         createdBy: ROLES[prev.currentRole].userName,
         createdAt: nowStr(),
         artworkLocked: demand.artworkLocked,
@@ -980,7 +986,9 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         urgent: params.urgent,
         adHocReason: params.adHocReason,
         note: params.note,
-        status: 'CHO_XEP',
+        status: 'DA_XEP',
+        plannedDate: params.urgent ? prev.days[0]?.date ?? params.neededDate : params.neededDate || prev.days[0]?.date,
+        plannedShift: 'CA_1',
         createdBy: ROLES[prev.currentRole].userName,
         createdAt: nowStr(),
         artworkLocked: true,
