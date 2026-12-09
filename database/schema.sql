@@ -81,6 +81,8 @@ CREATE TABLE IF NOT EXISTS prep_requests (
   status                 VARCHAR(16) NOT NULL DEFAULT 'CHO_XEP' COMMENT 'CHO_XEP | DA_XEP | DA_XONG',
   planned_date           DATE NULL,
   planned_shift          VARCHAR(8) NULL COMMENT 'CA_1 | CA_2',
+  completed_frame_indices_json JSON NULL COMMENT 'Danh sách chỉ số khung đã chụp khi xác nhận tạm',
+  partial_note           VARCHAR(255) NULL,
   order_cancelled        BOOLEAN NOT NULL DEFAULT FALSE,
   created_by_role        VARCHAR(64) NOT NULL,
   created_at             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -139,4 +141,33 @@ CREATE TABLE IF NOT EXISTS external_sync_jobs (
   error_summary          TEXT NULL,
   started_at             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   finished_at            TIMESTAMP NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_accounts (
+  id                     VARCHAR(36) PRIMARY KEY,
+  username               VARCHAR(64) NOT NULL UNIQUE COMMENT 'Mã nhân viên hoặc tài khoản admin',
+  password_hash          VARCHAR(128) NOT NULL COMMENT 'SHA-256 salted hash',
+  display_name           VARCHAR(128) NOT NULL,
+  department             VARCHAR(128) NOT NULL,
+  role                   VARCHAR(32) NOT NULL COMMENT 'ADMIN | CANH_KHUNG_LEAD | SX_LEAD | PLANNER | SAMPLE_TEAM | MANAGER',
+  active                 BOOLEAN NOT NULL DEFAULT TRUE,
+  is_root_admin          BOOLEAN NOT NULL DEFAULT FALSE,
+  custom_permissions_json JSON NULL,
+  created_at             VARCHAR(32) NOT NULL,
+  last_login_at          VARCHAR(32) NULL,
+  INDEX idx_acc_role (role, active)
+);
+
+CREATE TABLE IF NOT EXISTS api_sync_records (
+  id                     VARCHAR(48) PRIMARY KEY,
+  source                 VARCHAR(32) NOT NULL COMMENT 'khung-can-chup | ke-hoach | phong-bang | phat-trien-mau',
+  ref_code               VARCHAR(128) NULL,
+  season                 VARCHAR(32) NULL,
+  sync_run               INT NULL,
+  item_count             INT NOT NULL DEFAULT 0,
+  imported_by            VARCHAR(64) NOT NULL,
+  synced_at              VARCHAR(32) NOT NULL,
+  raw_payload_json       JSON NOT NULL,
+  INDEX idx_sync_ref (ref_code),
+  INDEX idx_sync_time (synced_at)
 );

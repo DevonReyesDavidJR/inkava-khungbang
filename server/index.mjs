@@ -354,6 +354,18 @@ async function initDatabase() {
       updated_at TEXT NOT NULL,
       payload_json TEXT NOT NULL
     );
+
+    CREATE INDEX IF NOT EXISTS idx_demands_style ON demands_records (style_code);
+    CREATE INDEX IF NOT EXISTS idx_demands_dates ON demands_records (production_date, needed_date);
+    CREATE INDEX IF NOT EXISTS idx_req_demand ON prep_requests_records (demand_order_id);
+    CREATE INDEX IF NOT EXISTS idx_req_style ON prep_requests_records (style_code);
+    CREATE INDEX IF NOT EXISTS idx_req_planned ON prep_requests_records (planned_date, planned_shift);
+    CREATE INDEX IF NOT EXISTS idx_req_status ON prep_requests_records (status, urgent, needed_date);
+    CREATE INDEX IF NOT EXISTS idx_disp_style ON disposal_records (style_code);
+    CREATE INDEX IF NOT EXISTS idx_disp_status ON disposal_records (status, condition);
+    CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_logs_records (entity);
+    CREATE INDEX IF NOT EXISTS idx_sync_ref ON api_sync_records (ref_code);
+    CREATE INDEX IF NOT EXISTS idx_sync_time ON api_sync_records (synced_at);
   `);
 
   const hasRoot = db.prepare('SELECT id FROM user_accounts WHERE is_root_admin = 1 LIMIT 1').get();
@@ -806,6 +818,58 @@ const server = http.createServer(async (req, res) => {
         disposals,
         auditLogs,
         apiSyncs,
+      });
+    }
+
+    // Cross-table lookup by styleCode / REF (?ref=357339)
+    if (route === '/lookup' && method === 'GET') {
+      const caller = authenticateRequest(req);
+      if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
+      const ref = (url.searchParams.get('ref') || '').trim();
+      if (!ref) {
+        return sendJson(res, 400, { ok: false, error: 'Vui lòng cung cấp tham số ref.' });
+      }
+      const likePattern = `%${ref}%`;
+
+      const demands = db
+        .prepare('SELECT payload_json FROM demands_records WHERE lower(style_code) = lower(?)')
+        .all(ref)
+        .map((r) => JSON.parse(r.payload_json));
+
+      const requests = db
+        .prepare('SELECT payload_json FROM prep_requests_records WHERE lower(style_code) = lower(?) ORDER BY needed_date ASC')
+        .all(ref)
+        .map((r) => JSON.parse(r.payload_json));
+
+      const disposals = db
+        .prepare('SELECT payload_json FROM disposal_records WHERE lower(style_code) = lower(?)')
+        .all(ref)
+        .map((r) => JSON.parse(r.payload_json));
+
+      const apiSyncs = db
+        .prepare('SELECT id, source, ref_code, season, sync_run, item_count, imported_by, synced_at FROM api_sync_records WHERE lower(ref_code) LIKE lower(?) ORDER BY rowid DESC LIMIT 20')
+        .all(likePattern);
+
+      const auditLogs = db
+        .prepare('SELECT id, timestamp, actor, role, action, entity, detail FROM audit_logs_records WHERE lower(entity) LIKE lower(?) OR lower(detail) LIKE lower(?) ORDER BY rowid DESC LIMIT 50')
+        .all(likePattern, likePattern);
+
+      return sendJson(res, 200, {
+        ok: true,
+        ref,
+        summary: {
+          demands: demands.length,
+          requests: requests.length,
+          requestsDone: requests.filter((r) => r.status === 'DA_XONG').length,
+          disposals: disposals.length,
+          apiSyncs: apiSyncs.length,
+          auditLogs: auditLogs.length,
+        },
+        demands,
+        requests,
+        disposals,
+        apiSyncs,
+        auditLogs,
       });
     }
 
