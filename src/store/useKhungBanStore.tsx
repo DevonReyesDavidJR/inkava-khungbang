@@ -45,11 +45,6 @@ import {
   type ApiKeyConfig,
   type ApiKeyMap,
 } from '../services/apiKeyStore';
-import {
-  appendSampleRowToSharePoint,
-  loadSharePointWebhookUrl,
-  persistSharePointWebhookUrl,
-} from '../services/sharepointSync';
 import { getVietnamDate, suggestPrepSchedule, type PrepAssignment } from '../utils/prepSchedule';
 
 const STORAGE_KEY = 'ink_p2_khung_ban_v08_live_data';
@@ -77,7 +72,6 @@ export interface KhungBanState {
   auditLogs: AuditLogEntry[];
   importSourceUrls?: Partial<Record<ImportSource, string>>;
   importApiKeys?: ApiKeyMap;
-  sharepointSampleWebhookUrl?: string;
 }
 
 interface DayLoadSummary {
@@ -139,15 +133,6 @@ interface KhungBanContextValue extends KhungBanState {
     adHocReason: string;
     note?: string;
   }) => void;
-  createSampleRequest: (params: {
-    styleCode: string;
-    customer: string;
-    machine: string;
-    framesCount: number;
-    neededDate: string;
-    urgent: boolean;
-    note?: string;
-  }) => void;
   // F-KB-06: Disposal & Frame shortage alert
   reportFrameShortageToPlanner: (params: {
     machineTech: string;
@@ -188,7 +173,6 @@ interface KhungBanContextValue extends KhungBanState {
   importDemandOrdersFromApi: (imports: KehoachDemandImport[], sourceLabel?: string) => number;
   saveImportSourceUrl: (source: ImportSource, url: string) => void;
   saveImportApiKey: (source: ImportSource, config: ApiKeyConfig | null) => void;
-  saveSharePointWebhookUrl: (url: string) => void;
   realtimeSync: {
     loading: boolean;
     lastSyncAt: string | null;
@@ -514,9 +498,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       if (state.importApiKeys) {
         persistStoredApiKeys(state.importApiKeys);
-      }
-      if (typeof state.sharepointSampleWebhookUrl === 'string') {
-        persistSharePointWebhookUrl(state.sharepointSampleWebhookUrl);
       }
     } catch {
       // ignore quota errors
@@ -1497,20 +1478,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
-  const saveSharePointWebhookUrl: KhungBanContextValue['saveSharePointWebhookUrl'] = (url) => {
-    const clean = url.trim();
-    persistSharePointWebhookUrl(clean);
-    setState((prev) => {
-      if (!getPermissions(prev.currentRole).allowedTabs.includes('api')) return prev;
-      const extra = pushLogAndNotif(prev, {
-        action: clean ? 'Cập nhật Webhook ghi dòng Excel SharePoint' : 'Xóa Webhook SharePoint',
-        entity: 'phat-trien-mau',
-        detail: clean ? 'Đã gắn Webhook tự động ghi dòng đề nghị mẫu sang file Excel SharePoint.' : 'Đã gỡ Webhook SharePoint.',
-      });
-      return { ...prev, sharepointSampleWebhookUrl: clean, ...extra };
-    });
-  };
-
   const simulateKhsxChange: KhungBanContextValue['simulateKhsxChange'] = (demandId, action) => {
     setState((prev) => {
       const target = prev.demands.find((d) => d.id === demandId);
@@ -1782,98 +1749,10 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
-  const createSampleRequest: KhungBanContextValue['createSampleRequest'] = (params) => {
-    const id = nextUid('MAU');
-    const count = Math.max(1, Math.round(params.framesCount || 1));
-    const createdAt = nowStr();
-    const createdBy = ROLES[state.currentRole].userName;
-    const webhookUrl = state.sharepointSampleWebhookUrl ?? loadSharePointWebhookUrl();
-
-    setState((prev) => {
-      const plannedDate = params.urgent
-        ? prev.days[0]?.date ?? params.neededDate
-        : params.neededDate || prev.days[0]?.date;
-
-      const newReq: PrepRequest = {
-        id,
-        styleCode: params.styleCode,
-        poNumber: 'ĐỀ NGHỊ MẪU',
-        customer: params.customer || 'Khách mẫu',
-        artworkCode: params.note || params.styleCode,
-        machine: params.machine || 'Oval',
-        type: 'MAU',
-        groupSize: `Mẫu (${count} khung)`,
-        selectedLayers: Array.from({ length: count }, (_, idx) => `Khung mẫu #${String(idx + 1).padStart(2, '0')}`),
-        framesCount: count,
-        productionDate: params.neededDate,
-        neededDate: params.neededDate,
-        urgent: params.urgent,
-        note: params.note,
-        status: 'DA_XEP',
-        plannedDate,
-        plannedShift: 'CA_1',
-        createdBy: ROLES[prev.currentRole].userName,
-        createdAt,
-        artworkLocked: true,
-      };
-
-      const extra = pushLogAndNotif(
-        prev,
-        {
-          action: params.urgent ? 'Đề nghị chụp mẫu KHẨN' : 'Đề nghị chụp mẫu mới',
-          entity: `${id} / ${params.styleCode}`,
-          detail: `${count} khung mẫu (${params.machine}) - cần ngày ${formatVnDateFull(params.neededDate)}.`,
-        },
-        {
-          title: params.urgent
-            ? `MẪU KHẨN: ${params.styleCode} (${count} khung)`
-            : `Đề nghị chụp mẫu: ${params.styleCode} (${count} khung)`,
-          message: `${ROLES[prev.currentRole].userName} gửi đề nghị chụp ${count} khung mẫu (${params.machine}), cần ngày ${formatVnDateFull(params.neededDate)}.`,
-          severity: params.urgent ? 'CRITICAL' : 'INFO',
-          targetRoles: ['CANH_KHUNG_LEAD', 'PLANNER'],
-          category: params.urgent ? 'AD_HOC' : 'PROGRESS',
-        }
-      );
-
-      return {
-        ...prev,
-        requests: [newReq, ...prev.requests],
-        ...extra,
-      };
-    });
-
-    // Fire-and-forget automatic row append to SharePoint Excel (Power Automate Webhook or MS Graph API)
-    void appendSampleRowToSharePoint(
-      {
-        requestId: id,
-        styleCode: params.styleCode,
-        customer: params.customer || 'Khách mẫu',
-        machine: params.machine || 'Oval',
-        framesCount: count,
-        neededDate: formatVnDateFull(params.neededDate),
-        urgent: params.urgent,
-        note: params.note,
-        createdBy,
-        createdAt,
-      },
-      webhookUrl
-    ).then((spRes) => {
-      setState((prev) => {
-        const extra = pushLogAndNotif(prev, {
-          action: spRes.ok ? 'Tự động ghi dòng Excel SharePoint' : 'Đồng bộ Excel SharePoint (chờ cấu hình)',
-          entity: `${id} / ${params.styleCode}`,
-          detail: spRes.message,
-        });
-        return { ...prev, ...extra };
-      });
-    });
-  };
-
   const value: KhungBanContextValue = {
     ...state,
     shortageAlerts: state.shortageAlerts ?? [],
     importApiKeys: state.importApiKeys ?? loadStoredApiKeys(),
-    sharepointSampleWebhookUrl: state.sharepointSampleWebhookUrl ?? loadSharePointWebhookUrl(),
     setCurrentRole,
     resetDemoData,
     dayLoadSummaries,
@@ -1888,7 +1767,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     toggleDayOvertime,
     updateSettings,
     createAdHocRequest,
-    createSampleRequest,
     reportFrameShortageToPlanner,
     approveShortageProposal,
     resolveShortageAlert,
@@ -1900,7 +1778,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     importDemandOrdersFromApi,
     saveImportSourceUrl,
     saveImportApiKey,
-    saveSharePointWebhookUrl,
     realtimeSync,
     triggerRealtimeSync,
     simulateKhsxChange,

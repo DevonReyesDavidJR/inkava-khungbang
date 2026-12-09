@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import {
@@ -11,7 +11,6 @@ import {
   ClipboardText,
   ChartBar,
   PlugsConnected,
-  Plus,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { buildWeekDays, formatVnDateFull, ROLES, TODAY } from '../data/seedData';
@@ -21,7 +20,6 @@ import { getPermissions } from '../auth/permissions';
 import { FeatureIcon } from './FeatureIcon';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { TodayShootSuggestions } from './TodayShootSuggestions';
-import { SampleRequestModal } from './SampleRequestModal';
 import type { DisposalRequest, PrepRequest, UserRole } from '../types/khungban';
 
 gsap.registerPlugin(useGSAP);
@@ -54,7 +52,7 @@ const ROLE_DASHBOARD_COPY: Record<UserRole, { title: string; subtitle: string }>
   },
   SAMPLE_TEAM: {
     title: 'Theo dõi chụp khung mẫu',
-    subtitle: 'Theo dõi danh sách khung mẫu đồng bộ từ API hệ thống và xác nhận hoàn thành từ Phòng bản.',
+    subtitle: 'Chỉ đọc danh sách mẫu đồng bộ từ file SharePoint (Admin quản lý) và theo dõi xác nhận từ Phòng bản.',
   },
   MANAGER: {
     title: 'Điều hành xưởng - Năng lực & điểm nghẽn',
@@ -109,7 +107,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     scheduleRequest,
   } = useKhungBan();
 
-  const [sampleModalOpen, setSampleModalOpen] = useState(false);
   const perms = getPermissions(currentRole);
   const canApproveOT = perms.canApproveOvertime;
   const headerCopy = ROLE_DASHBOARD_COPY[currentRole];
@@ -606,16 +603,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {currentRole === 'SAMPLE_TEAM' && (
-            <button
-              type="button"
-              onClick={() => setSampleModalOpen(true)}
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-4 py-2 text-xs sm:text-sm font-bold text-white transition-colors hover:bg-ink-cobalt-hover"
-            >
-              <Plus size={16} weight="bold" aria-hidden="true" />
-              Đề nghị mẫu
-            </button>
-          )}
           {currentRole === 'SX_LEAD' && perms.allowedTabs.includes('inspection') && (
             <button
               type="button"
@@ -1355,7 +1342,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       Hiện không có mẫu nào đang chờ Phòng bản xác nhận.
                     </div>
                     <p className="text-xs text-ink-muted">
-                      Bấm <strong>Đề nghị mẫu</strong> để gửi yêu cầu chụp mẫu mới (hoặc chờ dữ liệu đồng bộ từ API).
+                      Dữ liệu đề nghị mẫu được đọc tự động từ file Excel SharePoint do Admin cấu hình.
                     </p>
                   </div>
                 ) : (
@@ -1446,8 +1433,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 </div>
               </section>
             )}
-
-            <SampleRequestModal open={sampleModalOpen} onClose={() => setSampleModalOpen(false)} />
           </div>
         );
       })()}
