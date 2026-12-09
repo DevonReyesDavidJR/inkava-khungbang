@@ -34,12 +34,24 @@ export function persistStoredApiKeys(map: ApiKeyMap): void {
 export function getStoredApiKey(source: ImportSource): ApiKeyConfig | null {
   const map = loadStoredApiKeys();
   const cfg = map[source];
-  if (!cfg || !cfg.key?.trim()) return null;
-  return {
-    key: cfg.key.trim(),
-    headerMode: cfg.headerMode || 'X-API-Key',
-    updatedAt: cfg.updatedAt,
-  };
+  if (cfg && cfg.key?.trim()) {
+    return {
+      key: cfg.key.trim(),
+      headerMode: cfg.headerMode || 'X-API-Key',
+      updatedAt: cfg.updatedAt,
+    };
+  }
+  if (source === 'ke-hoach') {
+    const envKey = (import.meta.env.VITE_KEHOACH_API_KEY as string | undefined)?.trim();
+    if (envKey) {
+      return {
+        key: envKey,
+        headerMode: 'X-API-Key',
+        updatedAt: 'Cấu hình sẵn (.env.local)',
+      };
+    }
+  }
+  return null;
 }
 
 export function applyApiKeyToRequest(

@@ -2,7 +2,7 @@ import { useId, useState, type FormEvent } from 'react';
 import { ArrowSquareOut, ArrowsClockwise, Key, Eye, EyeSlash, Trash, CheckCircle } from '@phosphor-icons/react';
 import { getDataSourceInfo, normalizeImportUrl } from '../services/dataAdapter';
 import { getKehoachApiLink, KEHOACH_CAN_CHUP_URL } from '../services/kehoachApi';
-import type { ApiKeyHeaderMode } from '../services/apiKeyStore';
+import { getStoredApiKey, type ApiKeyHeaderMode } from '../services/apiKeyStore';
 import { useKhungBan } from '../store/useKhungBanStore';
 import type { ImportSource } from '../types/khungban';
 import { KehoachImportPanel } from './KehoachImportPanel';
@@ -24,7 +24,7 @@ function maskApiKey(key: string): string {
 function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: () => void }) {
   const { importApiKeys, saveImportApiKey } = useKhungBan();
   const [selectedSource, setSelectedSource] = useState<ImportSource>('ke-hoach');
-  const existingCfg = importApiKeys?.[selectedSource];
+  const existingCfg = importApiKeys?.[selectedSource] ?? getStoredApiKey(selectedSource) ?? undefined;
   const [draftKey, setDraftKey] = useState(existingCfg?.key ?? '');
   const [headerMode, setHeaderMode] = useState<ApiKeyHeaderMode>(existingCfg?.headerMode ?? 'X-API-Key');
   const [showKey, setShowKey] = useState(false);
@@ -32,7 +32,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
 
   const handleSelectSource = (next: ImportSource) => {
     setSelectedSource(next);
-    const cfg = importApiKeys?.[next];
+    const cfg = importApiKeys?.[next] ?? getStoredApiKey(next) ?? undefined;
     setDraftKey(cfg?.key ?? '');
     setHeaderMode(cfg?.headerMode ?? 'X-API-Key');
     setShowKey(false);
@@ -82,7 +82,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
       {/* Status chips for each API source */}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         {(Object.keys(API_SOURCE_LABELS) as ImportSource[]).map((src) => {
-          const cfg = importApiKeys?.[src];
+          const cfg = importApiKeys?.[src] ?? getStoredApiKey(src) ?? undefined;
           const isSelected = selectedSource === src;
           return (
             <button
