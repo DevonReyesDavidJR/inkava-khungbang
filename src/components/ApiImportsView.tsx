@@ -281,6 +281,89 @@ function ApiSourceInput({ source, label, initialUrl = '', onSave }: { source: Im
   );
 }
 
+function SharePointWebhookInput() {
+  const { sharepointSampleWebhookUrl, saveSharePointWebhookUrl } = useKhungBan();
+  const saved = sharepointSampleWebhookUrl ?? '';
+  const [draft, setDraft] = useState(saved);
+  const [feedback, setFeedback] = useState<{ error?: boolean; message: string } | null>(null);
+  const inputId = useId();
+
+  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const cleaned = draft.trim();
+    if (cleaned && !/^https?:\/\//i.test(cleaned)) {
+      setFeedback({ error: true, message: 'Link Webhook phải bắt đầu bằng https:// (Power Automate / SharePoint HTTP trigger).' });
+      return;
+    }
+    saveSharePointWebhookUrl(cleaned);
+    setFeedback({
+      message: cleaned
+        ? 'Đã lưu Webhook ghi dòng Excel SharePoint. Mỗi đề nghị mẫu mới sẽ tự thêm dòng vào file Excel.'
+        : 'Đã xóa Webhook SharePoint.',
+    });
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-2 rounded-lg border border-ink-border bg-ink-paper p-3">
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <label htmlFor={inputId} className="text-xs font-semibold text-ink-charcoal">
+          Webhook tự động thêm dòng vào Excel SharePoint (Power Automate)
+        </label>
+        <span
+          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+            saved ? 'bg-emerald-100 text-emerald-900' : 'bg-slate-100 text-slate-600'
+          }`}
+        >
+          {saved ? 'Đã kết nối ghi dòng' : 'Chưa gắn Webhook'}
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          id={inputId}
+          type="text"
+          inputMode="url"
+          value={draft}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setFeedback(null);
+          }}
+          placeholder="https://prod-xx.southeastasia.logic.azure.com/workflows/..."
+          autoComplete="off"
+          spellCheck={false}
+          className="h-10 w-full min-w-0 rounded-lg border border-ink-border bg-white px-3 font-mono text-xs sm:w-auto sm:flex-1"
+        />
+        <button
+          type="submit"
+          className="min-h-10 rounded-lg bg-ink-cobalt px-4 text-xs font-bold text-white hover:bg-ink-cobalt-hover"
+        >
+          Lưu Webhook
+        </button>
+        {saved && (
+          <button
+            type="button"
+            onClick={() => {
+              setDraft('');
+              saveSharePointWebhookUrl('');
+              setFeedback({ message: 'Đã gỡ Webhook SharePoint.' });
+            }}
+            className="min-h-10 rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-red-700 hover:bg-red-50"
+          >
+            Xóa
+          </button>
+        )}
+      </div>
+      <p className="text-[11px] text-ink-muted">
+        Payload JSON tự gửi khi bấm Đề nghị mẫu: <code className="font-mono">maPhieu, maMau, khachHang, boMay, soKhung, ngayCan, mucUuTien, ghiChu, nguoiDeNghi, thoiGianTao</code>.
+      </p>
+      {feedback && (
+        <p role={feedback.error ? 'alert' : 'status'} className={`text-xs font-semibold ${feedback.error ? 'text-red-700' : 'text-emerald-800'}`}>
+          {feedback.message}
+        </p>
+      )}
+    </form>
+  );
+}
+
 export function ApiImportsView() {
   const { sharePointSampleUrl } = getDataSourceInfo();
   const { importSourceUrls, realtimeSync, triggerRealtimeSync } = useKhungBan();
@@ -437,7 +520,12 @@ export function ApiImportsView() {
       </section>
 
       <SampleFileImport title="Phát Triển Mẫu">
-        {(onSave) => <ApiSourceInput source="phat-trien-mau" label="Phát Triển Mẫu" initialUrl={normalizeImportUrl(sharePointSampleUrl) ?? ''} onSave={onSave} />}
+        {(onSave) => (
+          <div className="space-y-3">
+            <ApiSourceInput source="phat-trien-mau" label="Phát Triển Mẫu" initialUrl={normalizeImportUrl(sharePointSampleUrl) ?? ''} onSave={onSave} />
+            <SharePointWebhookInput />
+          </div>
+        )}
       </SampleFileImport>
     </div>
   );
