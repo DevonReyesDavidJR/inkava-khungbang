@@ -15,6 +15,7 @@ interface AdHocModalProps {
 
 const AD_HOC_REASONS = [
   'Khung rách giữa ca',
+  'Khung hỏng / Tụt độ căng',
   'Kiểm phát hiện thiếu',
   'Đổi rập phút chót',
   'Mẫu gấp',

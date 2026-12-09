@@ -86,6 +86,7 @@ export const InspectionView: React.FC = () => {
   const [checkedOkMap, setCheckedOkMap] = useState<Record<string, boolean>>({});
   const [neededDate, setNeededDate] = useState(TODAY);
   const [urgent, setUrgent] = useState(false);
+  const [frameDamaged, setFrameDamaged] = useState(false);
   const [note, setNote] = useState('');
   const modalRef = useRef<HTMLDivElement | null>(null);
 
@@ -110,6 +111,7 @@ export const InspectionView: React.FC = () => {
     setCheckedOkMap(initialChecked);
     setNeededDate(demand.neededDate || demand.productionDate || TODAY);
     setUrgent(false);
+    setFrameDamaged(false);
     setNote(demand.groupSizes.find((g) => g.inspectionNote)?.inspectionNote ?? '');
     setFeedbackBanner(null);
   };
@@ -172,6 +174,7 @@ export const InspectionView: React.FC = () => {
           selectedLayers: missingItems.map((m) => m.label),
           neededDate: neededDate || TODAY,
           urgent,
+          frameDamaged,
           note: note.trim() || undefined,
         });
         prepGroups += 1;
@@ -182,7 +185,7 @@ export const InspectionView: React.FC = () => {
 
     setFeedbackBanner({
       type: dupWarning ? 'warning' : 'success',
-      text: `Đã kiểm mã ${inspectingDemand.styleCode}: báo phòng bảng căng ${totalPrepFrames} khung thiếu/hỏng (${prepGroups} bộ)${readyGroups > 0 ? `, ${readyGroups} bộ đủ khung` : ''}.${dupWarning ? ` ${dupWarning}` : ''}`,
+      text: `Đã kiểm mã ${inspectingDemand.styleCode}: báo phòng bảng căng ${totalPrepFrames} khung thiếu/hỏng (${prepGroups} bộ)${readyGroups > 0 ? `, ${readyGroups} bộ đủ khung` : ''}${frameDamaged ? ' - Đã tự động xếp khung hỏng vào kho chờ hủy bên Phòng bản' : ''}.${dupWarning ? ` ${dupWarning}` : ''}`,
     });
     setInspectingDemand(null);
   };
@@ -712,11 +715,20 @@ export const InspectionView: React.FC = () => {
                     </label>
                   </div>
                 </div>
+                <label className="flex min-h-[38px] items-center justify-between gap-2 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-950">
+                  <span>Khung cũ bị hỏng / rách (tự động xếp kho chờ hủy bên Phòng bản)</span>
+                  <input
+                    type="checkbox"
+                    checked={frameDamaged}
+                    onChange={(e) => setFrameDamaged(e.target.checked)}
+                    className="h-4 w-4 shrink-0 accent-amber-700"
+                  />
+                </label>
                 <input
                   type="text"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  placeholder="Ghi chú gửi phòng bảng (vd: rách lụa, thiếu màu trắng lót...)"
+                  placeholder="Ghi chú gửi phòng bảng (vd: rách lụa, hỏng khung, thiếu màu trắng lót...)"
                   className="h-9 w-full rounded-lg border border-ink-border bg-white px-3 text-xs text-ink-charcoal"
                 />
               </div>

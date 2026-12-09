@@ -55,6 +55,11 @@ function nextUid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36).slice(-4).toUpperCase()}${String(uidSeq).padStart(2, '0')}`;
 }
 
+function isDamagedFrameText(text?: string): boolean {
+  if (!text) return false;
+  return /hỏng|rách|tụt|vỡ|hư|\bng\b/i.test(text);
+}
+
 export interface KhungBanState {
   currentRole: UserRole;
   settings: SystemSettings;
@@ -98,6 +103,7 @@ interface KhungBanContextValue extends KhungBanState {
     selectedLayers: string[];
     neededDate: string;
     urgent: boolean;
+    frameDamaged?: boolean;
     note?: string;
     frameInUseAtMachine?: string;
     expectedReturnTime?: string;
@@ -742,12 +748,38 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         artworkLocked: demand.artworkLocked,
       };
 
+      const isDamaged = Boolean(params.frameDamaged) || isDamagedFrameText(params.note);
+      const autoDisposal: DisposalRequest | null = isDamaged
+        ? {
+            id: nextUid('HUY'),
+            styleCode: demand.styleCode,
+            customer: demand.customer,
+            artworkCode: demand.artworkCode,
+            groupSize: gs.groupSize,
+            colorLayer: newReq.selectedLayers.join(', '),
+            machineTech: getMachineTechnology(demand.machine),
+            framesCount: params.framesCount,
+            condition: 'NG',
+            reason: `Sản xuất kiểm kho báo hỏng khung${params.note ? `: ${params.note}` : ''}`,
+            requestedBy: ROLES[prev.currentRole].userName,
+            requestedRole: prev.currentRole,
+            requestedAt: nowStr(),
+            status: 'DA_DUYET_CHO_HUY',
+            lastRunDate: demand.productionDate || nowStr(),
+            openPOs: [],
+            reorderForecast3M: 'Khung hỏng do sản xuất báo - tự động xếp kho chờ hủy',
+            approvedBy: 'Tự động (Báo hỏng từ SX)',
+            approvedAt: nowStr(),
+            approvalNote: 'Tự động xếp vào kho chờ gỡ bản hủy khung khi Sản xuất báo hỏng.',
+          }
+        : null;
+
       const extra = pushLogAndNotif(
         prev,
         {
           action: params.urgent ? 'Gửi yêu cầu căng KHẨN từ kiểm kho' : 'Gửi yêu cầu căng khung',
           entity: `${requestId} / ${demand.styleCode} (${gs.groupSize})`,
-          detail: `Cần căng ${params.framesCount} khung (${newReq.selectedLayers.join(', ')}). Ngày cần: ${params.neededDate}.`,
+          detail: `Cần căng ${params.framesCount} khung (${newReq.selectedLayers.join(', ')}). Ngày cần: ${params.neededDate}.${autoDisposal ? ` Tự động xếp khung hỏng vào kho chờ hủy (${autoDisposal.id}).` : ''}`,
         },
         {
           title: params.urgent
@@ -760,11 +792,28 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
       );
 
+      const damagedNotif: AppNotification[] = autoDisposal
+        ? [
+            {
+              id: nextUid('NOTIF'),
+              createdAt: nowStr(),
+              read: false,
+              title: `Khung hỏng chờ hủy: ${demand.styleCode} (${params.framesCount} khung)`,
+              message: `${ROLES[prev.currentRole].userName} báo hỏng khung (${gs.groupSize}). Hệ thống đã tự động xếp vào kho chờ gỡ bản hủy khung (${autoDisposal.id}) bên Phòng bản.`,
+              severity: 'WARNING',
+              targetRoles: ['CANH_KHUNG_LEAD', 'PLANNER'],
+              category: 'DISPOSAL',
+            },
+          ]
+        : [];
+
       return {
         ...prev,
         demands,
         requests: [newReq, ...prev.requests],
-        ...extra,
+        disposals: autoDisposal ? [autoDisposal, ...prev.disposals] : prev.disposals,
+        auditLogs: extra.auditLogs,
+        notifications: [...damagedNotif, ...extra.notifications],
       };
     });
 
@@ -1059,12 +1108,38 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         artworkLocked: true,
       };
 
+      const isDamaged = isDamagedFrameText(params.adHocReason) || isDamagedFrameText(params.note);
+      const autoDisposal: DisposalRequest | null = isDamaged
+        ? {
+            id: nextUid('HUY'),
+            styleCode: params.styleCode,
+            customer: params.customer || 'Nội bộ',
+            artworkCode: params.artworkCode,
+            groupSize: params.groupSize,
+            colorLayer: newReq.selectedLayers.join(', '),
+            machineTech: getMachineTechnology(params.machine),
+            framesCount: params.framesCount,
+            condition: 'NG',
+            reason: `Sản xuất báo hỏng khung: ${params.adHocReason}${params.note ? ` (${params.note})` : ''}`,
+            requestedBy: ROLES[prev.currentRole].userName,
+            requestedRole: prev.currentRole,
+            requestedAt: nowStr(),
+            status: 'DA_DUYET_CHO_HUY',
+            lastRunDate: params.neededDate || nowStr(),
+            openPOs: [],
+            reorderForecast3M: 'Khung hỏng do sản xuất báo - tự động xếp kho chờ hủy',
+            approvedBy: 'Tự động (Báo hỏng từ SX)',
+            approvedAt: nowStr(),
+            approvalNote: 'Tự động xếp vào kho chờ gỡ bản hủy khung khi Sản xuất báo hỏng.',
+          }
+        : null;
+
       const extra = pushLogAndNotif(
         prev,
         {
           action: params.urgent ? 'Tạo yêu cầu đột xuất KHẨN (Máy đang chờ)' : 'Tạo yêu cầu đột xuất',
           entity: `${id} / ${params.styleCode}`,
-          detail: `${params.framesCount} khung (${params.groupSize}) - Lý do: ${params.adHocReason}. Cần lúc ${params.neededTime} ngày ${params.neededDate}.`,
+          detail: `${params.framesCount} khung (${params.groupSize}) - Lý do: ${params.adHocReason}. Cần lúc ${params.neededTime} ngày ${params.neededDate}.${autoDisposal ? ` Tự động xếp khung hỏng vào kho chờ hủy (${autoDisposal.id}).` : ''}`,
         },
         {
           title: params.urgent
@@ -1077,7 +1152,28 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
       );
 
-      return { ...prev, requests: [newReq, ...prev.requests], ...extra };
+      const damagedNotif: AppNotification[] = autoDisposal
+        ? [
+            {
+              id: nextUid('NOTIF'),
+              createdAt: nowStr(),
+              read: false,
+              title: `Khung hỏng chờ hủy: ${params.styleCode} (${params.framesCount} khung)`,
+              message: `${ROLES[prev.currentRole].userName} báo hỏng khung (${params.adHocReason}). Hệ thống đã tự động xếp vào kho chờ gỡ bản hủy khung (${autoDisposal.id}) bên Phòng bản.`,
+              severity: 'WARNING',
+              targetRoles: ['CANH_KHUNG_LEAD', 'PLANNER'],
+              category: 'DISPOSAL',
+            },
+          ]
+        : [];
+
+      return {
+        ...prev,
+        requests: [newReq, ...prev.requests],
+        disposals: autoDisposal ? [autoDisposal, ...prev.disposals] : prev.disposals,
+        auditLogs: extra.auditLogs,
+        notifications: [...damagedNotif, ...extra.notifications],
+      };
     });
   };
 
