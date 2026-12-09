@@ -42,15 +42,19 @@ const AppContent: React.FC = () => {
   const { currentUser, isAdmin, authReady } = useAuth();
   const { currentRole, setCurrentRole } = useKhungBan();
 
-  // Keep operational role strictly locked to authenticated user's role
+  // Set initial role to authenticated user's role on login, then allow switching roles freely via top bar
+  const prevUserIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!currentUser) return;
-    if (currentRole !== currentUser.role) {
+    if (currentUser && prevUserIdRef.current !== currentUser.id) {
+      prevUserIdRef.current = currentUser.id;
       setCurrentRole(currentUser.role);
     }
-  }, [currentUser, currentRole, setCurrentRole]);
+    if (!currentUser) {
+      prevUserIdRef.current = null;
+    }
+  }, [currentUser, setCurrentRole]);
 
-  const effectiveRole = currentUser?.role ?? currentRole;
+  const effectiveRole = currentRole;
   const perms = getPermissions(effectiveRole);
 
   const [activeTab, setActiveTab] = useState<NavTab>(() => {
