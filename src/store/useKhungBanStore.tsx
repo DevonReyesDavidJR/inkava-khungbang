@@ -27,6 +27,7 @@ import type { SampleExcelRow, SampleParseMeta } from '../utils/excelUtils';
 import {
   fetchKhungCanChup,
   getNewKehoachDemandOrders,
+  KEHOACH_CAN_CHUP_URL,
   mapKhungCanChupToDemandOrders,
   type KehoachDemandImport,
 } from '../services/kehoachApi';
@@ -177,7 +178,13 @@ function loadInitialState(): KhungBanState {
     if (raw) {
       const savedState = JSON.parse(raw) as KhungBanState & { productionWorkbook?: unknown };
       delete savedState.productionWorkbook;
-      return savedState;
+      return {
+        ...savedState,
+        importSourceUrls: {
+          'ke-hoach': KEHOACH_CAN_CHUP_URL,
+          ...(savedState.importSourceUrls ?? {}),
+        },
+      };
     }
   } catch {
     // ignore storage errors
@@ -191,6 +198,9 @@ function loadInitialState(): KhungBanState {
     disposals: INITIAL_DISPOSALS,
     notifications: INITIAL_NOTIFICATIONS,
     auditLogs: INITIAL_AUDIT_LOGS,
+    importSourceUrls: {
+      'ke-hoach': KEHOACH_CAN_CHUP_URL,
+    },
   };
 }
 

@@ -59,6 +59,7 @@ export interface KehoachDemandImport {
 
 const KEHOACH_KHUNG_URL = 'https://kehoach.inkava.com.vn/api/public/khung';
 const KEHOACH_PROXY_PATH = '/api/kehoach/public/khung';
+export const KEHOACH_CAN_CHUP_URL = 'https://kehoach.inkava.com.vn/api/public/khung-can-chup';
 const KEHOACH_CAN_CHUP_PROXY_PATH = '/api/kehoach/public/khung-can-chup';
 
 export interface KhungCanChupJob {

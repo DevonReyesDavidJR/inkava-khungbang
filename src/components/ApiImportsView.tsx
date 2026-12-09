@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import { ArrowSquareOut, ArrowsClockwise } from '@phosphor-icons/react';
 import { getDataSourceInfo, normalizeImportUrl } from '../services/dataAdapter';
-import { getKehoachApiLink } from '../services/kehoachApi';
+import { getKehoachApiLink, KEHOACH_CAN_CHUP_URL } from '../services/kehoachApi';
 import { useKhungBan } from '../store/useKhungBanStore';
 import type { ImportSource } from '../types/khungban';
 import { KehoachImportPanel } from './KehoachImportPanel';
@@ -111,18 +111,43 @@ export function ApiImportsView() {
               Đồng bộ tự động API Khung cần chụp (60 giây/lần)
             </h2>
             <p className="text-xs text-ink-muted">
-              Nguồn trực tiếp: <code className="font-mono text-ink-cobalt">/api/public/khung-can-chup</code> - tự động cập nhật mã khung mới vào Kiểm kho và giữ nguyên kết quả đã kiểm.
+              Link API đang gắn trực tiếp:{' '}
+              <a
+                href={KEHOACH_CAN_CHUP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-mono font-semibold text-ink-cobalt hover:underline"
+              >
+                {KEHOACH_CAN_CHUP_URL}
+              </a>
             </p>
           </div>
-          <button
-            type="button"
-            disabled={realtimeSync.loading}
-            onClick={() => void triggerRealtimeSync(syncFrom || undefined, syncTo || undefined)}
-            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[2px] bg-ink-cobalt px-3.5 text-xs font-semibold text-white hover:bg-ink-cobalt-hover disabled:opacity-55"
-          >
-            <ArrowsClockwise size={15} className={realtimeSync.loading ? 'animate-spin' : ''} aria-hidden="true" />
-            {realtimeSync.loading ? 'Đang đồng bộ...' : 'Đồng bộ ngay'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={
+                syncFrom || syncTo
+                  ? `${KEHOACH_CAN_CHUP_URL}?${new URLSearchParams({
+                      ...(syncFrom ? { from: syncFrom } : {}),
+                      ...(syncTo ? { to: syncTo } : {}),
+                    }).toString()}`
+                  : KEHOACH_CAN_CHUP_URL
+              }
+              target="_blank"
+              rel="noopener noreferrer"
+              className={sourceLinkClass}
+            >
+              Mở JSON gốc <ArrowSquareOut size={15} aria-hidden="true" />
+            </a>
+            <button
+              type="button"
+              disabled={realtimeSync.loading}
+              onClick={() => void triggerRealtimeSync(syncFrom || undefined, syncTo || undefined)}
+              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[2px] bg-ink-cobalt px-3.5 text-xs font-semibold text-white hover:bg-ink-cobalt-hover disabled:opacity-55"
+            >
+              <ArrowsClockwise size={15} className={realtimeSync.loading ? 'animate-spin' : ''} aria-hidden="true" />
+              {realtimeSync.loading ? 'Đang đồng bộ...' : 'Đồng bộ ngay'}
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
