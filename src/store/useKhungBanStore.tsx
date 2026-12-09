@@ -312,12 +312,13 @@ function getDayLoadSummaries(
     const scheduled = requests.filter(
       (r) => (r.status === 'DA_XEP' || r.status === 'DA_XONG') && r.plannedDate === day.date && !r.orderCancelled
     );
-    // Deduplicate physical frame count for non-AD_HOC KCC-REQ items sharing the same code khung & technology on the same day
+    // Deduplicate physical frame count for non-AD_HOC KCC-REQ items sharing the same code khung on the same day
+    // (including OV frame codes that appear under both MTĐ and Oval).
     const seenSharedFrames = new Map<string, number>();
     const dedupedScheduled: PrepRequest[] = [];
     for (const r of scheduled) {
       if (r.id.startsWith('KCC-REQ:') && r.type !== 'AD_HOC' && r.groupSize.trim()) {
-        const frameKey = `${getMachineTechnology(r.machine)}::${r.groupSize.trim().toUpperCase()}`;
+        const frameKey = r.groupSize.trim().toUpperCase();
         const prevIdx = seenSharedFrames.get(frameKey);
         if (prevIdx !== undefined) {
           if (r.framesCount > dedupedScheduled[prevIdx].framesCount) {

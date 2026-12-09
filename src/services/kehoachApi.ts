@@ -543,6 +543,8 @@ function getKehoachApprovalChecklist(item: KhungCanChupItem, targetRef?: string,
   const labels: string[] = [];
   const occurrences = new Map<string, number>();
 
+  const rawEntries: Array<{ signature: string; details: string; quantity: number }> = [];
+
   if (selected) {
     for (const row of selected.rows) {
       const quantity = getDetailFrameCount(row);
@@ -561,16 +563,39 @@ function getKehoachApprovalChecklist(item: KhungCanChupItem, targetRef?: string,
         row.soLanGat && `Gạt ${row.soLanGat}`,
         row.soLanIn != null && `In ${row.soLanIn}`,
       ].filter(Boolean).join(' · ');
-      for (let copy = 1; copy <= quantity; copy += 1) {
-        const ordinal = (occurrences.get(signature) ?? 0) + 1;
-        occurrences.set(signature, ordinal);
-        keys.push(`${signature}:${ordinal}`);
-        labels.push(`${details || 'Khung'}${quantity > 1 ? ` · Khung ${copy}/${quantity}` : ''}`);
-      }
+      rawEntries.push({ signature, details: details || 'Khung', quantity });
     }
   }
 
-  const targetCount = Math.max(technologyTotal ?? 0, keys.length);
+  // Respect API's authoritative item.soKhung when khungChiTiet sum exceeds it:
+  // trim extra duplicate copies from multi-copy rows first so every distinct film layer stays visible.
+  let rawTotal = rawEntries.reduce((sum, entry) => sum + entry.quantity, 0);
+  if (technologyTotal !== undefined && rawTotal > technologyTotal) {
+    let excess = rawTotal - technologyTotal;
+    for (let i = rawEntries.length - 1; i >= 0 && excess > 0; i -= 1) {
+      if (rawEntries[i].quantity > 1) {
+        const cut = Math.min(rawEntries[i].quantity - 1, excess);
+        rawEntries[i].quantity -= cut;
+        excess -= cut;
+      }
+    }
+    while (excess > 0 && rawEntries.length > 0) {
+      rawEntries.pop();
+      excess -= 1;
+    }
+    rawTotal = rawEntries.reduce((sum, entry) => sum + entry.quantity, 0);
+  }
+
+  for (const entry of rawEntries) {
+    for (let copy = 1; copy <= entry.quantity; copy += 1) {
+      const ordinal = (occurrences.get(entry.signature) ?? 0) + 1;
+      occurrences.set(entry.signature, ordinal);
+      keys.push(`${entry.signature}:${ordinal}`);
+      labels.push(`${entry.details}${entry.quantity > 1 ? ` · Khung ${copy}/${entry.quantity}` : ''}`);
+    }
+  }
+
+  const targetCount = technologyTotal ?? keys.length;
   const printNames = Array.from(new Set(prints.map((p) => p.print).filter(Boolean))).join(' / ') || 'Hình in';
 
   if (keys.length < targetCount) {

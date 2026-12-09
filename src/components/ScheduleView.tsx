@@ -121,11 +121,21 @@ function getFramesByGroupSize(req: PrepRequest): FrameGroup[] {
   ];
 }
 
+interface SizeVariantBucket {
+  sizeTag: string;
+  frameCode: string;
+  requests: PrepRequest[];
+  totalFrames: number;
+  doneFrames: number;
+}
+
 interface StyleRequestGroup {
   key: string;
   styleCode: string;
   styleCodes: string[];
   sharedFrameCode?: string;
+  sizeFamilyBase?: string;
+  sizeVariants: SizeVariantBucket[];
   machineTech: string;
   shift?: ShiftType;
   customer: string;
@@ -141,6 +151,19 @@ interface StyleRequestGroup {
   earliestProdDate: string;
   allArtworkLocked: boolean;
   anyCancelled: boolean;
+}
+
+function parseFrameSizeFamily(groupSize: string): { baseCode: string; sizeTag: string } | null {
+  const trimmed = groupSize.trim();
+  const sizeMatch = trimmed.match(/^(.+?)[\s_]+(SIZE\s*[\w+\-/]+)$/i);
+  if (sizeMatch && sizeMatch[1].trim().length >= 3) {
+    return { baseCode: sizeMatch[1].trim(), sizeTag: sizeMatch[2].trim() };
+  }
+  const sNumMatch = trimmed.match(/^(.+?)_(S\d+)$/i);
+  if (sNumMatch && sNumMatch[1].trim().length >= 3) {
+    return { baseCode: sNumMatch[1].trim(), sizeTag: sNumMatch[2].trim().toUpperCase() };
+  }
+  return null;
 }
 
 function isSharedCodeKhung(r: PrepRequest): boolean {
@@ -159,14 +182,46 @@ function getRepresentativeSharedRequest(reqs: PrepRequest[]): PrepRequest {
   )[0];
 }
 
+function buildSizeVariants(reqs: PrepRequest[]): SizeVariantBucket[] {
+  const byFrame = new Map<string, PrepRequest[]>();
+  for (const r of reqs) {
+    const fc = r.groupSize.trim();
+    const arr = byFrame.get(fc) ?? [];
+    arr.push(r);
+    byFrame.set(fc, arr);
+  }
+  return Array.from(byFrame.entries())
+    .map(([frameCode, list]) => {
+      const parsed = parseFrameSizeFamily(frameCode);
+      const rep = getRepresentativeSharedRequest(list);
+      const allDone = list.every((req) => req.status === 'DA_XONG');
+      const maxDone = Math.max(
+        ...list.map((req) => (req.status === 'DA_XONG' ? rep.framesCount : (req.completedFrameIndices?.length ?? 0)))
+      );
+      return {
+        sizeTag: parsed?.sizeTag ?? frameCode,
+        frameCode,
+        requests: list,
+        totalFrames: rep.framesCount,
+        doneFrames: allDone ? rep.framesCount : Math.min(rep.framesCount, maxDone),
+      };
+    })
+    .sort((a, b) => a.sizeTag.localeCompare(b.sizeTag, 'vi', { numeric: true }));
+}
+
 function groupRequestsByStyle(items: PrepRequest[], includeShift = false): StyleRequestGroup[] {
   const map = new Map<string, StyleRequestGroup>();
   for (const r of items) {
     const shift: ShiftType = r.plannedShift === 'CA_2' ? 'CA_2' : 'CA_1';
     const tech = getMachineTechnology(r.machine);
     const useSharedFrame = isSharedCodeKhung(r);
+    const family = useSharedFrame ? parseFrameSizeFamily(r.groupSize) : null;
     const frameCodeKey = useSharedFrame ? r.groupSize.trim().toUpperCase() : '';
-    const baseKey = useSharedFrame ? `${tech}::FRAME::${frameCodeKey}` : `${tech}::${r.styleCode}`;
+    const baseKey = family
+      ? `${tech}::SIZE_FAMILY::${family.baseCode.toUpperCase()}`
+      : useSharedFrame
+        ? `${tech}::FRAME::${frameCodeKey}`
+        : `${tech}::${r.styleCode}`;
     const key = includeShift ? `${shift}::${baseKey}` : baseKey;
     const doneCount = r.status === 'DA_XONG' ? r.framesCount : (r.completedFrameIndices?.length ?? 0);
     const existing = map.get(key);
@@ -175,7 +230,9 @@ function groupRequestsByStyle(items: PrepRequest[], includeShift = false): Style
         key,
         styleCode: r.styleCode,
         styleCodes: [r.styleCode],
-        sharedFrameCode: useSharedFrame ? r.groupSize.trim() : undefined,
+        sharedFrameCode: family ? undefined : useSharedFrame ? r.groupSize.trim() : undefined,
+        sizeFamilyBase: family ? family.baseCode : undefined,
+        sizeVariants: [],
         machineTech: tech,
         shift: includeShift ? shift : undefined,
         customer: r.customer,
@@ -197,19 +254,6 @@ function groupRequestsByStyle(items: PrepRequest[], includeShift = false): Style
       if (!existing.styleCodes.includes(r.styleCode)) {
         existing.styleCodes.push(r.styleCode);
       }
-      if (existing.sharedFrameCode) {
-        // Shared physical frame set: count physical frames ONCE, not multiplied by number of shared REFs
-        const rep = getRepresentativeSharedRequest(existing.requests);
-        const allReqsDone = existing.requests.every((req) => req.status === 'DA_XONG');
-        const maxDone = Math.max(
-          ...existing.requests.map((req) => (req.status === 'DA_XONG' ? rep.framesCount : (req.completedFrameIndices?.length ?? 0)))
-        );
-        existing.totalFrames = rep.framesCount;
-        existing.doneFrames = allReqsDone ? rep.framesCount : Math.min(rep.framesCount, maxDone);
-      } else {
-        existing.totalFrames += r.framesCount;
-        existing.doneFrames += doneCount;
-      }
       if (r.urgent) existing.urgent = true;
       if (r.type === 'AD_HOC' || (r.type === 'SAN_XUAT' && existing.type === 'MAU')) {
         existing.type = r.type;
@@ -228,7 +272,42 @@ function groupRequestsByStyle(items: PrepRequest[], includeShift = false): Style
       }
     }
   }
-  return Array.from(map.values());
+
+  return Array.from(map.values()).map((g) => {
+    if (g.sizeFamilyBase) {
+      const variants = buildSizeVariants(g.requests);
+      if (variants.length === 1) {
+        // Only 1 size present -> treat as regular shared frame code
+        return {
+          ...g,
+          sharedFrameCode: variants[0].frameCode,
+          sizeFamilyBase: undefined,
+          sizeVariants: [],
+          totalFrames: variants[0].totalFrames,
+          doneFrames: variants[0].doneFrames,
+        };
+      }
+      return {
+        ...g,
+        sizeVariants: variants,
+        totalFrames: variants.reduce((s, v) => s + v.totalFrames, 0),
+        doneFrames: variants.reduce((s, v) => s + v.doneFrames, 0),
+      };
+    }
+    if (g.sharedFrameCode) {
+      const rep = getRepresentativeSharedRequest(g.requests);
+      const allReqsDone = g.requests.every((req) => req.status === 'DA_XONG');
+      const maxDone = Math.max(
+        ...g.requests.map((req) => (req.status === 'DA_XONG' ? rep.framesCount : (req.completedFrameIndices?.length ?? 0)))
+      );
+      return {
+        ...g,
+        totalFrames: rep.framesCount,
+        doneFrames: allReqsDone ? rep.framesCount : Math.min(rep.framesCount, maxDone),
+      };
+    }
+    return g;
+  });
 }
 
 function getItemizedFrames(req: PrepRequest): string[] {
@@ -304,6 +383,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const [alertMsg, setAlertMsg] = useState<{ type: 'error' | 'warning' | 'success'; text: string } | null>(null);
   const [expandedReqIds, setExpandedReqIds] = useState<Record<string, boolean>>({});
   const [confirmingGroup, setConfirmingGroup] = useState<StyleRequestGroup | null>(null);
+  const [selectedConfirmSize, setSelectedConfirmSize] = useState<string>('ALL');
   const [frameList, setFrameList] = useState<{ group?: StyleRequestGroup; ref: string } | null>(null);
   const [checkedFrames, setCheckedFrames] = useState<Record<string, boolean>>({});
   const [partialNote, setPartialNote] = useState('');
@@ -358,6 +438,11 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
             Chung khung ({group.styleCodes.length} mã)
           </span>
         )}
+        {group.sizeVariants.length > 1 && (
+          <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
+            {group.sizeVariants.length} size
+          </span>
+        )}
       </span>
     );
   };
@@ -377,8 +462,31 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   // Approval happens on the system; API only pulls data, never blocks approval of loaded requests.
   const approvalUnavailable = (req: PrepRequest) => req.framesCount <= 0;
 
-  const buildGroupModalItems = (group: StyleRequestGroup): ModalFrameItem[] => {
+  const buildGroupModalItems = (group: StyleRequestGroup, sizeFilter = 'ALL'): ModalFrameItem[] => {
     const items: ModalFrameItem[] = [];
+    if (group.sizeVariants.length > 1) {
+      const targetVariants = sizeFilter === 'ALL'
+        ? group.sizeVariants
+        : group.sizeVariants.filter((v) => v.frameCode === sizeFilter);
+      for (const variant of targetVariants) {
+        const activeReqs = variant.requests.filter((req) => !req.orderCancelled && !approvalUnavailable(req));
+        if (!activeReqs.length) continue;
+        const rep = getRepresentativeSharedRequest(activeReqs);
+        const subGroups = getFramesByGroupSize(rep);
+        for (const sg of subGroups) {
+          for (const frame of sg.items) {
+            items.push({
+              key: `${rep.id}::${frame.globalIndex}`,
+              reqId: rep.id,
+              reqStatus: rep.status,
+              globalIndex: frame.globalIndex,
+              label: `${variant.sizeTag} · ${frame.label}`,
+            });
+          }
+        }
+      }
+      return items;
+    }
     const activeReqs = group.requests.filter((req) => !req.orderCancelled && !approvalUnavailable(req));
     // For shared code khung groups (multiple REFs using 1 physical frame set), show the physical frames ONCE.
     const sourceReqs = group.sharedFrameCode && activeReqs.length > 1
@@ -401,8 +509,15 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     return items;
   };
 
-  const openConfirmGroupModal = (group: StyleRequestGroup) => {
-    const items = buildGroupModalItems(group);
+  const openConfirmGroupModal = (group: StyleRequestGroup, initialSize = 'ALL') => {
+    const defaultSize =
+      initialSize !== 'ALL'
+        ? initialSize
+        : group.sizeVariants.length > 1
+          ? (group.sizeVariants.find((v) => v.doneFrames < v.totalFrames)?.frameCode ?? group.sizeVariants[0].frameCode)
+          : 'ALL';
+    setSelectedConfirmSize(defaultSize);
+    const items = buildGroupModalItems(group, 'ALL');
     setConfirmingGroup(group);
     const initialChecked: Record<string, boolean> = {};
     for (const req of group.requests) {
@@ -423,13 +538,18 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     setPartialNote(firstNote);
   };
 
-  const modalAllItems = confirmingGroup ? buildGroupModalItems(confirmingGroup) : [];
+  const modalAllItems = confirmingGroup ? buildGroupModalItems(confirmingGroup, selectedConfirmSize) : [];
   const totalConfirmFrames = modalAllItems.length;
   const checkedCount = modalAllItems.filter((it) => Boolean(checkedFrames[it.key])).length;
-  const missingChecklists = confirmingGroup?.requests.filter((req) =>
-    !req.orderCancelled && req.status !== 'DA_XONG' && approvalUnavailable(req)) ?? [];
-  const editableRequests = confirmingGroup?.requests.filter((req) =>
-    !req.orderCancelled && req.status !== 'DA_XONG' && !approvalUnavailable(req)) ?? [];
+  const scopedConfirmRequests = confirmingGroup
+    ? confirmingGroup.sizeVariants.length > 1 && selectedConfirmSize !== 'ALL'
+      ? confirmingGroup.sizeVariants.find((v) => v.frameCode === selectedConfirmSize)?.requests ?? []
+      : confirmingGroup.requests
+    : [];
+  const missingChecklists = scopedConfirmRequests.filter((req) =>
+    !req.orderCancelled && req.status !== 'DA_XONG' && approvalUnavailable(req));
+  const editableRequests = scopedConfirmRequests.filter((req) =>
+    !req.orderCancelled && req.status !== 'DA_XONG' && !approvalUnavailable(req));
   const allFramesChecked = totalConfirmFrames > 0 && checkedCount === totalConfirmFrames && missingChecklists.length === 0;
   const allAvailableChecked = totalConfirmFrames > 0 && checkedCount === totalConfirmFrames;
   const canSavePartial = editableRequests.length > 0 && (checkedCount > 0 ||
@@ -1421,30 +1541,57 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                       </div>
 
                       <div className="flex flex-wrap gap-1">
-                        {visibleReqs.map((req) => {
-                          const reqDone = req.status === 'DA_XONG';
-                          return (
-                            <span
-                              key={req.id}
-                              className={`max-w-full truncate rounded-lg px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
-                                reqDone
-                                  ? 'bg-emerald-100 text-emerald-900'
-                                  : 'bg-ink-well text-slate-800'
-                              }`}
-                            >
-                              {reqDone ? '✓ ' : ''}
-                              {req.groupSize}
+                        {g.sizeVariants.length > 1 ? (
+                          <>
+                            <span className="rounded-lg bg-ink-well px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-800">
+                              {g.sizeFamilyBase}
                             </span>
-                          );
-                        })}
-                        {!isExpanded && g.requests.length > 4 && (
-                          <button
-                            type="button"
-                            onClick={() => toggleExpandFrames(g.key)}
-                            className="rounded-lg border border-ink-border bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-cobalt"
-                          >
-                            +{g.requests.length - 4} khung
-                          </button>
+                            {g.sizeVariants.map((v) => {
+                              const vDone = v.doneFrames >= v.totalFrames && v.totalFrames > 0;
+                              return (
+                                <button
+                                  key={v.frameCode}
+                                  type="button"
+                                  onClick={() => canConfirmFrames && openConfirmGroupModal(g, v.frameCode)}
+                                  className={`rounded-lg px-1.5 py-0.5 font-mono text-[11px] font-semibold transition-colors ${
+                                    vDone
+                                      ? 'bg-emerald-100 text-emerald-900'
+                                      : 'bg-amber-50 text-amber-950 border border-amber-200 hover:bg-amber-100'
+                                  }`}
+                                >
+                                  {vDone ? '✓ ' : ''}{v.sizeTag} ({v.doneFrames}/{v.totalFrames})
+                                </button>
+                              );
+                            })}
+                          </>
+                        ) : (
+                          <>
+                            {visibleReqs.map((req) => {
+                              const reqDone = req.status === 'DA_XONG';
+                              return (
+                                <span
+                                  key={req.id}
+                                  className={`max-w-full truncate rounded-lg px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
+                                    reqDone
+                                      ? 'bg-emerald-100 text-emerald-900'
+                                      : 'bg-ink-well text-slate-800'
+                                  }`}
+                                >
+                                  {reqDone ? '✓ ' : ''}
+                                  {req.groupSize}
+                                </span>
+                              );
+                            })}
+                            {!isExpanded && uniqueFrameReqs.length > 4 && (
+                              <button
+                                type="button"
+                                onClick={() => toggleExpandFrames(g.key)}
+                                className="rounded-lg border border-ink-border bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-cobalt"
+                              >
+                                +{uniqueFrameReqs.length - 4} khung
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
 
@@ -1605,23 +1752,49 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                               )}
                             </div>
                             <div className="flex flex-wrap gap-1">
-                              {visibleReqs.map((req) => {
-                                const reqDone = req.status === 'DA_XONG';
-                                return (
-                                  <span
-                                    key={req.id}
-                                    title={req.groupSize}
-                                    className={`max-w-full truncate rounded-lg px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
-                                      reqDone
-                                        ? 'bg-emerald-100 text-emerald-900'
-                                        : 'bg-ink-well text-slate-800'
-                                    }`}
-                                  >
-                                    {reqDone ? '✓ ' : ''}
-                                    {req.groupSize}
+                              {g.sizeVariants.length > 1 ? (
+                                <>
+                                  <span className="rounded-lg bg-ink-well px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-800">
+                                    {g.sizeFamilyBase}
                                   </span>
-                                );
-                              })}
+                                  {g.sizeVariants.map((v) => {
+                                    const vDone = v.doneFrames >= v.totalFrames && v.totalFrames > 0;
+                                    return (
+                                      <button
+                                        key={v.frameCode}
+                                        type="button"
+                                        title={`Bấm để duyệt riêng ${v.frameCode}`}
+                                        onClick={() => canConfirmFrames && openConfirmGroupModal(g, v.frameCode)}
+                                        className={`rounded-lg px-1.5 py-0.5 font-mono text-[11px] font-semibold transition-colors ${
+                                          vDone
+                                            ? 'bg-emerald-100 text-emerald-900'
+                                            : 'border border-amber-200 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                                        }`}
+                                      >
+                                        {vDone ? '✓ ' : ''}{v.sizeTag} ({v.doneFrames}/{v.totalFrames})
+                                      </button>
+                                    );
+                                  })}
+                                </>
+                              ) : (
+                                visibleReqs.map((req) => {
+                                  const reqDone = req.status === 'DA_XONG';
+                                  return (
+                                    <span
+                                      key={req.id}
+                                      title={req.groupSize}
+                                      className={`max-w-full truncate rounded-lg px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
+                                        reqDone
+                                          ? 'bg-emerald-100 text-emerald-900'
+                                          : 'bg-ink-well text-slate-800'
+                                      }`}
+                                    >
+                                      {reqDone ? '✓ ' : ''}
+                                      {req.groupSize}
+                                    </span>
+                                  );
+                                })
+                              )}
                             </div>
                           </td>
                           <td className="px-3 py-2.5 text-right align-middle">
@@ -1723,7 +1896,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               <div className="min-w-0">
                 <h2 id="confirm-frames-title" className="flex flex-wrap items-center gap-2 text-sm font-bold text-ink-charcoal">
                   <FeatureIcon name="inspection" size="section" />
-                  <span>Kiểm &amp; duyệt khung ({confirmingGroup.styleCodes.length > 1 ? confirmingGroup.sharedFrameCode : confirmingGroup.styleCode})</span>
+                  <span>Kiểm &amp; duyệt khung ({confirmingGroup.sizeFamilyBase || (confirmingGroup.styleCodes.length > 1 ? confirmingGroup.sharedFrameCode : confirmingGroup.styleCode)})</span>
                   <span className="rounded-full bg-ink-cobalt-soft px-2 py-0.5 text-[11px] font-bold text-ink-cobalt">
                     {confirmingGroup.machineTech}
                   </span>
@@ -1773,6 +1946,43 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 <X size={18} aria-hidden="true" />
               </button>
             </div>
+
+            {confirmingGroup.sizeVariants.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-ink-border bg-amber-50/50 px-4 py-2 text-xs">
+                <span className="font-semibold text-amber-950">Chọn size cần duyệt:</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedConfirmSize('ALL')}
+                  className={`rounded-lg px-2 py-1 font-mono text-[11px] font-bold transition-colors ${
+                    selectedConfirmSize === 'ALL'
+                      ? 'bg-ink-cobalt text-white'
+                      : 'border border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
+                  }`}
+                >
+                  Tất cả ({confirmingGroup.sizeVariants.length} size)
+                </button>
+                {confirmingGroup.sizeVariants.map((v) => {
+                  const vDone = v.doneFrames >= v.totalFrames && v.totalFrames > 0;
+                  const active = selectedConfirmSize === v.frameCode;
+                  return (
+                    <button
+                      key={v.frameCode}
+                      type="button"
+                      onClick={() => setSelectedConfirmSize(v.frameCode)}
+                      className={`rounded-lg px-2 py-1 font-mono text-[11px] font-bold transition-colors ${
+                        active
+                          ? 'bg-ink-cobalt text-white'
+                          : vDone
+                            ? 'bg-emerald-100 text-emerald-900'
+                            : 'border border-amber-300 bg-white text-amber-950 hover:bg-amber-100'
+                      }`}
+                    >
+                      {vDone ? '✓ ' : ''}{v.sizeTag} ({v.doneFrames}/{v.totalFrames})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper px-4 py-2.5 text-xs">
               <span className="font-semibold text-ink-charcoal">
