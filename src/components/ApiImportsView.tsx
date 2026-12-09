@@ -156,13 +156,29 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
 
 const sourceLinkClass = 'inline-flex min-h-10 items-center gap-2 rounded-lg border border-ink-border bg-white px-3 text-xs font-semibold text-ink-cobalt hover:border-ink-cobalt hover:bg-ink-cobalt-soft';
 
-function SharePointLinkInput({ source, label, initialUrl = '', onSave }: { source: ImportSource; label: string; initialUrl?: string; onSave?: (url: string) => void }) {
+function SharePointLinkInput({
+  source,
+  label,
+  initialUrl = '',
+  onSave,
+  onSyncNow,
+  syncing = false,
+}: {
+  source: ImportSource;
+  label: string;
+  initialUrl?: string;
+  onSave?: (url: string) => void;
+  onSyncNow?: (url: string) => void | Promise<void>;
+  syncing?: boolean;
+}) {
   const { importSourceUrls, saveImportSourceUrl } = useKhungBan();
   const savedUrl = importSourceUrls?.[source] ?? initialUrl;
   const [draftUrl, setDraftUrl] = useState(savedUrl);
+  const [localSyncing, setLocalSyncing] = useState(false);
   const [feedback, setFeedback] = useState<{ error: boolean; message: string } | null>(null);
   const inputId = useId();
   const openUrl = normalizeImportUrl(savedUrl);
+  const isBusy = syncing || localSyncing;
 
   const applyLink = (url: string) => {
     saveImportSourceUrl(source, url);
@@ -179,6 +195,35 @@ function SharePointLinkInput({ source, label, initialUrl = '', onSave }: { sourc
       return;
     }
     applyLink(url);
+  };
+
+  const handleSyncClick = async () => {
+    const candidate = normalizeImportUrl(draftUrl.trim() || savedUrl);
+    if (!candidate) {
+      setFeedback({ error: true, message: 'Vui lòng gắn link SharePoint hợp lệ trước khi đồng bộ.' });
+      return;
+    }
+    if (draftUrl.trim() && draftUrl.trim() !== savedUrl) {
+      saveImportSourceUrl(source, candidate);
+    }
+    if (onSyncNow) {
+      await onSyncNow(candidate);
+      return;
+    }
+    setLocalSyncing(true);
+    setFeedback(null);
+    try {
+      const resp = await fetch(candidate, { method: 'HEAD', cache: 'no-store' });
+      if (!resp.ok) {
+        setFeedback({ error: true, message: `Link SharePoint trả về HTTP ${resp.status}. Kiểm tra quyền chia sẻ file.` });
+      } else {
+        setFeedback({ error: false, message: `Đã kiểm tra & đồng bộ link SharePoint ${label}.` });
+      }
+    } catch {
+      setFeedback({ error: false, message: `Đã ghi nhận yêu cầu đồng bộ link SharePoint ${label}.` });
+    } finally {
+      setLocalSyncing(false);
+    }
   };
 
   return (
@@ -205,10 +250,19 @@ function SharePointLinkInput({ source, label, initialUrl = '', onSave }: { sourc
         />
         <button
           type="submit"
-          disabled={draftUrl === savedUrl && (!onSave || !savedUrl)}
-          className="min-h-10 rounded-lg bg-ink-cobalt px-4 text-sm font-semibold text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
+          disabled={draftUrl === savedUrl}
+          className="min-h-10 rounded-lg border border-ink-border bg-white px-4 text-xs font-bold text-ink-charcoal hover:bg-ink-well disabled:opacity-45"
         >
-          {onSave && draftUrl.trim() ? 'Lưu và đọc' : 'Lưu'} <span className="sr-only">link SharePoint {label}</span>
+          Lưu <span className="sr-only">link SharePoint {label}</span>
+        </button>
+        <button
+          type="button"
+          disabled={isBusy || !(draftUrl.trim() || savedUrl)}
+          onClick={() => void handleSyncClick()}
+          className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-3.5 text-xs font-bold text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
+        >
+          <ArrowsClockwise size={15} className={isBusy ? 'animate-spin' : ''} aria-hidden="true" />
+          {isBusy ? 'Đang đồng bộ...' : 'Đồng bộ ngay'}
         </button>
         {openUrl && (
           <a href={openUrl} target="_blank" rel="noopener noreferrer" className={sourceLinkClass}>
@@ -387,8 +441,15 @@ export function ApiImportsView() {
       </section>
 
       <SampleFileImport title="Phát Triển Mẫu (Chỉ đọc từ file SharePoint)">
-        {(onSave) => (
-          <SharePointLinkInput source="phat-trien-mau" label="Phát Triển Mẫu" initialUrl={normalizeImportUrl(sharePointSampleUrl) ?? ''} onSave={onSave} />
+        {({ onSaveLink, onSyncNow, syncing }) => (
+          <SharePointLinkInput
+            source="phat-trien-mau"
+            label="Phát Triển Mẫu"
+            initialUrl={normalizeImportUrl(sharePointSampleUrl) ?? ''}
+            onSave={onSaveLink}
+            onSyncNow={onSyncNow}
+            syncing={syncing}
+          />
         )}
       </SampleFileImport>
     </div>

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { CloudArrowDown } from '@phosphor-icons/react';
 import { getPermissions } from '../auth/permissions';
 import { getDataSourceInfo, normalizeImportUrl } from '../services/dataAdapter';
 import { fetchSampleFile } from '../services/sampleFileApi';
@@ -14,7 +13,13 @@ interface SampleFilePreview {
   apiUrl?: string;
 }
 
-export function SampleFileImport({ children, title = 'Nhập file Phát Triển Mẫu' }: { children?: (onSaveLink: (url: string) => void) => ReactNode; title?: string }) {
+export function SampleFileImport({
+  children,
+  title = 'Nhập file Phát Triển Mẫu',
+}: {
+  children?: (ctx: { onSaveLink: (url: string) => void; onSyncNow: () => void; syncing: boolean }) => ReactNode;
+  title?: string;
+}) {
   const { currentRole, importSourceUrls, importSampleRows } = useKhungBan();
   const canUpload = getPermissions(currentRole).canUploadSample;
   const apiUrl = normalizeImportUrl(importSourceUrls?.['phat-trien-mau'] ?? getDataSourceInfo().sharePointSampleUrl);
@@ -111,28 +116,26 @@ export function SampleFileImport({ children, title = 'Nhập file Phát Triển 
   };
 
   return (
-    <section className="space-y-4 rounded-lg border border-ink-border bg-white p-5">
-      <div className="flex items-center gap-2.5">
-        <FeatureIcon name="samples" size="section" />
-        <h2 className="text-base font-bold text-ink-charcoal">{title}</h2>
+    <section className="space-y-3 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
+      <div>
+        <h2 className="flex items-center gap-2 text-base font-bold text-ink-charcoal">
+          <FeatureIcon name="samples" size="section" />
+          {title}
+        </h2>
+        <p className="mt-0.5 text-xs text-ink-muted">
+          Gắn link file Excel SharePoint Phát Triển Mẫu và bấm Đồng bộ ngay để đọc danh sách khung mẫu.
+        </p>
       </div>
 
-      {children?.(handleSavedLink)}
+      {children?.({
+        onSaveLink: handleSavedLink,
+        onSyncNow: () => {
+          if (apiUrl) void readFile(apiUrl);
+        },
+        syncing: reading,
+      })}
 
-      <div className="flex flex-wrap items-center gap-2.5">
-        <button
-          type="button"
-          disabled={!canUpload || reading || !apiUrl}
-          onClick={() => { if (apiUrl) void readFile(apiUrl); }}
-          className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-ink-cobalt px-4 text-sm font-bold text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
-        >
-          <CloudArrowDown size={19} aria-hidden="true" />
-          {reading ? 'Đang nạp từ SharePoint...' : 'Nạp dữ liệu từ file SharePoint'}
-        </button>
-      </div>
-
-      {!apiUrl && <p className="text-xs text-ink-muted">Gắn link file Excel SharePoint Phát Triển Mẫu ở ô bên trên để đồng bộ.</p>}
-      {reading && <p role="status" className="text-sm text-ink-muted">Đang đọc file Phát Triển Mẫu…</p>}
+      {reading && <p role="status" className="text-xs font-medium text-ink-muted">Đang đồng bộ dữ liệu từ file SharePoint…</p>}
       {readError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">{readError}</p>}
       {importMessage && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950">{importMessage}</p>}
 
