@@ -127,6 +127,9 @@ export interface DisposalRequest {
   artworkCode: string;
   groupSize: string;
   colorLayer: string;
+  machineTech?: string;
+  frameSize?: string;
+  framesCount?: number;
   condition: FrameCondition;
   reason: string;
   requestedBy: string;
@@ -150,6 +153,20 @@ export interface DisposalRequest {
   executedBy?: string;
   executedAt?: string;
   executionNote?: string;
+}
+
+export interface FrameShortageAlert {
+  id: string;
+  machineTech: string;
+  frameSize: string;
+  quantityNeeded: number;
+  approvedFrames: number;
+  note?: string;
+  reportedBy: string;
+  reportedAt: string;
+  status: 'OPEN' | 'RESOLVED';
+  resolvedAt?: string;
+  resolvedBy?: string;
 }
 
 export type NotificationSeverity = 'INFO' | 'WARNING' | 'CRITICAL' | 'SUCCESS';

@@ -99,6 +99,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
     dayLoadSummaries,
     requests,
     disposals,
+    shortageAlerts,
     demands,
     settings,
     importSourceUrls,
@@ -147,6 +148,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
   const pendingDisposals = disposals.filter(
     (d) => d.status === 'CHO_DUYET_NG' || d.status === 'CHO_DUYET_OK' || d.status === 'DA_DUYET_CHO_HUY'
   );
+  const openShortageAlerts = shortageAlerts.filter((a) => a.status === 'OPEN');
   const canhKhungDisposals = [...awaitingStripDisposals, ...pendingOkDisposals, ...pendingNgDisposals];
   const sxDisposals = [...awaitingStripDisposals, ...pendingNgDisposals.filter((d) => d.requestedRole === 'SX_LEAD')];
 
@@ -695,6 +697,40 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
           </div>
         ))}
       </section>
+
+      {/* PLANNER: Active Frame Shortage Alerts from Screen Room */}
+      {currentRole === 'PLANNER' && openShortageAlerts.length > 0 && (
+        <section className="overflow-hidden rounded-xl border border-red-300 bg-red-50/70 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-red-200 px-4 py-3">
+            <div className="flex items-center gap-2 text-sm font-bold text-red-900">
+              <WarningOctagon size={18} weight="fill" className="text-red-600 shrink-0" aria-hidden="true" />
+              Phòng bản báo thiếu khung ({openShortageAlerts.length}) - cần lọc kho &amp; đề xuất hủy khung
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('disposal')}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700"
+            >
+              Lọc kho &amp; đề xuất hủy <ArrowRight size={13} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="divide-y divide-red-200/70 bg-white">
+            {openShortageAlerts.map((a) => (
+              <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono font-bold text-red-700">{a.id}</span>
+                  <span className="rounded-full bg-ink-cobalt-soft px-2 py-0.5 font-bold text-ink-cobalt">{a.machineTech}</span>
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono font-bold text-ink-charcoal">KT: {a.frameSize}</span>
+                  <span className="font-semibold text-red-800">
+                    Thiếu {Math.max(0, a.quantityNeeded - a.approvedFrames)}/{a.quantityNeeded} khung
+                  </span>
+                </div>
+                <span className="text-ink-muted">{a.reportedAt}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* CANH_KHUNG_LEAD: Urgent Frame Alerts from Production right at the top */}
       {currentRole === 'CANH_KHUNG_LEAD' && (

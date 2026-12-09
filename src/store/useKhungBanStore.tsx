@@ -6,6 +6,7 @@ import {
   DemandOrder,
   DisposalRequest,
   FrameCondition,
+  FrameShortageAlert,
   ImportSource,
   OkReorderDecision,
   PrepRequest,
@@ -49,6 +50,7 @@ export interface KhungBanState {
   demands: DemandOrder[];
   requests: PrepRequest[];
   disposals: DisposalRequest[];
+  shortageAlerts: FrameShortageAlert[];
   notifications: AppNotification[];
   auditLogs: AuditLogEntry[];
   importSourceUrls?: Partial<Record<ImportSource, string>>;
@@ -113,7 +115,28 @@ interface KhungBanContextValue extends KhungBanState {
     note?: string;
   }) => void;
   // F-KB-06: Disposal & Frame shortage alert
-  reportFrameShortageToPlanner: (note?: string) => void;
+  reportFrameShortageToPlanner: (params: {
+    machineTech: string;
+    frameSize: string;
+    quantityNeeded: number;
+    note?: string;
+  }) => void;
+  approveShortageProposal: (
+    alertId: string,
+    proposals: Array<{
+      disposalId?: string;
+      styleCode: string;
+      customer: string;
+      artworkCode: string;
+      groupSize: string;
+      colorLayer: string;
+      machineTech: string;
+      frameSize: string;
+      framesCount: number;
+      lastRunDate: string;
+    }>
+  ) => void;
+  resolveShortageAlert: (alertId: string) => void;
   createDisposalRequest: (params: {
     styleCode: string;
     customer: string;
@@ -200,6 +223,7 @@ function loadInitialState(): KhungBanState {
     demands: INITIAL_DEMANDS,
     requests: INITIAL_REQUESTS,
     disposals: INITIAL_DISPOSALS,
+    shortageAlerts: [],
     notifications: INITIAL_NOTIFICATIONS,
     auditLogs: INITIAL_AUDIT_LOGS,
     importSourceUrls: {
@@ -567,6 +591,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       demands: INITIAL_DEMANDS,
       requests: INITIAL_REQUESTS,
       disposals: INITIAL_DISPOSALS,
+      shortageAlerts: [],
       notifications: INITIAL_NOTIFICATIONS,
       auditLogs: INITIAL_AUDIT_LOGS,
     });
@@ -1404,21 +1429,35 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
-  const reportFrameShortageToPlanner = (note?: string) => {
-    const cleanNote = note?.trim();
+  const reportFrameShortageToPlanner: KhungBanContextValue['reportFrameShortageToPlanner'] = (params) => {
+    const qty = Math.max(1, Math.round(params.quantityNeeded || 1));
+    const tech = params.machineTech.trim() || 'Chưa chọn công nghệ';
+    const size = params.frameSize.trim() || 'Chuẩn';
+    const cleanNote = params.note?.trim();
+    const id = `SHRT-${Math.floor(100 + Math.random() * 899)}`;
+
     setState((prev) => {
+      const alert: FrameShortageAlert = {
+        id,
+        machineTech: tech,
+        frameSize: size,
+        quantityNeeded: qty,
+        approvedFrames: 0,
+        note: cleanNote,
+        reportedBy: ROLES[prev.currentRole].userName,
+        reportedAt: nowStr(),
+        status: 'OPEN',
+      };
       const extra = pushLogAndNotif(
         prev,
         {
           action: 'Báo động thiếu khung nhôm',
-          entity: 'Phòng căng khung -> Kế hoạch',
-          detail: cleanNote
-            ? `Báo thiếu khung nhôm cần Kế hoạch duyệt hủy khung cũ: ${cleanNote}`
-            : 'Báo thiếu khung nhôm trống để căng khung mới, đề nghị Kế hoạch sắp xếp duyệt hủy khung cũ.',
+          entity: `${id} / ${tech} · ${size}`,
+          detail: `Phòng bản cần bổ sung ${qty} khung (${tech}, KT ${size})${cleanNote ? ` - ${cleanNote}` : ''}. Đề nghị Kế hoạch lọc kho khung và duyệt hủy khung cũ.`,
         },
         {
-          title: 'BÁO ĐỘNG THIẾU KHUNG NHÔM - CẦN DUYỆT HỦY KHUNG',
-          message: `${ROLES[prev.currentRole].userName} báo thiếu khung trống để chụp khung mới${cleanNote ? ` (${cleanNote})` : ''}. Đề nghị Kế hoạch kiểm tra mục Duyệt hủy khung để giải phóng khung nhôm ngay.`,
+          title: `THIẾU ${qty} KHUNG (${tech} · ${size})`,
+          message: `${ROLES[prev.currentRole].userName} báo thiếu ${qty} khung công nghệ ${tech}, kích thước ${size}${cleanNote ? ` (${cleanNote})` : ''}. Vào mục Duyệt hủy khung để lọc và đề xuất hủy đủ ${qty} khung.`,
           severity: 'CRITICAL',
           targetRoles: ['PLANNER', 'MANAGER', 'ADMIN'],
           category: 'DISPOSAL',
@@ -1426,13 +1465,121 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       );
       return {
         ...prev,
+        shortageAlerts: [alert, ...(prev.shortageAlerts ?? [])],
         ...extra,
       };
     });
   };
 
+  const approveShortageProposal: KhungBanContextValue['approveShortageProposal'] = (alertId, proposals) => {
+    if (proposals.length === 0) return;
+    setState((prev) => {
+      const targetAlert = (prev.shortageAlerts ?? []).find((a) => a.id === alertId);
+      if (!targetAlert) return prev;
+
+      const existingIds = new Set(proposals.map((p) => p.disposalId).filter(Boolean) as string[]);
+      let addedFrames = 0;
+
+      const updatedDisposals = prev.disposals.map((d) => {
+        if (!existingIds.has(d.id)) return d;
+        const matched = proposals.find((p) => p.disposalId === d.id);
+        addedFrames += matched?.framesCount ?? d.framesCount ?? 1;
+        return {
+          ...d,
+          status: 'DA_DUYET_CHO_HUY' as const,
+          okDecision: 'KHONG_REORDER_HUY' as const,
+          machineTech: d.machineTech || matched?.machineTech || targetAlert.machineTech,
+          frameSize: d.frameSize || matched?.frameSize || targetAlert.frameSize,
+          approvedBy: ROLES[prev.currentRole].userName,
+          approvedAt: nowStr(),
+          approvalNote: `Kế hoạch đề xuất hủy theo báo thiếu ${targetAlert.id} (${targetAlert.machineTech} · ${targetAlert.frameSize}).`,
+        };
+      });
+
+      const newDisposals: DisposalRequest[] = [];
+      for (const p of proposals) {
+        if (p.disposalId) continue;
+        addedFrames += p.framesCount;
+        newDisposals.push({
+          id: `HUY-${Math.floor(100 + Math.random() * 899)}`,
+          styleCode: p.styleCode,
+          customer: p.customer,
+          artworkCode: p.artworkCode,
+          groupSize: p.groupSize,
+          colorLayer: p.colorLayer,
+          machineTech: p.machineTech,
+          frameSize: p.frameSize,
+          framesCount: p.framesCount,
+          condition: 'OK',
+          reason: `Kế hoạch lọc kho khung (${p.machineTech} · ${p.frameSize}) đề xuất hủy bổ sung cho ${targetAlert.id}`,
+          requestedBy: ROLES[prev.currentRole].userName,
+          requestedRole: prev.currentRole,
+          requestedAt: nowStr(),
+          status: 'DA_DUYET_CHO_HUY',
+          lastRunDate: p.lastRunDate || 'Quá 3 tháng',
+          openPOs: [],
+          reorderForecast3M: 'Kế hoạch xác nhận thu hồi khung nhôm',
+          autoSuggested: true,
+          approvedBy: ROLES[prev.currentRole].userName,
+          approvedAt: nowStr(),
+          okDecision: 'KHONG_REORDER_HUY',
+          approvalNote: `Đề xuất hủy đủ khung cho yêu cầu ${targetAlert.id}.`,
+        });
+      }
+
+      const nextApprovedTotal = targetAlert.approvedFrames + addedFrames;
+      const isResolved = nextApprovedTotal >= targetAlert.quantityNeeded;
+      const shortageAlerts = (prev.shortageAlerts ?? []).map((a) =>
+        a.id !== alertId
+          ? a
+          : {
+              ...a,
+              approvedFrames: nextApprovedTotal,
+              status: isResolved ? ('RESOLVED' as const) : ('OPEN' as const),
+              resolvedAt: isResolved ? nowStr() : a.resolvedAt,
+              resolvedBy: isResolved ? ROLES[prev.currentRole].userName : a.resolvedBy,
+            }
+      );
+
+      const extra = pushLogAndNotif(
+        prev,
+        {
+          action: 'Kế hoạch đề xuất hủy khung bổ sung',
+          entity: `${targetAlert.id} (${targetAlert.machineTech} · ${targetAlert.frameSize})`,
+          detail: `Đã duyệt hủy ${addedFrames} khung (tổng ${nextApprovedTotal}/${targetAlert.quantityNeeded} khung) để Phòng bản gỡ bản thu hồi khung nhôm.`,
+        },
+        {
+          title: `Đã duyệt hủy ${addedFrames} khung (${targetAlert.machineTech} · ${targetAlert.frameSize})`,
+          message: `Kế hoạch đã đề xuất & duyệt hủy ${addedFrames} khung (${nextApprovedTotal}/${targetAlert.quantityNeeded}). Phòng bản có thể gỡ bản thu hồi khung nhôm ngay.`,
+          severity: 'SUCCESS',
+          targetRoles: ['CANH_KHUNG_LEAD', 'SX_LEAD'],
+          category: 'DISPOSAL',
+        }
+      );
+
+      return {
+        ...prev,
+        disposals: [...newDisposals, ...updatedDisposals],
+        shortageAlerts,
+        ...extra,
+      };
+    });
+  };
+
+  const resolveShortageAlert = (alertId: string) => {
+    setState((prev) => ({
+      ...prev,
+      shortageAlerts: (prev.shortageAlerts ?? []).map((a) =>
+        a.id !== alertId
+          ? a
+          : { ...a, status: 'RESOLVED' as const, resolvedAt: nowStr(), resolvedBy: ROLES[prev.currentRole].userName }
+      ),
+    }));
+  };
+
   const value: KhungBanContextValue = {
     ...state,
+    shortageAlerts: state.shortageAlerts ?? [],
     setCurrentRole,
     resetDemoData,
     dayLoadSummaries,
@@ -1448,6 +1595,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     updateSettings,
     createAdHocRequest,
     reportFrameShortageToPlanner,
+    approveShortageProposal,
+    resolveShortageAlert,
     createDisposalRequest,
     approveNgDisposal,
     decideOkDisposal,

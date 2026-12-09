@@ -9,22 +9,50 @@ import {
   X,
   Recycle,
   XCircle,
+  CheckSquare,
+  Square,
+  FunnelSimple,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
-import { formatVnDateFull } from '../data/seedData';
+import { formatVnDateFull, getMachineTechnologies } from '../data/seedData';
 import { FeatureIcon } from './FeatureIcon';
-import { FrameCondition } from '../types/khungban';
+import { FrameCondition, FrameShortageAlert } from '../types/khungban';
 import { getPermissions } from '../auth/permissions';
+
+interface ShortageCandidate {
+  key: string;
+  disposalId?: string;
+  styleCode: string;
+  customer: string;
+  artworkCode: string;
+  groupSize: string;
+  colorLayer: string;
+  machineTech: string;
+  frameSize: string;
+  framesCount: number;
+  lastRunDate: string;
+  monthsInactive: number;
+  matchScore: number; // 2 = exact tech + size, 1 = same tech, 0 = other
+  sourceLabel: string;
+}
 
 export const DisposalView: React.FC = () => {
   const {
     currentRole,
+    demands,
     disposals,
+    shortageAlerts,
     createDisposalRequest,
     approveNgDisposal,
     decideOkDisposal,
     executeDisposalByWarehouse,
+    approveShortageProposal,
+    resolveShortageAlert,
   } = useKhungBan();
+
+  const [activeAlertId, setActiveAlertId] = useState<string | null>(null);
+  const [selectedCandidateKeys, setSelectedCandidateKeys] = useState<Record<string, boolean>>({});
+  const [proposalFeedback, setProposalFeedback] = useState<string | null>(null);
 
   const [showCreate, setShowCreate] = useState(false);
   const [styleCode, setStyleCode] = useState('');
@@ -44,6 +72,90 @@ export const DisposalView: React.FC = () => {
   const canApproveNG = perms.canApproveNgDisposal;
   const canApproveOK = perms.canApproveOkDisposal;
   const canExecute = perms.canExecuteDisposal;
+
+  const openShortageAlerts = shortageAlerts.filter((a) => a.status === 'OPEN');
+
+  const buildShortageCandidates = (alert: FrameShortageAlert): ShortageCandidate[] => {
+    const targetTech = alert.machineTech.toLowerCase();
+    const targetSize = alert.frameSize.toLowerCase();
+    const list: ShortageCandidate[] = [];
+
+    // 1. Existing pending OK disposals without open POs
+    for (const d of disposals) {
+      if ((d.status !== 'CHO_DUYET_OK' && d.status !== 'CHO_DUYET_NG') || d.openPOs.length > 0) continue;
+      const dTech = d.machineTech || 'Chưa phân loại';
+      const dSize = d.frameSize || alert.frameSize;
+      const techMatch = dTech.toLowerCase().includes(targetTech) || targetTech.includes(dTech.toLowerCase());
+      const sizeMatch = dSize.toLowerCase() === targetSize;
+      list.push({
+        key: `DISP:${d.id}`,
+        disposalId: d.id,
+        styleCode: d.styleCode,
+        customer: d.customer,
+        artworkCode: d.artworkCode,
+        groupSize: d.groupSize,
+        colorLayer: d.colorLayer,
+        machineTech: dTech,
+        frameSize: dSize,
+        framesCount: d.framesCount ?? 1,
+        lastRunDate: d.lastRunDate,
+        monthsInactive: d.monthsInactive ?? 3,
+        matchScore: techMatch && sizeMatch ? 2 : techMatch ? 1 : 0,
+        sourceLabel: d.condition === 'NG' ? 'Phiếu NG chờ duyệt' : 'Kho khung OK quá 3T',
+      });
+    }
+
+    // 2. Existing warehouse frames from demands (matched by printing technology)
+    for (const dm of demands) {
+      const techs = getMachineTechnologies(dm.machine);
+      const techMatch = techs.some((t) => t.toLowerCase() === targetTech || t.toLowerCase().includes(targetTech));
+      for (const gs of dm.groupSizes) {
+        if (gs.inspectionStatus !== 'DU_KHUNG') continue;
+        const alreadyInDisposals = disposals.some(
+          (d) => d.styleCode === dm.styleCode && d.groupSize === gs.groupSize && d.status !== 'TU_CHOI_GIU_KHUNG'
+        );
+        if (alreadyInDisposals) continue;
+        const framesCount = Math.max(1, gs.framesRequired || gs.colorLayers.length || 1);
+        list.push({
+          key: `WH:${dm.id}:${gs.id}`,
+          styleCode: dm.styleCode,
+          customer: dm.customer,
+          artworkCode: dm.artworkCode,
+          groupSize: gs.groupSize,
+          colorLayer: gs.colorLayers.slice(0, 3).join(', ') || `${framesCount} khung`,
+          machineTech: techMatch ? alert.machineTech : techs[0],
+          frameSize: alert.frameSize,
+          framesCount,
+          lastRunDate: dm.productionDate || 'Lưu kho',
+          monthsInactive: 3,
+          matchScore: techMatch ? 2 : 0,
+          sourceLabel: 'Kho khung hiện có',
+        });
+      }
+    }
+
+    return list.sort(
+      (a, b) =>
+        b.matchScore - a.matchScore ||
+        b.monthsInactive - a.monthsInactive ||
+        a.lastRunDate.localeCompare(b.lastRunDate)
+    );
+  };
+
+  const openShortageShortlist = (alert: FrameShortageAlert) => {
+    const candidates = buildShortageCandidates(alert);
+    const remaining = Math.max(1, alert.quantityNeeded - alert.approvedFrames);
+    const preselected: Record<string, boolean> = {};
+    let acc = 0;
+    for (const c of candidates) {
+      if (acc >= remaining) break;
+      preselected[c.key] = true;
+      acc += c.framesCount;
+    }
+    setActiveAlertId(alert.id);
+    setSelectedCandidateKeys(preselected);
+    setProposalFeedback(null);
+  };
 
   const autoSuggestedOkList = disposals.filter(
     (d) => d.condition === 'OK' && d.autoSuggested && d.status === 'CHO_DUYET_OK'
@@ -119,6 +231,164 @@ export const DisposalView: React.FC = () => {
           </button>
         )}
       </div>
+
+      {/* Active Frame Shortage Alerts from Screen Room -> Planner Auto-Shortlist */}
+      {openShortageAlerts.length > 0 && (
+        <section className="space-y-3 rounded-xl border border-red-300 bg-red-50/60 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-bold text-red-900">
+              <WarningOctagon size={18} weight="fill" className="text-red-600 shrink-0" aria-hidden="true" />
+              Phòng bản báo thiếu khung ({openShortageAlerts.length} yêu cầu đang mở)
+            </div>
+            <span className="text-xs font-medium text-red-800">
+              Kế hoạch lọc kho khung theo đúng công nghệ &amp; kích thước để đề xuất hủy đủ số lượng
+            </span>
+          </div>
+
+          {proposalFeedback && (
+            <div role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900">
+              {proposalFeedback}
+            </div>
+          )}
+
+          <div className="space-y-3">
+            {openShortageAlerts.map((alert) => {
+              const remaining = Math.max(0, alert.quantityNeeded - alert.approvedFrames);
+              const isOpen = activeAlertId === alert.id;
+              const candidates = isOpen ? buildShortageCandidates(alert) : [];
+              const selectedList = candidates.filter((c) => Boolean(selectedCandidateKeys[c.key]));
+              const selectedFramesTotal = selectedList.reduce((s, c) => s + c.framesCount, 0);
+
+              return (
+                <div key={alert.id} className="overflow-hidden rounded-xl border border-red-200 bg-white">
+                  <div className="flex flex-col gap-2.5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-red-700">{alert.id}</span>
+                        <span className="rounded-full bg-ink-cobalt-soft px-2.5 py-0.5 text-xs font-bold text-ink-cobalt">
+                          {alert.machineTech}
+                        </span>
+                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-mono text-xs font-bold text-ink-charcoal">
+                          KT: {alert.frameSize}
+                        </span>
+                        <span className="rounded-full bg-red-100 px-2.5 py-0.5 font-mono text-xs font-bold text-red-800">
+                          Cần {alert.quantityNeeded} khung (đã duyệt {alert.approvedFrames}/{alert.quantityNeeded})
+                        </span>
+                      </div>
+                      <div className="text-xs text-ink-muted">
+                        Báo bởi {alert.reportedBy} lúc {alert.reportedAt}
+                        {alert.note ? ` · ${alert.note}` : ''}
+                      </div>
+                    </div>
+
+                    {canApproveOK && (
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => (isOpen ? setActiveAlertId(null) : openShortageShortlist(alert))}
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-ink-cobalt px-3.5 py-1.5 text-xs font-bold text-white hover:bg-ink-cobalt-hover"
+                        >
+                          <FunnelSimple size={15} weight="bold" aria-hidden="true" />
+                          {isOpen ? 'Thu gọn danh sách' : `Lọc kho & đề xuất đủ ${remaining} khung`}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => resolveShortageAlert(alert.id)}
+                          className="inline-flex min-h-[38px] items-center rounded-lg border border-ink-border bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-ink-well"
+                        >
+                          Đóng
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {isOpen && canApproveOK && (
+                    <div className="border-t border-ink-border bg-ink-paper/60 p-3.5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-ink-charcoal">
+                          Kho khung đã sắp xếp ưu tiên theo <strong>{alert.machineTech}</strong> · <strong>{alert.frameSize}</strong>:
+                          đang chọn{' '}
+                          <strong className={`font-mono ${selectedFramesTotal >= remaining ? 'text-emerald-700' : 'text-amber-800'}`}>
+                            {selectedFramesTotal}/{remaining} khung
+                          </strong>
+                        </span>
+                        <button
+                          type="button"
+                          disabled={selectedList.length === 0}
+                          onClick={() => {
+                            approveShortageProposal(alert.id, selectedList);
+                            setProposalFeedback(
+                              `Đã duyệt & đề xuất hủy ${selectedFramesTotal} khung (${alert.machineTech} · ${alert.frameSize}) gửi Phòng bản gỡ bản thu hồi.`
+                            );
+                            setActiveAlertId(null);
+                          }}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-45"
+                        >
+                          <CheckCircle size={15} weight="fill" aria-hidden="true" />
+                          Duyệt đề xuất hủy ({selectedFramesTotal} khung)
+                        </button>
+                      </div>
+
+                      {candidates.length === 0 ? (
+                        <div className="rounded-lg border border-dashed border-ink-border bg-white p-4 text-center text-xs text-ink-muted">
+                          Chưa tìm thấy khung trống phù hợp trong danh sách hủy/kho hiện tại.
+                        </div>
+                      ) : (
+                        <div className="max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-ink-border bg-white">
+                          {candidates.map((c) => {
+                            const checked = Boolean(selectedCandidateKeys[c.key]);
+                            return (
+                              <button
+                                key={c.key}
+                                type="button"
+                                aria-pressed={checked}
+                                onClick={() =>
+                                  setSelectedCandidateKeys((prev) => ({
+                                    ...prev,
+                                    [c.key]: !prev[c.key],
+                                  }))
+                                }
+                                className={`flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-xs transition-colors ${
+                                  checked ? 'bg-emerald-50/70' : 'hover:bg-ink-paper'
+                                }`}
+                              >
+                                {checked ? (
+                                  <CheckSquare size={18} weight="fill" className="shrink-0 text-emerald-700" aria-hidden="true" />
+                                ) : (
+                                  <Square size={18} className="shrink-0 text-slate-400" aria-hidden="true" />
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-mono font-bold text-ink-charcoal">{c.styleCode}</span>
+                                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                                      {c.machineTech} · {c.frameSize}
+                                    </span>
+                                    <span className="rounded-full bg-ink-cobalt-soft px-2 py-0.5 font-mono text-[10px] font-bold text-ink-cobalt">
+                                      +{c.framesCount} khung
+                                    </span>
+                                    {c.matchScore === 2 && (
+                                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-900">
+                                        Khớp công nghệ &amp; KT
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="mt-0.5 truncate text-[11px] text-ink-muted">
+                                    {c.customer} · {c.groupSize} · {c.sourceLabel} · Chạy gần nhất: {formatVnDateFull(c.lastRunDate)}
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {autoSuggestedOkList.length > 0 && (
         <div className="flex flex-col gap-2 rounded-[2px] border border-amber-400 border-l-2 border-l-amber-600 bg-amber-50 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">

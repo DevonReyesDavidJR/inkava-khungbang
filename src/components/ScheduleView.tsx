@@ -245,6 +245,9 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
   const [search, setSearch] = useState('');
   const [techFilter, setTechFilter] = useState<string>('ALL');
   const [showShortageBar, setShowShortageBar] = useState(false);
+  const [shortageTech, setShortageTech] = useState('');
+  const [shortageSize, setShortageSize] = useState('60x80 cm');
+  const [shortageQty, setShortageQty] = useState(10);
   const [shortageNote, setShortageNote] = useState('');
   const [draftDateByReq, setDraftDateByReq] = useState<Record<string, string>>({});
   const [alertMsg, setAlertMsg] = useState<{ type: 'error' | 'warning' | 'success'; text: string } | null>(null);
@@ -542,10 +545,10 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
       </div>
 
       {showShortageBar && canConfirmFrames && (
-        <div className="ink-panel-in rounded-xl border border-amber-300 bg-amber-50 p-3.5 space-y-2.5">
+        <div className="ink-panel-in rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="text-xs sm:text-sm font-bold text-amber-950">
-              Báo động thiếu khung nhôm gửi Phòng Kế hoạch sắp xếp duyệt hủy khung
+              Báo thiếu khung nhôm gửi Phòng Kế hoạch lọc kho &amp; đề xuất hủy khung
             </div>
             <button
               type="button"
@@ -555,33 +558,85 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
               Đóng
             </button>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {['Thiếu khung Máy Oval', 'Thiếu khung Bàn dài', 'Hết khung trống trong kho - cần hủy gấp'].map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => setShortageNote(preset)}
-                className="rounded-full border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-950 hover:bg-amber-100"
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            <div>
+              <label htmlFor="shortage-tech" className="mb-1 block text-[11px] font-semibold text-amber-950">
+                Công nghệ máy in *
+              </label>
+              <select
+                id="shortage-tech"
+                value={shortageTech || activeTechOptions[0]?.[0] || 'Máy Oval'}
+                onChange={(e) => setShortageTech(e.target.value)}
+                className="h-10 w-full rounded-lg border border-amber-300 bg-white px-2.5 text-xs font-semibold text-ink-charcoal"
               >
-                {preset}
-              </button>
-            ))}
+                {Array.from(
+                  new Set([
+                    ...activeTechOptions.map(([t]) => t),
+                    'Máy Oval',
+                    'Bàn dài',
+                    'Máy xoay',
+                    'Máy in phẳng',
+                  ])
+                ).map((tech) => (
+                  <option key={tech} value={tech}>
+                    {tech}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="shortage-size" className="mb-1 block text-[11px] font-semibold text-amber-950">
+                Kích thước khung *
+              </label>
+              <select
+                id="shortage-size"
+                value={shortageSize}
+                onChange={(e) => setShortageSize(e.target.value)}
+                className="h-10 w-full rounded-lg border border-amber-300 bg-white px-2.5 font-mono text-xs font-semibold text-ink-charcoal"
+              >
+                {['40x60 cm', '50x70 cm', '60x80 cm', '70x90 cm', '80x100 cm', '100x120 cm'].map((sz) => (
+                  <option key={sz} value={sz}>
+                    {sz}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="shortage-qty" className="mb-1 block text-[11px] font-semibold text-amber-950">
+                Số lượng khung cần *
+              </label>
+              <input
+                id="shortage-qty"
+                type="number"
+                min={1}
+                max={200}
+                value={shortageQty}
+                onChange={(e) => setShortageQty(Math.max(1, Number(e.target.value) || 1))}
+                className="h-10 w-full rounded-lg border border-amber-300 bg-white px-3 font-mono text-sm font-bold text-ink-charcoal"
+              />
+            </div>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row">
             <input
               type="text"
               value={shortageNote}
               onChange={(e) => setShortageNote(e.target.value)}
-              placeholder="Ghi chú loại khung đang thiếu (tùy chọn)..."
+              placeholder="Ghi chú thêm (tùy chọn, vd: cần gấp trong hôm nay cho line Oval...)"
               className="h-10 flex-1 rounded-lg border border-amber-300 bg-white px-3 text-xs text-ink-charcoal"
             />
             <button
               type="button"
               onClick={() => {
-                reportFrameShortageToPlanner(shortageNote);
+                const chosenTech = shortageTech || activeTechOptions[0]?.[0] || 'Máy Oval';
+                reportFrameShortageToPlanner({
+                  machineTech: chosenTech,
+                  frameSize: shortageSize,
+                  quantityNeeded: shortageQty,
+                  note: shortageNote,
+                });
                 setAlertMsg({
                   type: 'warning',
-                  text: `Đã gửi báo động thiếu khung nhôm tới Phòng Kế hoạch${shortageNote.trim() ? ` (${shortageNote.trim()})` : ''}.`,
+                  text: `Đã gửi báo thiếu ${shortageQty} khung (${chosenTech} · KT ${shortageSize}) tới Phòng Kế hoạch để lọc kho và đề xuất hủy khung.`,
                 });
                 setShortageNote('');
                 setShowShortageBar(false);
@@ -589,7 +644,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
               className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-red-600 px-4 text-xs font-bold text-white hover:bg-red-700"
             >
               <Warning size={15} weight="fill" aria-hidden="true" />
-              Gửi báo động ngay
+              Gửi báo thiếu ({shortageQty} khung)
             </button>
           </div>
         </div>
