@@ -527,11 +527,11 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
           <FeatureIcon name="schedule" />
           <div className="min-w-0">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink-charcoal">
-              {isSampleTeam ? 'Chụp khung mẫu & xác nhận Phòng bản' : 'Kế hoạch chụp khung'}
+              {isSampleTeam ? 'Đề nghị mẫu' : 'Kế hoạch chụp khung'}
             </h1>
             <p className="mt-0.5 text-xs sm:text-sm text-ink-muted">
               {isSampleTeam
-                ? 'Chỉ hiển thị các mã chụp mẫu đồng bộ từ API hệ thống (Admin quản lý) và trạng thái xác nhận hoàn thành từ Phòng bản.'
+                ? 'Danh sách đề nghị chụp khung mẫu từ API và trạng thái xác nhận từ Phòng bản.'
                 : 'Danh sách toàn bộ khung chụp theo ngày để Tổ trưởng phòng bản kiểm tra và xác nhận hoàn thành.'}
             </p>
           </div>
@@ -750,6 +750,19 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
         </div>
       )}
 
+      {/* Sample Team waiting for API state: keep clean, show options only after API data arrives */}
+      {isSampleTeam && scopedRequests.length === 0 ? (
+        <section className="rounded-xl border border-dashed border-ink-border bg-white p-8 text-center space-y-2 shadow-2xs">
+          <EmptyFrameIllustration compact />
+          <div className="text-sm font-bold text-ink-charcoal">
+            Chưa có dữ liệu đề nghị mẫu từ API
+          </div>
+          <p className="mx-auto max-w-md text-xs text-ink-muted">
+            Các tùy chọn lọc, danh sách mã mẫu và trạng thái xác nhận từ Phòng bản sẽ tự động hiển thị sau khi Admin kết nối và đồng bộ API Phát Triển Mẫu.
+          </p>
+        </section>
+      ) : (
+        <>
       {/* Mode Switch + Filters */}
       <div className="space-y-3 rounded-xl border border-ink-border bg-white p-3.5 shadow-2xs">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -776,7 +789,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
           </div>
         ) : (
           <div className="text-xs font-semibold text-ink-muted">
-            Lịch chụp từ Phòng Kế hoạch &amp; Tổ SX
+            {isSampleTeam ? 'Đề nghị mẫu từ API hệ thống' : 'Lịch chụp từ Phòng Kế hoạch & Tổ SX'}
           </div>
         )}
 
@@ -1480,6 +1493,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
             </div>
           </section>
         </div>
+      )}
+        </>
       )}
 
       {/* Frame Checklist Confirmation Modal for Screen Room Lead - Shows ALL Frames in Style Code */}

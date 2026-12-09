@@ -155,8 +155,8 @@ export const Layout: React.FC<LayoutProps> = ({
     },
     {
       id: 'schedule',
-      label: currentRole === 'SAMPLE_TEAM' ? 'Chụp khung mẫu' : 'Kế hoạch chụp khung',
-      mobileLabel: currentRole === 'SAMPLE_TEAM' ? 'Khung mẫu' : 'Kế hoạch',
+      label: currentRole === 'SAMPLE_TEAM' ? 'Đề nghị mẫu' : 'Kế hoạch chụp khung',
+      mobileLabel: currentRole === 'SAMPLE_TEAM' ? 'Đề nghị mẫu' : 'Kế hoạch',
       group: 'core',
       badge: (waitingCount || urgentCount) || undefined,
       badgeAlert: urgentCount > 0,

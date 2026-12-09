@@ -87,8 +87,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
   },
   SAMPLE_TEAM: {
     defaultTab: 'schedule',
-    allowedTabs: ['schedule', 'dashboard'],
-    canCreateAdHoc: true,
+    allowedTabs: ['schedule'],
+    canCreateAdHoc: false,
     canInspectWarehouse: false,
     canEditKhsx: false,
     canSchedulePrep: false,
