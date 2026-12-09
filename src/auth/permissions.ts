@@ -99,7 +99,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canApproveNgDisposal: false,
     canApproveOkDisposal: false,
     canExecuteDisposal: false,
-    canUploadSample: true,
+    canUploadSample: false,
     canConfigSampleCap: false,
     canExportSchedule: false,
     canViewAllNotifications: false,

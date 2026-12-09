@@ -25,7 +25,6 @@ import {
   ROLES,
   TODAY,
 } from '../data/seedData';
-import { SampleFileImport } from './SampleFileImport';
 import { PrepRequest, ShiftType, WorkOrderType } from '../types/khungban';
 import { exportScheduleToExcel } from '../utils/excelUtils';
 import { FeatureIcon } from './FeatureIcon';
@@ -532,7 +531,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
             </h1>
             <p className="mt-0.5 text-xs sm:text-sm text-ink-muted">
               {isSampleTeam
-                ? 'Chỉ hiển thị các mã chụp mẫu nạp từ API server và trạng thái xác nhận hoàn thành từ Phòng bản.'
+                ? 'Chỉ hiển thị các mã chụp mẫu đồng bộ từ API hệ thống (Admin quản lý) và trạng thái xác nhận hoàn thành từ Phòng bản.'
                 : 'Danh sách toàn bộ khung chụp theo ngày để Tổ trưởng phòng bản kiểm tra và xác nhận hoàn thành.'}
             </p>
           </div>
@@ -570,10 +569,6 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
           )}
         </div>
       </div>
-
-      {isSampleTeam && (
-        <SampleFileImport title="Nạp thông tin chụp mẫu từ API server" />
-      )}
 
       {showShortageBar && canConfirmFrames && (() => {
         const shortageTechOptions = Array.from(

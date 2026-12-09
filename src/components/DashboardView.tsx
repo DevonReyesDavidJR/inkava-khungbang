@@ -21,7 +21,6 @@ import { getPermissions } from '../auth/permissions';
 import { FeatureIcon } from './FeatureIcon';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { TodayShootSuggestions } from './TodayShootSuggestions';
-import { SampleFileImport } from './SampleFileImport';
 import type { DisposalRequest, PrepRequest, UserRole } from '../types/khungban';
 
 gsap.registerPlugin(useGSAP);
@@ -54,7 +53,7 @@ const ROLE_DASHBOARD_COPY: Record<UserRole, { title: string; subtitle: string }>
   },
   SAMPLE_TEAM: {
     title: 'Theo dõi chụp khung mẫu',
-    subtitle: 'Nạp danh sách chụp mẫu từ API server và theo dõi xác nhận hoàn thành từ Phòng bản.',
+    subtitle: 'Theo dõi danh sách khung mẫu đồng bộ từ API hệ thống và xác nhận hoàn thành từ Phòng bản.',
   },
   MANAGER: {
     title: 'Điều hành xưởng - Năng lực & điểm nghẽn',
@@ -1329,11 +1328,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
         </section>
       )}
 
-      {/* 4. SAMPLE_TEAM: Sample API/File Import + Screen Room Confirmation Tracker */}
+      {/* 4. SAMPLE_TEAM: Screen Room Confirmation Tracker (API managed exclusively by Admin) */}
       {currentRole === 'SAMPLE_TEAM' && (
         <div className="space-y-5">
-          <SampleFileImport title="Nạp thông tin chụp mẫu từ API server" />
-
           <section className="rounded-xl border border-ink-border bg-white shadow-2xs overflow-hidden">
             <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
               <div>
@@ -1356,7 +1353,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
               {sampleRequests.length === 0 ? (
                 <div className="p-6 text-center text-sm text-ink-muted">
                   <EmptyFrameIllustration compact />
-                  Chưa có khung mẫu nào. Hãy bấm Nạp thông tin từ API server ở trên.
+                  Chưa có khung mẫu nào được đồng bộ từ API hệ thống (do Admin quản lý).
                 </div>
               ) : (
                 sampleRequests.map((r) => {
