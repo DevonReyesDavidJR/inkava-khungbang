@@ -87,16 +87,91 @@ export function formatVnDateFull(isoDate?: string | null): string {
   return `${d}/${m}/${y}`;
 }
 
+export interface FactoryMachineGroup {
+  id: string;
+  label: string;
+  subtitle: string;
+  machines: string[];
+  aliases: string[];
+}
+
+export const FACTORY_MACHINE_GROUPS: FactoryMachineGroup[] = [
+  {
+    id: 'mtd',
+    label: 'MTĐ',
+    subtitle: 'Máy in tự động',
+    machines: ['MTD1', 'MTD2', 'MTD3', 'MTD4', 'MTD5'],
+    aliases: ['mtđ', 'mtd', 'mtd1', 'mtd2', 'mtd3', 'mtd4', 'mtd5', 'máy in tự động'],
+  },
+  {
+    id: 'oval',
+    label: 'Oval',
+    subtitle: 'Gồm OV14 khi in oval',
+    machines: ['OV14', 'OV18', 'OV18M', 'OV24', 'OV28'],
+    aliases: ['oval', 'máy oval', 'ov14', 'ov16', 'ov18', 'ov18m', 'ov24', 'ov28'],
+  },
+  {
+    id: 'k3',
+    label: 'K3',
+    subtitle: 'In lưới',
+    machines: ['K3-01', 'K3-02', 'K3-03', 'K3-04'],
+    aliases: ['k3', 'k3-01', 'k3-02', 'k3-03', 'k3-04', 'in lưới'],
+  },
+  {
+    id: 'ban',
+    label: 'Bàn in tay',
+    subtitle: 'B1, B2',
+    machines: ['B1', 'B2'],
+    aliases: ['bàn in tay', 'bàn', 'ban', 'bàn dài', 'b1', 'b2'],
+  },
+  {
+    id: 'btd',
+    label: 'BTĐ',
+    subtitle: 'Bán tự động',
+    machines: ['BTD-1', 'BTD-2', 'BTD-3'],
+    aliases: ['btđ', 'btd', 'btd-1', 'btd-2', 'btd-3', 'bán tự động'],
+  },
+  {
+    id: 'digital',
+    label: 'Digital',
+    subtitle: 'OV14 (= OV16)',
+    machines: ['OV14 (OV16)'],
+    aliases: ['digital', 'máy digital'],
+  },
+];
+
+export const FACTORY_TECH_LABELS: string[] = FACTORY_MACHINE_GROUPS.map((g) => g.label);
+
+export function normalizeMachineTechLabel(segment: string): string {
+  const clean = segment.trim();
+  if (!clean) return 'Chưa gán máy';
+  const parenIdx = clean.indexOf('(');
+  const head = (parenIdx > 0 ? clean.slice(0, parenIdx) : clean).trim();
+  const lowerHead = head.toLowerCase();
+  const lowerFull = clean.toLowerCase();
+
+  for (const group of FACTORY_MACHINE_GROUPS) {
+    if (
+      group.aliases.some(
+        (alias) =>
+          lowerHead === alias ||
+          lowerHead.startsWith(`${alias}-`) ||
+          lowerHead.startsWith(`${alias} `) ||
+          lowerFull === alias
+      )
+    ) {
+      return group.label;
+    }
+  }
+  return head || clean;
+}
+
 export function getMachineTechnologies(machine?: string | null): string[] {
   const raw = (machine ?? '').trim();
   if (!raw || raw.toLowerCase() === 'chưa gán máy') return ['Chưa gán máy'];
   const parts = raw
     .split('/')
-    .map((segment) => {
-      const s = segment.trim();
-      const parenIdx = s.indexOf('(');
-      return (parenIdx > 0 ? s.slice(0, parenIdx) : s).trim();
-    })
+    .map((segment) => normalizeMachineTechLabel(segment))
     .filter(Boolean);
   return parts.length > 0 ? Array.from(new Set(parts)) : ['Chưa gán máy'];
 }

@@ -17,7 +17,13 @@ import {
   Trash,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
-import { formatVnDateFull, getMachineTechnology, TODAY } from '../data/seedData';
+import {
+  FACTORY_MACHINE_GROUPS,
+  FACTORY_TECH_LABELS,
+  formatVnDateFull,
+  getMachineTechnology,
+  TODAY,
+} from '../data/seedData';
 import { PrepRequest, ShiftType, WorkOrderType } from '../types/khungban';
 import { exportScheduleToExcel } from '../utils/excelUtils';
 import { FeatureIcon } from './FeatureIcon';
@@ -395,15 +401,20 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
       return map;
     }, new Map<string, Set<string>>());
 
-  const activeTechOptions = Array.from(
-    requests
-      .filter((r) => !r.orderCancelled)
-      .reduce((map, r) => {
-        const tech = getMachineTechnology(r.machine);
-        map.set(tech, (map.get(tech) ?? 0) + 1);
-        return map;
-      }, new Map<string, number>())
-  ).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const activeTechCountMap = requests
+    .filter((r) => !r.orderCancelled)
+    .reduce((map, r) => {
+      const tech = getMachineTechnology(r.machine);
+      map.set(tech, (map.get(tech) ?? 0) + 1);
+      return map;
+    }, new Map<string, number>());
+
+  const activeTechOptions: Array<[string, number]> = Array.from(
+    new Set([
+      ...FACTORY_TECH_LABELS,
+      ...Array.from(activeTechCountMap.keys()).filter((t) => t !== 'Chưa gán máy'),
+    ])
+  ).map((tech) => [tech, activeTechCountMap.get(tech) ?? 0]);
 
   const waitingList = requests
     .filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled && matchesFilters(r))
@@ -548,17 +559,18 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
       {showShortageBar && canConfirmFrames && (() => {
         const shortageTechOptions = Array.from(
           new Set([
+            ...FACTORY_TECH_LABELS,
             ...activeTechOptions.map(([t]) => t),
-            'Máy Oval',
-            'Bàn dài',
-            'Máy xoay',
-            'Máy in phẳng',
           ])
         );
+        const getTechOptionLabel = (tech: string) => {
+          const g = FACTORY_MACHINE_GROUPS.find((m) => m.label === tech);
+          return g ? `${g.label} (${g.machines.join(', ')})` : tech;
+        };
         const totalShortageFrames = shortageRows.reduce((s, r) => s + (r.quantityNeeded || 0), 0);
         const addShortageRow = () => {
-          const used = new Set(shortageRows.map((r) => r.machineTech || shortageTechOptions[0] || 'Máy Oval'));
-          const nextTech = shortageTechOptions.find((t) => !used.has(t)) || shortageTechOptions[0] || 'Máy Oval';
+          const used = new Set(shortageRows.map((r) => r.machineTech || shortageTechOptions[0] || 'MTĐ'));
+          const nextTech = shortageTechOptions.find((t) => !used.has(t)) || shortageTechOptions[0] || 'MTĐ';
           setShortageRows((prev) => [
             ...prev,
             { id: `srow-${Date.now()}-${prev.length + 1}`, machineTech: nextTech, frameSize: '60x80 cm', quantityNeeded: 5 },
@@ -600,13 +612,13 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                     </label>
                     <select
                       id={`shortage-tech-${row.id}`}
-                      value={row.machineTech || shortageTechOptions[0] || 'Máy Oval'}
+                      value={row.machineTech || shortageTechOptions[0] || 'MTĐ'}
                       onChange={(e) => updateShortageRow(row.id, { machineTech: e.target.value })}
                       className="h-10 w-full rounded-lg border border-amber-300 bg-white px-2.5 text-xs font-semibold text-ink-charcoal"
                     >
                       {shortageTechOptions.map((tech) => (
                         <option key={tech} value={tech}>
-                          {tech}
+                          {getTechOptionLabel(tech)}
                         </option>
                       ))}
                     </select>
@@ -679,7 +691,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                 onClick={() => {
                   const summaryParts: string[] = [];
                   for (const row of shortageRows) {
-                    const chosenTech = row.machineTech || shortageTechOptions[0] || 'Máy Oval';
+                    const chosenTech = row.machineTech || shortageTechOptions[0] || 'MTĐ';
                     const qty = Math.max(1, Math.round(row.quantityNeeded) || 1);
                     summaryParts.push(`${qty} khung ${chosenTech} (${row.frameSize})`);
                     reportFrameShortageToPlanner({
@@ -692,7 +704,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                     type: 'warning',
                     text: `Đã gửi đề nghị hủy ${totalShortageFrames} khung (${summaryParts.join(', ')}) tới Phòng Kế hoạch chọn khung trong kho.`,
                   });
-                  setShortageRows([{ id: `srow-${Date.now()}`, machineTech: shortageTechOptions[0] || 'Máy Oval', frameSize: '60x80 cm', quantityNeeded: 10 }]);
+                  setShortageRows([{ id: `srow-${Date.now()}`, machineTech: shortageTechOptions[0] || 'MTĐ', frameSize: '60x80 cm', quantityNeeded: 10 }]);
                   setShowShortageBar(false);
                 }}
                 className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-red-600 px-4 text-xs font-bold text-white hover:bg-red-700"
@@ -791,36 +803,34 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
           </div>
         </div>
         </div>
-        {activeTechOptions.length > 1 && (
-          <div className="flex flex-wrap items-center gap-1.5 border-t border-ink-border pt-2.5">
-            <span className="text-[11px] font-semibold text-ink-muted mr-1">Công nghệ in:</span>
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-ink-border pt-2.5">
+          <span className="text-[11px] font-semibold text-ink-muted mr-1">Bộ máy:</span>
+          <button
+            type="button"
+            onClick={() => setTechFilter('ALL')}
+            className={`min-h-[30px] rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors ${
+              techFilter === 'ALL'
+                ? 'border-ink-charcoal bg-ink-charcoal text-white'
+                : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
+            }`}
+          >
+            Tất cả
+          </button>
+          {activeTechOptions.map(([tech, count]) => (
             <button
+              key={tech}
               type="button"
-              onClick={() => setTechFilter('ALL')}
+              onClick={() => setTechFilter((prev) => (prev === tech ? 'ALL' : tech))}
               className={`min-h-[30px] rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors ${
-                techFilter === 'ALL'
-                  ? 'border-ink-charcoal bg-ink-charcoal text-white'
+                techFilter === tech
+                  ? 'border-ink-cobalt bg-ink-cobalt text-white'
                   : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
               }`}
             >
-              Tất cả
+              {tech}{count > 0 ? ` (${count})` : ''}
             </button>
-            {activeTechOptions.map(([tech]) => (
-              <button
-                key={tech}
-                type="button"
-                onClick={() => setTechFilter((prev) => (prev === tech ? 'ALL' : tech))}
-                className={`min-h-[30px] rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors ${
-                  techFilter === tech
-                    ? 'border-ink-cobalt bg-ink-cobalt text-white'
-                    : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
-                }`}
-              >
-                {tech}
-              </button>
-            ))}
-          </div>
-        )}
+          ))}
+        </div>
       </div>
 
       {/* VIEW 1: WAITING QUEUE (Planner & Admin only) */}

@@ -14,7 +14,12 @@ import {
   FunnelSimple,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
-import { formatVnDateFull, getMachineTechnologies } from '../data/seedData';
+import {
+  FACTORY_MACHINE_GROUPS,
+  FACTORY_TECH_LABELS,
+  formatVnDateFull,
+  getMachineTechnologies,
+} from '../data/seedData';
 import { FeatureIcon } from './FeatureIcon';
 import { FrameShortageAlert } from '../types/khungban';
 import { getPermissions } from '../auth/permissions';
@@ -58,13 +63,15 @@ export const DisposalView: React.FC = () => {
 
   const techOptions = Array.from(
     new Set([
-      ...demands.flatMap((d) => getMachineTechnologies(d.machine)),
-      'Máy Oval',
-      'Bàn dài',
-      'Máy xoay',
-      'Máy in phẳng',
+      ...FACTORY_TECH_LABELS,
+      ...demands.flatMap((d) => getMachineTechnologies(d.machine)).filter((t) => t !== 'Chưa gán máy'),
     ])
   );
+
+  const getTechOptionLabel = (tech: string) => {
+    const group = FACTORY_MACHINE_GROUPS.find((g) => g.label === tech);
+    return group ? `${group.label} (${group.machines.join(', ')})` : tech;
+  };
 
   const frameSizeOptions = ['40x60 cm', '50x70 cm', '60x80 cm', '70x90 cm', '80x100 cm', '100x120 cm'];
 
@@ -73,8 +80,8 @@ export const DisposalView: React.FC = () => {
   >([{ id: 'row-1', machineTech: '', frameSize: '60x80 cm', quantityNeeded: 10 }]);
 
   const addReqRow = () => {
-    const usedTechs = new Set(reqRows.map((r) => r.machineTech || techOptions[0] || 'Máy Oval'));
-    const nextTech = techOptions.find((t) => !usedTechs.has(t)) || techOptions[0] || 'Máy Oval';
+    const usedTechs = new Set(reqRows.map((r) => r.machineTech || techOptions[0] || 'MTĐ'));
+    const nextTech = techOptions.find((t) => !usedTechs.has(t)) || techOptions[0] || 'MTĐ';
     setReqRows((prev) => [
       ...prev,
       { id: `row-${Date.now()}-${prev.length + 1}`, machineTech: nextTech, frameSize: '60x80 cm', quantityNeeded: 5 },
@@ -201,7 +208,7 @@ export const DisposalView: React.FC = () => {
     let totalFrames = 0;
     const summaryParts: string[] = [];
     for (const row of reqRows) {
-      const chosenTech = row.machineTech || techOptions[0] || 'Máy Oval';
+      const chosenTech = row.machineTech || techOptions[0] || 'MTĐ';
       const qty = Math.max(1, Math.round(row.quantityNeeded) || 1);
       totalFrames += qty;
       summaryParts.push(`${qty} khung ${chosenTech} (${row.frameSize})`);
@@ -214,7 +221,7 @@ export const DisposalView: React.FC = () => {
     setProposalFeedback(
       `Đã gửi đề nghị hủy ${totalFrames} khung (${summaryParts.join(', ')}) sang Phòng Kế hoạch để chọn khung trong kho.`
     );
-    setReqRows([{ id: `row-${Date.now()}`, machineTech: techOptions[0] || 'Máy Oval', frameSize: '60x80 cm', quantityNeeded: 10 }]);
+    setReqRows([{ id: `row-${Date.now()}`, machineTech: techOptions[0] || 'MTĐ', frameSize: '60x80 cm', quantityNeeded: 10 }]);
     setShowCreate(false);
   };
 
@@ -502,13 +509,13 @@ export const DisposalView: React.FC = () => {
                   </label>
                   <select
                     id={`disp-tech-${row.id}`}
-                    value={row.machineTech || techOptions[0] || 'Máy Oval'}
+                    value={row.machineTech || techOptions[0] || 'MTĐ'}
                     onChange={(e) => updateReqRow(row.id, { machineTech: e.target.value })}
                     className="h-10 w-full rounded-lg border border-ink-border bg-white px-3 text-sm font-semibold text-ink-charcoal"
                   >
                     {techOptions.map((tech) => (
                       <option key={tech} value={tech}>
-                        {tech}
+                        {getTechOptionLabel(tech)}
                       </option>
                     ))}
                   </select>

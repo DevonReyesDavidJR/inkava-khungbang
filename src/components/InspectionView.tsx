@@ -13,7 +13,13 @@ import {
   Square,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
-import { buildWeekDays, formatVnDateFull, getMachineTechnologies, TODAY } from '../data/seedData';
+import {
+  buildWeekDays,
+  FACTORY_TECH_LABELS,
+  formatVnDateFull,
+  getMachineTechnologies,
+  TODAY,
+} from '../data/seedData';
 import { DemandOrder, GroupSizeDemand } from '../types/khungban';
 import { getPermissions } from '../auth/permissions';
 import { useFocusTrap } from '../motion/motionTokens';
@@ -246,14 +252,19 @@ export const InspectionView: React.FC = () => {
       return map;
     }, new Map<string, Set<string>>());
 
-  const techSummary = Array.from(
-    baseFilteredDemands.reduce((map, d) => {
-      getMachineTechnologies(d.machine).forEach((tech) => {
-        map.set(tech, (map.get(tech) ?? 0) + 1);
-      });
-      return map;
-    }, new Map<string, number>())
-  ).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const techCountMap = baseFilteredDemands.reduce((map, d) => {
+    getMachineTechnologies(d.machine).forEach((tech) => {
+      map.set(tech, (map.get(tech) ?? 0) + 1);
+    });
+    return map;
+  }, new Map<string, number>());
+
+  const techSummary: Array<[string, number]> = Array.from(
+    new Set([
+      ...FACTORY_TECH_LABELS,
+      ...Array.from(techCountMap.keys()).filter((t) => t !== 'Chưa gán máy'),
+    ])
+  ).map((tech) => [tech, techCountMap.get(tech) ?? 0]);
 
   const filteredDemands =
     selectedTech === 'ALL'
@@ -421,7 +432,7 @@ export const InspectionView: React.FC = () => {
                     : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
                 }`}
               >
-                {tech} ({count})
+                {tech}{count > 0 ? ` (${count})` : ''}
               </button>
             ))}
           </div>

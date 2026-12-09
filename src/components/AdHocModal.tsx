@@ -11,7 +11,7 @@ import {
   Warning,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
-import { getMachineTechnologies, TODAY } from '../data/seedData';
+import { FACTORY_MACHINE_GROUPS, getMachineTechnologies, TODAY } from '../data/seedData';
 import { DemandOrder } from '../types/khungban';
 import { MOTION, useFocusTrap, useReducedMotion } from '../motion/motionTokens';
 
@@ -84,6 +84,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
   const [selectedStyleCode, setSelectedStyleCode] = useState('');
   const [selectedFrameKeys, setSelectedFrameKeys] = useState<Record<string, boolean>>({});
   const [manualFrameName, setManualFrameName] = useState('');
+  const [manualMachine, setManualMachine] = useState('Oval');
   const [manualCount, setManualCount] = useState(1);
   const [adHocReason, setAdHocReason] = useState(AD_HOC_REASONS[0]);
 
@@ -232,7 +233,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
         poNumber: 'GẤP',
         customer: 'Nội bộ',
         artworkCode: manualFrameName.trim() || selectedStyleCode.trim(),
-        machine: 'Máy Oval',
+        machine: manualMachine,
         groupSize: manualFrameName.trim() || 'Khung gấp',
         selectedLayers: [manualFrameName.trim() || `${manualCount} khung cần căng lại`],
         framesCount: Math.max(1, manualCount),
@@ -410,7 +411,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
                 })}
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_110px]">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_170px_90px]">
                 <input
                   type="text"
                   value={manualFrameName}
@@ -418,6 +419,18 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
                   placeholder="Tên khung / màu cần căng lại (vd: Trắng lót, Màu 1...)"
                   className="h-10 rounded-lg border border-ink-border bg-white px-3 text-xs text-ink-charcoal"
                 />
+                <select
+                  value={manualMachine}
+                  onChange={(e) => setManualMachine(e.target.value)}
+                  aria-label="Chọn bộ máy in"
+                  className="h-10 rounded-lg border border-ink-border bg-white px-2.5 text-xs font-semibold text-ink-charcoal"
+                >
+                  {FACTORY_MACHINE_GROUPS.map((g) => (
+                    <option key={g.id} value={g.label}>
+                      {g.label} ({g.machines.join(', ')})
+                    </option>
+                  ))}
+                </select>
                 <input
                   type="number"
                   min={1}
