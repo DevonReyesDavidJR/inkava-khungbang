@@ -39,7 +39,7 @@ export function formatVnDateFull(isoDate?: string | null): string {
   const match = clean.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!match) return clean;
   const [, y, m, d] = match;
-  return `${d}/${m}/${y.slice(-2)}`;
+  return `${d}/${m}/${y}`;
 }
 
 export function buildRollingDays(startIso: string, count = 5): DayCapacityConfig[] {

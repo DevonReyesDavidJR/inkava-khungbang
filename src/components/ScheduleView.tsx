@@ -738,7 +738,7 @@ export const ScheduleView: React.FC = () => {
                                 aria-label={`Chọn ngày căng cho ${g.styleCode}`}
                                 value={draftDateByReq[g.key] || defaultDate}
                                 onChange={(e) => setDraftDateByReq((p) => ({ ...p, [g.key]: e.target.value }))}
-                                className="h-8 min-w-0 max-w-[136px] flex-1 rounded-[2px] border border-ink-border bg-white px-1.5 font-mono text-[11px]"
+                                className="h-8 min-w-0 max-w-[152px] flex-1 rounded-[2px] border border-ink-border bg-white px-1.5 font-mono text-[11px]"
                               >
                                 {dayLoadSummaries.map((d) => (
                                   <option key={d.date} value={d.date}>
