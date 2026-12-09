@@ -29,6 +29,7 @@ import {
   getNewKehoachDemandOrders,
   KEHOACH_CAN_CHUP_URL,
   mapKhungCanChupToDemandOrders,
+  mapKhungCanChupToPrepRequests,
   type KehoachDemandImport,
 } from '../services/kehoachApi';
 import { getPermissions } from '../auth/permissions';
@@ -291,6 +292,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (isChanged) {
         lastKccKeyRef.current = syncKey;
         const incomingOrders = mapKhungCanChupToDemandOrders(resp);
+        const { pendingRequests, completedIds } = mapKhungCanChupToPrepRequests(resp);
 
         setState((prev) => {
           const existingById = new Map(prev.demands.map((d) => [d.id, d]));
@@ -325,9 +327,45 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
           const incomingIds = new Set(mergedIncoming.map((d) => d.id));
           const preservedOther = prev.demands.filter((d) => !incomingIds.has(d.id));
+
+          // Non-destructive merge of unshot frames into PrepRequests
+          const existingReqById = new Map(prev.requests.map((r) => [r.id, r]));
+          const mergedKccReqs: PrepRequest[] = pendingRequests.map((incReq) => {
+            const oldReq = existingReqById.get(incReq.id);
+            if (!oldReq) return incReq;
+            return {
+              ...incReq,
+              status: oldReq.status,
+              plannedDate: oldReq.plannedDate,
+              plannedShift: oldReq.plannedShift,
+              completedFrameIndices: oldReq.completedFrameIndices,
+              partialNote: oldReq.partialNote,
+              partialUpdatedAt: oldReq.partialUpdatedAt,
+              completedAt: oldReq.completedAt,
+              completedBy: oldReq.completedBy,
+              orderCancelled: oldReq.orderCancelled,
+            };
+          });
+
+          const incomingReqIds = new Set(mergedKccReqs.map((r) => r.id));
+          const preservedReqs: PrepRequest[] = prev.requests
+            .filter((r) => !incomingReqIds.has(r.id))
+            .map((r) => {
+              if (completedIds.has(r.id) && r.status !== 'DA_XONG') {
+                return {
+                  ...r,
+                  status: 'DA_XONG',
+                  completedAt: r.completedAt ?? nowStr(),
+                  completedBy: r.completedBy ?? 'API Kế hoạch (Đạt)',
+                };
+              }
+              return r;
+            });
+
           return {
             ...prev,
             demands: [...mergedIncoming, ...preservedOther],
+            requests: [...mergedKccReqs, ...preservedReqs],
           };
         });
 

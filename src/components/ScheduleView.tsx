@@ -20,6 +20,7 @@ import { PrepRequest, ShiftType, WorkOrderType } from '../types/khungban';
 import { exportScheduleToExcel } from '../utils/excelUtils';
 import { FeatureIcon } from './FeatureIcon';
 import { EmptyFrameIllustration } from './ScreenMotif';
+import { TodayShootSuggestions } from './TodayShootSuggestions';
 import { getPermissions } from '../auth/permissions';
 import { useFocusTrap } from '../motion/motionTokens';
 import { getPrepPriority, getVietnamDate, suggestPrepSchedule } from '../utils/prepSchedule';
@@ -362,6 +363,9 @@ export const ScheduleView: React.FC = () => {
           </button>
         </div>
       )}
+
+      {/* Live Today Shoot Suggestions linked from /api/public/khung-can-chup */}
+      <TodayShootSuggestions />
 
       {/* Mode Switch + Filters */}
       <div className="flex flex-col gap-3 rounded-[2px] border border-ink-border bg-white p-3 lg:flex-row lg:items-center lg:justify-between">

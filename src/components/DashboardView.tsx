@@ -20,6 +20,7 @@ import { LOAD_BAR_THRESHOLD_LABEL, TechLoadBar } from './TechLoadBar';
 import { getPermissions } from '../auth/permissions';
 import { FeatureIcon } from './FeatureIcon';
 import { EmptyFrameIllustration } from './ScreenMotif';
+import { TodayShootSuggestions } from './TodayShootSuggestions';
 import type { DisposalRequest, PrepRequest, UserRole } from '../types/khungban';
 
 gsap.registerPlugin(useGSAP);
@@ -726,6 +727,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
             })}
           </div>
         </section>
+      )}
+
+      {/* Today Shoot Suggestions from live /api/public/khung-can-chup */}
+      {showCapacityLedger && (
+        <TodayShootSuggestions onOpenSchedule={() => onNavigate('schedule')} />
       )}
 
       {/* 5-Day Capacity Ledger - Shown only for CANH_KHUNG_LEAD, PLANNER, MANAGER, ADMIN */}

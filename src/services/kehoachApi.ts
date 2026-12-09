@@ -1,4 +1,4 @@
-import { DemandOrder, GroupSizeDemand } from '../types/khungban';
+import { DemandOrder, GroupSizeDemand, PrepRequest } from '../types/khungban';
 
 export interface KehoachKhungMachineMap {
   k3: string | null;
@@ -284,6 +284,92 @@ export function mapKhungCanChupToDemandOrders(resp: KhungCanChupResponse): Deman
       groupSizes: g.groupSizes,
     };
   });
+}
+
+/**
+ * Converts unshot frames (chupKhung.state === 'chua') from /api/public/khung-can-chup
+ * directly into actionable PrepRequest items for the schedule & daily shoot suggestions.
+ */
+export function mapKhungCanChupToPrepRequests(resp: KhungCanChupResponse): {
+  pendingRequests: PrepRequest[];
+  completedIds: Set<string>;
+} {
+  const pendingRequests: PrepRequest[] = [];
+  const completedIds = new Set<string>();
+  const todayIso = resp.today;
+
+  for (const item of resp.items || []) {
+    const machineType = item.machineType || 'other';
+    const reqId = `KCC-REQ:${encodeURIComponent(machineType)}:${encodeURIComponent(item.khung)}`;
+
+    if (item.chupKhung?.state === 'dat') {
+      completedIds.add(reqId);
+      continue;
+    }
+    if (item.chupKhung?.state !== 'chua') {
+      continue;
+    }
+
+    const primaryPrint = item.prints?.[0];
+    const primaryJob = item.jobs?.[0];
+    const ref = primaryPrint?.ref || primaryJob?.ref || item.khung;
+    const season = primaryPrint?.season || primaryJob?.season || '';
+    const customer = primaryJob?.customer || 'Khách KHSX';
+    const machineLabel = item.machineLabel || machineType.toUpperCase();
+    const machineText = item.firstMachine || primaryJob?.machine
+      ? `${machineLabel} (${item.firstMachine || primaryJob?.machine})`
+      : machineLabel;
+
+    const poList = Array.from(new Set((item.jobs || []).map((j) => j.po).filter(Boolean))).slice(0, 2);
+    const printNames = Array.from(new Set((item.prints || []).map((p) => p.print).filter(Boolean))).slice(0, 3);
+    const isChot = item.firstNeededSource === 'chot';
+    const sourceTag = isChot ? 'Bản Chốt' : 'Book';
+    const deadlineOverdue = Boolean(item.chupKhung?.deadline && item.chupKhung.deadline < todayIso);
+    const hasLateJob = (item.jobs || []).some((j) => Boolean(j.tre));
+    const isDueTodayOrPast = Boolean(item.firstNeeded && item.firstNeeded <= todayIso);
+    const urgent = isDueTodayOrPast && (isChot || deadlineOverdue || hasLateJob);
+
+    const demandKey = [ref, season, machineType].map((v) => encodeURIComponent(v)).join(':');
+    const gsId = `KCC-KHUNG:${encodeURIComponent(machineType)}:${encodeURIComponent(item.khung)}`;
+
+    pendingRequests.push({
+      id: reqId,
+      demandOrderId: `KCC-V1:${demandKey}`,
+      groupSizeId: gsId,
+      styleCode: ref,
+      poNumber: poList.length > 0 ? `PO ${poList.join(', ')}` : season || 'KHSX',
+      customer: season ? `${customer} · ${season}` : customer,
+      artworkCode: printNames.join(' / ') || item.khung,
+      machine: machineText,
+      type: 'SAN_XUAT',
+      groupSize: item.khung,
+      selectedLayers: [
+        `${item.khung} · ${printNames.join(' / ') || 'Hình in'} (${sourceTag}${item.chupKhung?.deadline ? ` · hạn ${item.chupKhung.deadline}` : ''})`,
+      ],
+      framesCount: 1,
+      productionDate: item.firstNeeded || todayIso,
+      neededDate: item.firstNeeded || todayIso,
+      urgent,
+      note: `${sourceTag} · ${item.jobCount} lệnh in${item.note ? ` · ${item.note}` : ''}`,
+      status: 'CHO_XEP',
+      createdBy: 'API Kế hoạch (Tự động)',
+      createdAt: resp.asOf?.datasetAsOf || todayIso,
+      artworkLocked: true,
+    });
+  }
+
+  pendingRequests.sort((a, b) => {
+    if (a.urgent !== b.urgent) return a.urgent ? -1 : 1;
+    const aChot = a.note?.startsWith('Bản Chốt') ? 0 : 1;
+    const bChot = b.note?.startsWith('Bản Chốt') ? 0 : 1;
+    return (
+      a.neededDate.localeCompare(b.neededDate) ||
+      aChot - bChot ||
+      a.groupSize.localeCompare(b.groupSize)
+    );
+  });
+
+  return { pendingRequests, completedIds };
 }
 
 export function getKehoachApiLink(ref: string, season: string): string {
