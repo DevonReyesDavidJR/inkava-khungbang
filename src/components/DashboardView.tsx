@@ -40,8 +40,8 @@ interface KpiCardItem {
 
 const ROLE_DASHBOARD_COPY: Record<UserRole, { title: string; subtitle: string }> = {
   CANH_KHUNG_LEAD: {
-    title: 'Phòng căng khung - Lịch chụp & xác nhận',
-    subtitle: 'Nhận lịch chụp từ Kế hoạch & Tổ SX, kiểm duyệt hoàn thành khung và duyệt hủy khung NG.',
+    title: 'Phòng căng khung - Tiến trình hôm nay',
+    subtitle: 'Theo dõi tiến trình chụp khung hôm nay, khung gấp từ sản xuất và tiến trình xác nhận hủy khung.',
   },
   SX_LEAD: {
     title: 'Tổ trưởng sản xuất - Kế hoạch tuần này & kiểm khung',
@@ -115,10 +115,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
   const waitingRequests = activeRequests
     .filter((r) => r.status === 'CHO_XEP')
     .sort((a, b) => Number(b.urgent) - Number(a.urgent) || a.neededDate.localeCompare(b.neededDate));
-  const scheduledRequests = activeRequests.filter((r) => r.status === 'DA_XEP');
-  const partialRequests = scheduledRequests.filter(
-    (r) => (r.completedFrameIndices?.length ?? 0) > 0 && (r.completedFrameIndices?.length ?? 0) < r.framesCount
-  );
   const doneRequests = activeRequests.filter((r) => r.status === 'DA_XONG');
 
   const openUrgentRequests = activeRequests.filter(
@@ -147,10 +143,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
   const pendingOkDisposals = disposals.filter((d) => d.status === 'CHO_DUYET_OK');
   const overdueOkDisposals = pendingOkDisposals.filter((d) => (d.hoursWaiting ?? 0) >= 24);
   const awaitingStripDisposals = disposals.filter((d) => d.status === 'DA_DUYET_CHO_HUY');
+  const completedDisposals = disposals.filter((d) => d.status === 'DA_HUY');
   const pendingDisposals = disposals.filter(
     (d) => d.status === 'CHO_DUYET_NG' || d.status === 'CHO_DUYET_OK' || d.status === 'DA_DUYET_CHO_HUY'
   );
-  const canhKhungDisposals = [...pendingNgDisposals, ...awaitingStripDisposals];
+  const canhKhungDisposals = [...awaitingStripDisposals, ...pendingOkDisposals, ...pendingNgDisposals];
   const sxDisposals = [...awaitingStripDisposals, ...pendingNgDisposals.filter((d) => d.requestedRole === 'SX_LEAD')];
 
   // Demands & SX readiness (T2 - T7 weekly plan; CN only when scheduled overtime)
@@ -205,10 +202,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
   const configuredApiCount = apiSources.filter((s) => Boolean(s.url.trim())).length;
 
   const showCapacityLedger =
-    currentRole === 'CANH_KHUNG_LEAD' ||
     currentRole === 'MANAGER' ||
     currentRole === 'ADMIN';
-  const showTodayShootList = showCapacityLedger || currentRole === 'PLANNER';
+  const showTodayShootList =
+    showCapacityLedger || currentRole === 'PLANNER' || currentRole === 'CANH_KHUNG_LEAD';
 
   const kpiSectionRef = useRef<HTMLElement | null>(null);
   const capacitySectionRef = useRef<HTMLElement | null>(null);
@@ -268,54 +265,52 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
       case 'CANH_KHUNG_LEAD':
         return [
           {
-            label: 'Cần chụp hôm nay',
-            value: todayPlannedFrames,
-            unit: `khung (${todayStyleCount} mã)`,
+            label: 'Tiến trình chụp hôm nay',
+            value: `${todayProgressPct}%`,
+            unit: `${todayDoneFrames}/${todayPlannedFrames} khung`,
             meta: (
               <span className="text-ink-muted">
-                Tiến độ <strong className="font-mono text-emerald-800">{todayProgressPct}%</strong> ({todayDoneFrames}/{todayPlannedFrames})
+                Còn <strong className="font-mono text-ink-charcoal">{todayRemainingFrames}</strong> khung ({todayStyleCount} mã)
               </span>
             ),
-            accentClass: 'border-t-ink-cobalt',
+            accentClass: todayProgressPct === 100 && todayPlannedFrames > 0 ? 'border-t-emerald-600' : 'border-t-ink-cobalt',
           },
           {
-            label: 'Tải hôm nay',
-            value: (
-              <>
-                {todaySummary?.total ?? 0}
-                <span className="text-sm font-normal text-ink-muted">/{todaySummary?.capacity ?? 50}</span>
-              </>
-            ),
-            unit: `${todaySummary?.utilizationPct ?? 0}%`,
-            meta: (
-              <span className="text-ink-muted">
-                Trống <span className="font-mono font-semibold text-emerald-800">{todaySummary?.under ?? 0}</span> khung
-              </span>
-            ),
-            accentClass: (todaySummary?.over ?? 0) > 0 ? 'border-t-red-600' : 'border-t-sky-500',
-          },
-          {
-            label: 'Còn lại hôm nay',
-            value: todayRemainingFrames,
-            unit: 'khung',
+            label: 'Khung gấp từ sản xuất',
+            value: openUrgentRequests.length,
+            unit: `đơn (${openUrgentRequests.reduce((s, r) => s + r.framesCount, 0)} khung)`,
             meta:
-              partialRequests.length > 0 ? (
-                <span className="font-semibold text-amber-800">{partialRequests.length} đơn đang xác nhận tạm</span>
+              openUrgentRequests.length > 0 ? (
+                <span className="inline-flex items-center gap-1 font-semibold text-red-700">
+                  <Lightning size={12} weight="fill" aria-hidden="true" />
+                  Ưu tiên chụp ngay
+                </span>
               ) : (
-                <span className="text-ink-muted">Đã xong {doneRequests.length} đơn</span>
+                <span className="text-emerald-800">Không có khung gấp</span>
               ),
-            accentClass: partialRequests.length > 0 ? 'border-t-amber-500' : 'border-t-emerald-600',
+            accentClass: openUrgentRequests.length > 0 ? 'border-t-red-600' : 'border-t-emerald-600',
           },
           {
-            label: 'Duyệt NG & Gỡ bản',
-            value: canhKhungDisposals.length,
+            label: 'Chờ Kế hoạch duyệt hủy',
+            value: pendingOkDisposals.length,
             unit: 'phiếu',
             meta: (
               <span className="text-ink-muted">
-                {pendingNgDisposals.length} chờ duyệt NG · {awaitingStripDisposals.length} chờ gỡ bản
+                Đang chờ Kế hoạch xác nhận hủy
               </span>
             ),
-            accentClass: pendingNgDisposals.length > 0 ? 'border-t-red-600' : 'border-t-zinc-800',
+            accentClass: pendingOkDisposals.length > 0 ? 'border-t-amber-500' : 'border-t-slate-400',
+          },
+          {
+            label: 'Đã duyệt - chờ gỡ bản',
+            value: awaitingStripDisposals.length,
+            unit: `phiếu (đã gỡ ${completedDisposals.length})`,
+            meta: (
+              <span className="text-ink-muted">
+                Thu hồi khung nhôm trống
+              </span>
+            ),
+            accentClass: awaitingStripDisposals.length > 0 ? 'border-t-sky-500' : 'border-t-emerald-600',
           },
         ];
 
@@ -701,6 +696,65 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
         ))}
       </section>
 
+      {/* CANH_KHUNG_LEAD: Urgent Frame Alerts from Production right at the top */}
+      {currentRole === 'CANH_KHUNG_LEAD' && (
+        <section
+          className={`overflow-hidden rounded-xl border bg-white shadow-2xs ${
+            openUrgentRequests.length > 0 ? 'border-red-300' : 'border-ink-border'
+          }`}
+        >
+          <div
+            className={`flex items-center justify-between gap-2 border-b px-4 py-3 ${
+              openUrgentRequests.length > 0 ? 'border-red-200 bg-red-50/70' : 'border-ink-border bg-ink-paper/60'
+            }`}
+          >
+            <h2 className={`flex items-center gap-2 text-sm font-bold ${openUrgentRequests.length > 0 ? 'text-red-900' : 'text-ink-charcoal'}`}>
+              <Lightning size={16} weight="fill" className={openUrgentRequests.length > 0 ? 'text-red-600' : 'text-slate-400'} aria-hidden="true" />
+              Thông báo khung gấp từ Sản xuất ({openUrgentRequests.length})
+            </h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('schedule')}
+              className="ink-link-arrow inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
+            >
+              Mở lịch chụp <ArrowRight size={14} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {openUrgentRequests.length === 0 ? (
+              <div className="px-4 py-4 text-xs text-ink-muted">
+                Hiện không có yêu cầu khung gấp nào từ tổ sản xuất.
+              </div>
+            ) : (
+              openUrgentRequests.slice(0, 5).map((r) => (
+                <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 border-l-2 border-l-red-600 bg-red-50/20 px-4 py-2.5 text-xs">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold text-white">Khẩn</span>
+                      <span className="font-mono text-sm font-bold text-ink-charcoal">{r.styleCode}</span>
+                      <span className="rounded-full bg-ink-cobalt-soft px-2 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt">
+                        {r.framesCount} khung
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-ink-muted">
+                      {r.customer} · {r.machine} · Cần ngày <strong className="font-mono text-red-700">{formatVnDateFull(r.neededDate)} {r.neededTime ?? ''}</strong>
+                      {r.note ? ` · ${r.note}` : ''}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('schedule')}
+                    className="shrink-0 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700"
+                  >
+                    Xử lý ngay
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+      )}
+
       {/* Today Shoot Suggestions from live /api/public/khung-can-chup */}
       {showTodayShootList && (
         <TodayShootSuggestions onOpenSchedule={() => onNavigate('schedule')} />
@@ -949,31 +1003,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
       {/* ROLE-SPECIFIC LOWER PANELS                                            */}
       {/* ===================================================================== */}
 
-      {/* 1. CANH_KHUNG_LEAD: NG Approval & Strip Queue (no scheduling queue) */}
+      {/* 1. CANH_KHUNG_LEAD: Disposal Approval & Strip Progress */}
       {currentRole === 'CANH_KHUNG_LEAD' && (
         <section className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
-          <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
-            <h2 className="text-sm font-bold text-ink-charcoal">
-              Duyệt hủy khung NG &amp; chờ gỡ bản ({canhKhungDisposals.length})
-            </h2>
+          <div className="flex items-center justify-between gap-2 border-b border-ink-border px-4 py-3">
+            <div>
+              <h2 className="text-sm font-bold text-ink-charcoal">
+                Tiến trình xác nhận hủy khung ({canhKhungDisposals.length} đang xử lý)
+              </h2>
+              <p className="text-[11px] text-ink-muted">
+                Chờ Kế hoạch duyệt: <strong>{pendingOkDisposals.length}</strong> · Đã duyệt chờ gỡ bản: <strong>{awaitingStripDisposals.length}</strong> · Đã gỡ thu hồi: <strong>{completedDisposals.length}</strong>
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => onNavigate('disposal')}
-              className="ink-link-arrow inline-flex items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
+              className="ink-link-arrow inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
             >
-              Xử lý hủy khung <ArrowRight size={14} aria-hidden="true" />
+              Mở hủy khung <ArrowRight size={14} aria-hidden="true" />
             </button>
           </div>
           <div className="divide-y divide-slate-100">
             {canhKhungDisposals.length === 0 ? (
-              <div className="p-6 text-center text-sm text-ink-muted">
-                Không có phiếu hủy khung NG hoặc khung chờ gỡ bản.
+              <div className="p-5 text-center text-xs text-ink-muted">
+                Chưa có phiếu hủy khung nào đang chờ xác nhận hoặc gỡ bản.
               </div>
             ) : (
               canhKhungDisposals.slice(0, 5).map((d) => (
                 <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span
                         className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
                           d.condition === 'NG' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-950'
@@ -988,7 +1047,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                       {d.reason}
                     </div>
                   </div>
-                  <span className="shrink-0 rounded-full bg-ink-well px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      d.status === 'DA_DUYET_CHO_HUY'
+                        ? 'bg-emerald-100 text-emerald-900'
+                        : 'bg-ink-well text-slate-700'
+                    }`}
+                  >
                     {getDisposalStatusLabel(d)}
                   </span>
                 </div>
