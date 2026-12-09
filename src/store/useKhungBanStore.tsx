@@ -312,9 +312,26 @@ function getDayLoadSummaries(
     const scheduled = requests.filter(
       (r) => (r.status === 'DA_XEP' || r.status === 'DA_XONG') && r.plannedDate === day.date && !r.orderCancelled
     );
-    const sanXuat = scheduled.filter((r) => r.type === 'SAN_XUAT').reduce((s, r) => s + r.framesCount, 0);
-    const mau = scheduled.filter((r) => r.type === 'MAU').reduce((s, r) => s + r.framesCount, 0);
-    const adHoc = scheduled.filter((r) => r.type === 'AD_HOC').reduce((s, r) => s + r.framesCount, 0);
+    // Deduplicate physical frame count for non-AD_HOC KCC-REQ items sharing the same code khung & technology on the same day
+    const seenSharedFrames = new Map<string, number>();
+    const dedupedScheduled: PrepRequest[] = [];
+    for (const r of scheduled) {
+      if (r.id.startsWith('KCC-REQ:') && r.type !== 'AD_HOC' && r.groupSize.trim()) {
+        const frameKey = `${getMachineTechnology(r.machine)}::${r.groupSize.trim().toUpperCase()}`;
+        const prevIdx = seenSharedFrames.get(frameKey);
+        if (prevIdx !== undefined) {
+          if (r.framesCount > dedupedScheduled[prevIdx].framesCount) {
+            dedupedScheduled[prevIdx] = r;
+          }
+          continue;
+        }
+        seenSharedFrames.set(frameKey, dedupedScheduled.length);
+      }
+      dedupedScheduled.push(r);
+    }
+    const sanXuat = dedupedScheduled.filter((r) => r.type === 'SAN_XUAT').reduce((s, r) => s + r.framesCount, 0);
+    const mau = dedupedScheduled.filter((r) => r.type === 'MAU').reduce((s, r) => s + r.framesCount, 0);
+    const adHoc = dedupedScheduled.filter((r) => r.type === 'AD_HOC').reduce((s, r) => s + r.framesCount, 0);
     const total = sanXuat + mau + adHoc;
     const capacity = day.overtimeApproved ? day.overtimeCapacity : day.baseCapacity;
     const sampleCap = Math.floor((capacity * sampleMaxPercent) / 100);

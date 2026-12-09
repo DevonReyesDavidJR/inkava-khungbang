@@ -124,6 +124,8 @@ function getFramesByGroupSize(req: PrepRequest): FrameGroup[] {
 interface StyleRequestGroup {
   key: string;
   styleCode: string;
+  styleCodes: string[];
+  sharedFrameCode?: string;
   machineTech: string;
   shift?: ShiftType;
   customer: string;
@@ -141,18 +143,39 @@ interface StyleRequestGroup {
   anyCancelled: boolean;
 }
 
+function isSharedCodeKhung(r: PrepRequest): boolean {
+  if (r.type === 'AD_HOC') return false;
+  const gs = r.groupSize.trim();
+  if (!gs) return false;
+  return r.id.startsWith('KCC-REQ:') || !/^GS\d/i.test(gs);
+}
+
+function getRepresentativeSharedRequest(reqs: PrepRequest[]): PrepRequest {
+  return [...reqs].sort(
+    (a, b) =>
+      b.framesCount - a.framesCount ||
+      (b.status === 'DA_XONG' ? 1 : 0) - (a.status === 'DA_XONG' ? 1 : 0) ||
+      (b.completedFrameIndices?.length ?? 0) - (a.completedFrameIndices?.length ?? 0)
+  )[0];
+}
+
 function groupRequestsByStyle(items: PrepRequest[], includeShift = false): StyleRequestGroup[] {
   const map = new Map<string, StyleRequestGroup>();
   for (const r of items) {
     const shift: ShiftType = r.plannedShift === 'CA_2' ? 'CA_2' : 'CA_1';
     const tech = getMachineTechnology(r.machine);
-    const key = includeShift ? `${shift}::${tech}::${r.styleCode}` : `${tech}::${r.styleCode}`;
+    const useSharedFrame = isSharedCodeKhung(r);
+    const frameCodeKey = useSharedFrame ? r.groupSize.trim().toUpperCase() : '';
+    const baseKey = useSharedFrame ? `${tech}::FRAME::${frameCodeKey}` : `${tech}::${r.styleCode}`;
+    const key = includeShift ? `${shift}::${baseKey}` : baseKey;
     const doneCount = r.status === 'DA_XONG' ? r.framesCount : (r.completedFrameIndices?.length ?? 0);
     const existing = map.get(key);
     if (!existing) {
       map.set(key, {
         key,
         styleCode: r.styleCode,
+        styleCodes: [r.styleCode],
+        sharedFrameCode: useSharedFrame ? r.groupSize.trim() : undefined,
         machineTech: tech,
         shift: includeShift ? shift : undefined,
         customer: r.customer,
@@ -171,8 +194,22 @@ function groupRequestsByStyle(items: PrepRequest[], includeShift = false): Style
       });
     } else {
       existing.requests.push(r);
-      existing.totalFrames += r.framesCount;
-      existing.doneFrames += doneCount;
+      if (!existing.styleCodes.includes(r.styleCode)) {
+        existing.styleCodes.push(r.styleCode);
+      }
+      if (existing.sharedFrameCode) {
+        // Shared physical frame set: count physical frames ONCE, not multiplied by number of shared REFs
+        const rep = getRepresentativeSharedRequest(existing.requests);
+        const allReqsDone = existing.requests.every((req) => req.status === 'DA_XONG');
+        const maxDone = Math.max(
+          ...existing.requests.map((req) => (req.status === 'DA_XONG' ? rep.framesCount : (req.completedFrameIndices?.length ?? 0)))
+        );
+        existing.totalFrames = rep.framesCount;
+        existing.doneFrames = allReqsDone ? rep.framesCount : Math.min(rep.framesCount, maxDone);
+      } else {
+        existing.totalFrames += r.framesCount;
+        existing.doneFrames += doneCount;
+      }
       if (r.urgent) existing.urgent = true;
       if (r.type === 'AD_HOC' || (r.type === 'SAN_XUAT' && existing.type === 'MAU')) {
         existing.type = r.type;
@@ -278,17 +315,52 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const searchedAssignments = useMemo(() => findKehoachAssignmentsForStyle(kehoachAssignments, search), [kehoachAssignments, search]);
   const frameListGroup = frameList?.group;
 
-  const renderStyleCode = (group: StyleRequestGroup) => (
-    <button
-      type="button"
-      aria-label={`Xem danh sách khung mã ${group.styleCode}`}
-      aria-haspopup="dialog"
-      onClick={() => setFrameList({ group, ref: group.styleCode })}
-      className="max-w-full break-all text-left font-mono text-sm font-bold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt"
-    >
-      {group.styleCode}
-    </button>
-  );
+  const renderStyleCode = (group: StyleRequestGroup) => {
+    const isExpanded = Boolean(expandedReqIds[`styles::${group.key}`]);
+    const visibleCodes = isExpanded ? group.styleCodes : group.styleCodes.slice(0, 4);
+    const hiddenCount = group.styleCodes.length - visibleCodes.length;
+    return (
+      <span className="inline-flex flex-wrap items-center gap-1">
+        {visibleCodes.map((code, idx) => (
+          <React.Fragment key={code}>
+            {idx > 0 && <span className="text-ink-muted">/</span>}
+            <button
+              type="button"
+              aria-label={`Xem danh sách khung mã ${code}`}
+              aria-haspopup="dialog"
+              onClick={() => setFrameList({ group, ref: code })}
+              className="max-w-full break-all text-left font-mono text-sm font-bold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt"
+            >
+              {code}
+            </button>
+          </React.Fragment>
+        ))}
+        {hiddenCount > 0 && (
+          <button
+            type="button"
+            onClick={() => toggleExpandFrames(`styles::${group.key}`)}
+            className="rounded-full bg-ink-cobalt-soft px-1.5 py-0.5 text-[10px] font-bold text-ink-cobalt hover:bg-blue-100"
+          >
+            +{hiddenCount} mã
+          </button>
+        )}
+        {isExpanded && group.styleCodes.length > 4 && (
+          <button
+            type="button"
+            onClick={() => toggleExpandFrames(`styles::${group.key}`)}
+            className="text-[10px] font-semibold text-ink-muted hover:underline"
+          >
+            Thu gọn
+          </button>
+        )}
+        {group.styleCodes.length > 1 && (
+          <span className="rounded-full bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-900">
+            Chung khung ({group.styleCodes.length} mã)
+          </span>
+        )}
+      </span>
+    );
+  };
 
   const toggleExpandFrames = (reqId: string) => {
     setExpandedReqIds((prev) => ({ ...prev, [reqId]: !prev[reqId] }));
@@ -307,8 +379,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
 
   const buildGroupModalItems = (group: StyleRequestGroup): ModalFrameItem[] => {
     const items: ModalFrameItem[] = [];
-    for (const req of group.requests) {
-      if (req.orderCancelled || approvalUnavailable(req)) continue;
+    const activeReqs = group.requests.filter((req) => !req.orderCancelled && !approvalUnavailable(req));
+    // For shared code khung groups (multiple REFs using 1 physical frame set), show the physical frames ONCE.
+    const sourceReqs = group.sharedFrameCode && activeReqs.length > 1
+      ? [getRepresentativeSharedRequest(activeReqs)]
+      : activeReqs;
+    for (const req of sourceReqs) {
       const subGroups = getFramesByGroupSize(req);
       for (const sg of subGroups) {
         for (const frame of sg.items) {
@@ -387,11 +463,15 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const handleSavePartial = () => {
     if (!confirmingGroup || !canSavePartial || allFramesChecked || !checkCurrentApproval()) return;
     let completedReqs = 0;
+    const isSharedGroup = Boolean(confirmingGroup.sharedFrameCode && confirmingGroup.requests.length > 1);
+    const sharedCheckedIdx = isSharedGroup
+      ? modalAllItems.filter((it) => Boolean(checkedFrames[it.key])).map((it) => it.globalIndex)
+      : [];
     for (const req of editableRequests) {
-      const reqItems = modalAllItems.filter((it) => it.reqId === req.id);
-      const checkedIdx = reqItems
-        .filter((it) => Boolean(checkedFrames[it.key]))
-        .map((it) => it.globalIndex);
+      const reqItems = isSharedGroup ? modalAllItems : modalAllItems.filter((it) => it.reqId === req.id);
+      const checkedIdx = isSharedGroup
+        ? sharedCheckedIdx.filter((idx) => idx < req.framesCount)
+        : reqItems.filter((it) => Boolean(checkedFrames[it.key])).map((it) => it.globalIndex);
       if (checkedIdx.length === reqItems.length && reqItems.length > 0) {
         markRequestDone(req.id, getFrameApprovalVersion(req));
         completedReqs += 1;
@@ -403,7 +483,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     const missing = missingChecklists.length ? ` ${missingChecklists.length} bộ khung chưa có danh sách chi tiết.` : '';
     setAlertMsg({
       type: 'warning',
-      text: `Xác nhận tạm mã ${confirmingGroup.styleCode}: đã duyệt ${checkedCount}/${totalConfirmFrames} khung${completedReqs > 0 ? ` (${completedReqs} bộ rập xong)` : ''}. Còn ${remaining} khung trong danh sách.${missing}${partialNote.trim() ? ` Lý do: ${partialNote.trim()}.` : ''}`,
+      text: `Xác nhận tạm ${confirmingGroup.sharedFrameCode || confirmingGroup.styleCode}: đã duyệt ${checkedCount}/${totalConfirmFrames} khung${completedReqs > 0 ? ` (${completedReqs} bộ rập xong)` : ''}. Còn ${remaining} khung trong danh sách.${missing}${partialNote.trim() ? ` Lý do: ${partialNote.trim()}.` : ''}`,
     });
     closeApproval();
   };
@@ -413,9 +493,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     for (const req of editableRequests) {
       markRequestDone(req.id, getFrameApprovalVersion(req));
     }
+    const label = confirmingGroup.styleCodes.length > 1
+      ? `${confirmingGroup.sharedFrameCode} (${confirmingGroup.styleCodes.length} mã dùng chung)`
+      : `mã ${confirmingGroup.styleCode}`;
     setAlertMsg({
       type: 'success',
-      text: `Đã xác nhận hoàn tất đủ ${totalConfirmFrames}/${totalConfirmFrames} khung cho mã ${confirmingGroup.styleCode}.`,
+      text: `Đã xác nhận hoàn tất đủ ${totalConfirmFrames}/${totalConfirmFrames} khung cho ${label}.`,
     });
     closeApproval();
   };
@@ -1295,7 +1378,10 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                   const isPartial = !allDone && g.doneFrames > 0;
                   const firstPending = g.requests.find((req) => req.status !== 'DA_XONG');
                   const isExpanded = Boolean(expandedReqIds[g.key]);
-                  const visibleReqs = isExpanded ? g.requests : g.requests.slice(0, 4);
+                  const uniqueFrameReqs = g.sharedFrameCode
+                    ? [getRepresentativeSharedRequest(g.requests)]
+                    : g.requests;
+                  const visibleReqs = isExpanded ? uniqueFrameReqs : uniqueFrameReqs.slice(0, 4);
                   return (
                     <div
                       key={g.key}
@@ -1449,7 +1535,10 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                       const isPartial = !allDone && g.doneFrames > 0;
                       const firstPending = g.requests.find((req) => req.status !== 'DA_XONG');
                       const isExpanded = Boolean(expandedReqIds[g.key]);
-                      const visibleReqs = isExpanded ? g.requests : g.requests.slice(0, 5);
+                      const uniqueFrameReqs = g.sharedFrameCode
+                        ? [getRepresentativeSharedRequest(g.requests)]
+                        : g.requests;
+                      const visibleReqs = isExpanded ? uniqueFrameReqs : uniqueFrameReqs.slice(0, 5);
                       const shortType =
                         g.type === 'SAN_XUAT'
                           ? { label: 'SX', cls: 'bg-ink-cobalt-soft text-ink-cobalt' }
@@ -1634,7 +1723,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               <div className="min-w-0">
                 <h2 id="confirm-frames-title" className="flex flex-wrap items-center gap-2 text-sm font-bold text-ink-charcoal">
                   <FeatureIcon name="inspection" size="section" />
-                  <span>Kiểm &amp; duyệt khung ({confirmingGroup.styleCode})</span>
+                  <span>Kiểm &amp; duyệt khung ({confirmingGroup.styleCodes.length > 1 ? confirmingGroup.sharedFrameCode : confirmingGroup.styleCode})</span>
                   <span className="rounded-full bg-ink-cobalt-soft px-2 py-0.5 text-[11px] font-bold text-ink-cobalt">
                     {confirmingGroup.machineTech}
                   </span>
@@ -1659,14 +1748,18 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                       r.type !== 'AD_HOC' &&
                       getMachineTechnology(r.machine) === confirmingGroup.machineTech &&
                       (r.styleCode.trim().toUpperCase() === styleKey ||
+                        (confirmingGroup.sharedFrameCode && r.groupSize.trim().toUpperCase() === confirmingGroup.sharedFrameCode.toUpperCase()) ||
                         (r.note ?? '').toUpperCase().includes(styleKey))
                   ).length;
+                  const hasMultipleStyles = confirmingGroup.styleCodes.length > 1;
                   const hasSharedNote = confirmingGroup.requests.some((r) => (r.note ?? '').includes('Chung khung:'));
-                  if (sharedOthers === 0 && !hasSharedNote) return null;
+                  if (!hasMultipleStyles && sharedOthers === 0 && !hasSharedNote) return null;
                   return (
                     <p className="mt-1 text-[11px] font-medium text-ink-cobalt">
-                      Cùng mã/bộ khung ({confirmingGroup.machineTech}) chỉ cần xác nhận 1 lần
-                      {sharedOthers > 0 ? ` - sẽ tự động đồng bộ thêm ${sharedOthers} lệnh trùng mã` : ''} (trừ khi SX báo hỏng khung).
+                      {hasMultipleStyles
+                        ? `Dùng chung bộ khung ${confirmingGroup.sharedFrameCode} cho ${confirmingGroup.styleCodes.length} mã (${confirmingGroup.styleCodes.join(', ')}) - chỉ cần xác nhận 1 lần`
+                        : `Cùng mã/bộ khung (${confirmingGroup.machineTech}) chỉ cần xác nhận 1 lần`}
+                      {sharedOthers > 0 ? ` · tự đồng bộ thêm ${sharedOthers} lệnh ở ngày khác` : ''} (trừ khi SX báo hỏng khung).
                     </p>
                   );
                 })()}
