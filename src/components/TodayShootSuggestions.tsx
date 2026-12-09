@@ -17,9 +17,10 @@ import { findKehoachAssignmentsForStyle, type KehoachScheduledAssignment } from 
 
 interface TodayShootSuggestionsProps {
   onOpenSchedule?: () => void;
+  onInspectStyle?: (styleCode: string) => void;
 }
 
-export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ onOpenSchedule }) => {
+export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ onOpenSchedule, onInspectStyle }) => {
   const {
     currentRole,
     requests,
@@ -295,7 +296,19 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                           <Lightning size={10} weight="fill" aria-hidden="true" /> Khẩn
                         </span>
                       )}
-                      <span className="truncate font-mono text-xs font-bold text-ink-charcoal">{g.styleCode}</span>
+                      {onInspectStyle ? (
+                        <button
+                          type="button"
+                          aria-label={`Xem chi tiết khung mã ${g.styleCode}`}
+                          aria-haspopup="dialog"
+                          onClick={() => onInspectStyle(g.styleCode)}
+                          className="truncate text-left font-mono text-xs font-bold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt"
+                        >
+                          {g.styleCode}
+                        </button>
+                      ) : (
+                        <span className="truncate font-mono text-xs font-bold text-ink-charcoal">{g.styleCode}</span>
+                      )}
                       <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
                         {g.machineTech}
                       </span>
@@ -388,7 +401,19 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                               <Lightning size={10} weight="fill" aria-hidden="true" /> Khẩn
                             </span>
                           )}
-                          <span className="font-mono font-bold text-ink-charcoal">{g.styleCode}</span>
+                          {onInspectStyle ? (
+                            <button
+                              type="button"
+                              aria-label={`Xem chi tiết khung mã ${g.styleCode}`}
+                              aria-haspopup="dialog"
+                              onClick={() => onInspectStyle(g.styleCode)}
+                              className="text-left font-mono font-bold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt"
+                            >
+                              {g.styleCode}
+                            </button>
+                          ) : (
+                            <span className="font-mono font-bold text-ink-charcoal">{g.styleCode}</span>
+                          )}
                           <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
                             {g.machineTech}
                           </span>

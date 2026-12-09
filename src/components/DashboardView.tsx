@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import {
@@ -20,6 +20,7 @@ import { getPermissions } from '../auth/permissions';
 import { FeatureIcon } from './FeatureIcon';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { TodayShootSuggestions } from './TodayShootSuggestions';
+import { KehoachFrameListDialog } from './KehoachFrameListDialog';
 import type { DisposalRequest, PrepRequest, UserRole } from '../types/khungban';
 
 gsap.registerPlugin(useGSAP);
@@ -93,6 +94,20 @@ function getDisposalStatusLabel(d: DisposalRequest): string {
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
+  const [inspectedStyleCode, setInspectedStyleCode] = useState<string | null>(null);
+  const closeFrameList = useCallback(() => setInspectedStyleCode(null), []);
+
+  const renderStyleCode = (styleCode: string, sizeClass = 'text-sm') => (
+    <button
+      type="button"
+      aria-label={`Xem chi tiết khung mã ${styleCode}`}
+      aria-haspopup="dialog"
+      onClick={() => setInspectedStyleCode(styleCode)}
+      className={`max-w-full break-all text-left font-mono ${sizeClass} font-bold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt`}
+    >
+      {styleCode}
+    </button>
+  );
   const {
     currentRole,
     dayLoadSummaries,
@@ -738,7 +753,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold text-white">Khẩn</span>
-                      <span className="font-mono text-sm font-bold text-ink-charcoal">{r.styleCode}</span>
+                      {renderStyleCode(r.styleCode)}
                       <span className="rounded-full bg-ink-cobalt-soft px-2 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt">
                         {r.framesCount} khung
                       </span>
@@ -764,7 +779,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
       {/* Today Shoot Suggestions from live /api/public/khung-can-chup */}
       {showTodayShootList && (
-        <TodayShootSuggestions onOpenSchedule={() => onNavigate('schedule')} />
+        <TodayShootSuggestions
+          onOpenSchedule={() => onNavigate('schedule')}
+          onInspectStyle={(code) => setInspectedStyleCode(code)}
+        />
       )}
 
       {/* 5-Day Capacity Ledger - Shown only for CANH_KHUNG_LEAD, PLANNER, MANAGER, ADMIN */}
@@ -1047,7 +1065,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       >
                         Khung {d.condition}
                       </span>
-                      <span className="font-mono text-sm font-bold text-ink-charcoal">{d.styleCode}</span>
+                      {renderStyleCode(d.styleCode)}
                       <span className="text-xs text-ink-muted">{d.groupSize}</span>
                     </div>
                     <div title={d.reason} className="mt-0.5 truncate text-xs text-slate-600">
@@ -1106,7 +1124,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-mono text-sm font-bold text-ink-charcoal">{d.styleCode}</span>
+                            {renderStyleCode(d.styleCode)}
                             <span className="truncate text-slate-600">{d.customer} · {d.machine}</span>
                           </div>
                           <div className="mt-0.5 text-ink-muted">
@@ -1157,7 +1175,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   awaitingFinalConfirmItems.slice(0, 5).map(({ demand, groupSize }) => (
                     <div key={`${demand.id}-${groupSize.id}`} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
                       <div className="min-w-0">
-                        <span className="font-mono text-sm font-bold text-ink-charcoal">{demand.styleCode}</span>
+                        {renderStyleCode(demand.styleCode)}
                         <span className="ml-2 font-medium text-slate-700">{groupSize.groupSize}</span>
                         <div className="mt-0.5 text-ink-muted">{demand.customer} · {demand.machine}</div>
                       </div>
@@ -1207,7 +1225,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                                 <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
                               </span>
                             )}
-                            <span className="font-mono text-sm font-bold text-ink-charcoal">{r.styleCode}</span>
+                            {renderStyleCode(r.styleCode)}
                             <span className="text-xs text-slate-700">{r.groupSize}</span>
                             <span className="font-mono text-xs font-bold text-ink-cobalt tabular-nums">
                               {r.framesCount} khung
@@ -1249,7 +1267,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   sxDisposals.slice(0, 4).map((d) => (
                     <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
                       <div className="min-w-0">
-                        <span className="font-mono text-sm font-bold text-ink-charcoal">{d.styleCode}</span>
+                        {renderStyleCode(d.styleCode)}
                         <span className="ml-2 text-ink-muted">{d.groupSize}</span>
                         <div className="mt-0.5 truncate text-slate-600">{d.reason}</div>
                       </div>
@@ -1293,7 +1311,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       <span className="rounded-lg bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-950">
                         Khung OK
                       </span>
-                      <span className="font-mono text-sm font-bold text-ink-charcoal">{d.styleCode}</span>
+                      {renderStyleCode(d.styleCode)}
                       <span className="text-xs text-ink-muted">{d.groupSize}</span>
                     </div>
                     <div title={d.reason} className="mt-0.5 truncate text-xs text-slate-600">
@@ -1366,7 +1384,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                                 <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
                               </span>
                             )}
-                            <span className="font-mono text-sm font-bold text-ink-charcoal">{r.styleCode}</span>
+                            {renderStyleCode(r.styleCode)}
                             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
                               {r.machine}
                             </span>
@@ -1413,7 +1431,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-sm font-bold text-ink-charcoal">{r.styleCode}</span>
+                          {renderStyleCode(r.styleCode)}
                           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
                             {r.machine}
                           </span>
@@ -1469,7 +1487,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                             <span className="inline-flex items-center gap-1 rounded-lg bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
                               <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
                             </span>
-                            <span className="font-mono text-sm font-bold text-ink-charcoal">{r.styleCode}</span>
+                            {renderStyleCode(r.styleCode)}
                             <span className="font-mono text-xs font-bold text-ink-cobalt">{r.framesCount} khung</span>
                           </div>
                           <div className="mt-0.5 truncate text-xs text-ink-muted">
@@ -1489,7 +1507,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                           <span className="rounded-lg bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-950">
                             Hủy OK quá 24h
                           </span>
-                          <span className="font-mono text-sm font-bold text-ink-charcoal">{d.styleCode}</span>
+                          {renderStyleCode(d.styleCode)}
                         </div>
                         <div className="mt-0.5 truncate text-xs text-ink-muted">{d.reason}</div>
                       </div>
@@ -1583,7 +1601,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                             <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
                           </span>
                         )}
-                        <span className="font-mono text-sm font-bold text-ink-charcoal">{r.styleCode}</span>
+                        {renderStyleCode(r.styleCode)}
                         <span className="text-xs font-medium text-slate-700">{r.groupSize}</span>
                         <span className="font-mono text-xs font-bold text-ink-cobalt tabular-nums">
                           {r.framesCount} khung
@@ -1640,7 +1658,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                           >
                             Khung {d.condition}
                           </span>
-                          <span className="font-mono text-sm font-bold text-ink-charcoal">{d.styleCode}</span>
+                          {renderStyleCode(d.styleCode)}
                           <span className="text-xs text-ink-muted">{d.groupSize}</span>
                         </div>
                         <div title={d.reason} className="mt-0.5 truncate text-xs text-slate-600">
@@ -1678,7 +1696,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   uncheckedDemands.slice(0, 4).map((d) => (
                     <div key={d.id} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
                       <div className="min-w-0">
-                        <span className="font-mono font-bold text-ink-charcoal">{d.styleCode}</span>
+                        {renderStyleCode(d.styleCode, 'text-xs')}
                         <span className="ml-2 text-slate-700 break-words">{d.customer} ({d.machine})</span>
                       </div>
                       <div className="shrink-0 font-mono font-semibold text-amber-900">
@@ -1691,6 +1709,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             </section>
           </div>
         </div>
+      )}
+      {inspectedStyleCode && (
+        <KehoachFrameListDialog
+          key={inspectedStyleCode}
+          styleCode={inspectedStyleCode}
+          onClose={closeFrameList}
+        />
       )}
     </div>
   );
