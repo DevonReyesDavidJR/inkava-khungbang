@@ -13,7 +13,7 @@ import {
   Square,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
-import { buildWeekDays, formatVnDateFull, getMachineTechnology, TODAY } from '../data/seedData';
+import { buildWeekDays, formatVnDateFull, getMachineTechnologies, TODAY } from '../data/seedData';
 import { DemandOrder, GroupSizeDemand } from '../types/khungban';
 import { getPermissions } from '../auth/permissions';
 import { useFocusTrap } from '../motion/motionTokens';
@@ -231,10 +231,21 @@ export const InspectionView: React.FC = () => {
       return da.localeCompare(db) || a.styleCode.localeCompare(b.styleCode);
     });
 
+  // Track all printing technologies used by each styleCode across active demands
+  const styleTechMap = demands
+    .filter((d) => !d.orderCancelled)
+    .reduce((map, d) => {
+      const set = map.get(d.styleCode) ?? new Set<string>();
+      getMachineTechnologies(d.machine).forEach((t) => set.add(t));
+      map.set(d.styleCode, set);
+      return map;
+    }, new Map<string, Set<string>>());
+
   const techSummary = Array.from(
     baseFilteredDemands.reduce((map, d) => {
-      const tech = getMachineTechnology(d.machine);
-      map.set(tech, (map.get(tech) ?? 0) + 1);
+      getMachineTechnologies(d.machine).forEach((tech) => {
+        map.set(tech, (map.get(tech) ?? 0) + 1);
+      });
       return map;
     }, new Map<string, number>())
   ).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
@@ -242,14 +253,17 @@ export const InspectionView: React.FC = () => {
   const filteredDemands =
     selectedTech === 'ALL'
       ? baseFilteredDemands
-      : baseFilteredDemands.filter((d) => getMachineTechnology(d.machine) === selectedTech);
+      : baseFilteredDemands.filter((d) => getMachineTechnologies(d.machine).includes(selectedTech));
 
   const groupedByTech = Array.from(
     filteredDemands.reduce((map, d) => {
-      const tech = getMachineTechnology(d.machine);
-      const arr = map.get(tech) ?? [];
-      arr.push(d);
-      map.set(tech, arr);
+      const techs =
+        selectedTech === 'ALL' ? getMachineTechnologies(d.machine) : [selectedTech];
+      techs.forEach((tech) => {
+        const arr = map.get(tech) ?? [];
+        if (!arr.some((x) => x.id === d.id)) arr.push(d);
+        map.set(tech, arr);
+      });
       return map;
     }, new Map<string, DemandOrder[]>())
   );
@@ -469,9 +483,11 @@ export const InspectionView: React.FC = () => {
                 {techDemands.map((demand) => {
                   const totalFrames = buildDemandFrameItems(demand).length;
                   const status = getDemandStatus(demand);
+                  const allTechsForStyle = Array.from(styleTechMap.get(demand.styleCode) ?? []);
+                  const isMultiTech = allTechsForStyle.length > 1;
                   return (
                     <div
-                      key={demand.id}
+                      key={`${techName}-${demand.id}`}
                       className={`flex flex-col gap-2.5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
                         demand.orderCancelled ? 'opacity-60' : 'hover:bg-ink-paper/50'
                       }`}
@@ -487,6 +503,14 @@ export const InspectionView: React.FC = () => {
                           <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${status.cls}`}>
                             {status.label}
                           </span>
+                          {isMultiTech && (
+                            <span
+                              title={`Mã này chạy ${allTechsForStyle.length} công nghệ: ${allTechsForStyle.join(', ')}`}
+                              className="rounded-full bg-purple-100 px-2 py-0.5 text-[10px] font-bold text-purple-900"
+                            >
+                              {allTechsForStyle.length} công nghệ ({allTechsForStyle.join(' · ')})
+                            </span>
+                          )}
                           {!demand.artworkLocked && !demand.orderCancelled && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-950">
                               <LockKeyOpen size={11} aria-hidden="true" /> Chưa chốt rập

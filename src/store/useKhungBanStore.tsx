@@ -15,6 +15,7 @@ import {
 } from '../types/khungban';
 import {
   formatVnDateFull,
+  getMachineTechnology,
   INITIAL_AUDIT_LOGS,
   INITIAL_DAYS,
   INITIAL_DEMANDS,
@@ -612,12 +613,13 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const gs = demand?.groupSizes.find((g) => g.id === params.gsId);
     const requestId = `REQ-${Math.floor(300 + Math.random() * 699)}`;
 
-    // F-KB-02 rule 3: check duplicate open request (warn, don't auto-merge)
+    // Check duplicate open request within the same machine technology (warn, don't auto-merge)
     const duplicate = state.requests.find(
       (r) =>
         r.status !== 'DA_XONG' &&
         r.styleCode === demand?.styleCode &&
-        r.groupSize === gs?.groupSize
+        r.groupSize === gs?.groupSize &&
+        getMachineTechnology(r.machine) === getMachineTechnology(demand?.machine)
     );
 
     if (!demand || !gs) return { requestId };

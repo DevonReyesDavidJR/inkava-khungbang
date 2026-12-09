@@ -87,12 +87,22 @@ export function formatVnDateFull(isoDate?: string | null): string {
   return `${d}/${m}/${y}`;
 }
 
-export function getMachineTechnology(machine?: string | null): string {
+export function getMachineTechnologies(machine?: string | null): string[] {
   const raw = (machine ?? '').trim();
-  if (!raw || raw.toLowerCase() === 'chưa gán máy') return 'Chưa gán máy';
-  const parenIdx = raw.indexOf('(');
-  const head = (parenIdx > 0 ? raw.slice(0, parenIdx) : raw).trim();
-  return head || 'Chưa gán máy';
+  if (!raw || raw.toLowerCase() === 'chưa gán máy') return ['Chưa gán máy'];
+  const parts = raw
+    .split('/')
+    .map((segment) => {
+      const s = segment.trim();
+      const parenIdx = s.indexOf('(');
+      return (parenIdx > 0 ? s.slice(0, parenIdx) : s).trim();
+    })
+    .filter(Boolean);
+  return parts.length > 0 ? Array.from(new Set(parts)) : ['Chưa gán máy'];
+}
+
+export function getMachineTechnology(machine?: string | null): string {
+  return getMachineTechnologies(machine)[0];
 }
 
 export function buildRollingDays(startIso: string, count = 5): DayCapacityConfig[] {

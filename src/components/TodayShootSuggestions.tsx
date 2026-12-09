@@ -62,6 +62,16 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
   const todayProgressPct =
     totalTodayFrames > 0 ? Math.round((doneTodayFrames / totalTodayFrames) * 100) : 0;
 
+  const styleTechMap = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    for (const r of todayPlanned) {
+      const set = map.get(r.styleCode) ?? new Set<string>();
+      set.add(getMachineTechnology(r.machine));
+      map.set(r.styleCode, set);
+    }
+    return map;
+  }, [todayPlanned]);
+
   const todayTechOptions = useMemo(() => {
     const map = new Map<string, number>();
     for (const r of todayPlanned) {
@@ -372,6 +382,17 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                             </span>
                           )}
                           <span className="font-mono font-bold text-ink-charcoal">{g.styleCode}</span>
+                          <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                            {g.machineTech}
+                          </span>
+                          {(styleTechMap.get(g.styleCode)?.size ?? 0) > 1 && (
+                            <span
+                              title={`Mã ${g.styleCode} có ${styleTechMap.get(g.styleCode)?.size} công nghệ in: ${Array.from(styleTechMap.get(g.styleCode) ?? []).join(', ')}`}
+                              className="rounded-full bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-purple-900"
+                            >
+                              Đa công nghệ
+                            </span>
+                          )}
                           <span className="rounded-[2px] bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt tabular-nums">
                             {g.totalFrames} khung
                           </span>

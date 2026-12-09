@@ -377,6 +377,15 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
     );
   };
 
+  const styleTechMap = requests
+    .filter((r) => !r.orderCancelled)
+    .reduce((map, r) => {
+      const set = map.get(r.styleCode) ?? new Set<string>();
+      set.add(getMachineTechnology(r.machine));
+      map.set(r.styleCode, set);
+      return map;
+    }, new Map<string, Set<string>>());
+
   const activeTechOptions = Array.from(
     requests
       .filter((r) => !r.orderCancelled)
@@ -781,6 +790,17 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                             <span className="font-mono text-xs lg:text-sm font-bold text-ink-charcoal break-all">
                               {g.styleCode}
                             </span>
+                            <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                              {g.machineTech}
+                            </span>
+                            {(styleTechMap.get(g.styleCode)?.size ?? 0) > 1 && (
+                              <span
+                                title={`Mã ${g.styleCode} có ${styleTechMap.get(g.styleCode)?.size} công nghệ in: ${Array.from(styleTechMap.get(g.styleCode) ?? []).join(', ')}`}
+                                className="rounded-full bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-purple-900"
+                              >
+                                Đa công nghệ
+                              </span>
+                            )}
                           </div>
                           <div
                             title={`${g.customer} · ${g.poNumber} · ${g.machines.join(', ')}`}
@@ -1086,6 +1106,17 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
                               <span className="font-mono text-xs lg:text-sm font-bold text-ink-charcoal break-all">
                                 {g.styleCode}
                               </span>
+                              <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                                {g.machineTech}
+                              </span>
+                              {(styleTechMap.get(g.styleCode)?.size ?? 0) > 1 && (
+                                <span
+                                  title={`Mã ${g.styleCode} có ${styleTechMap.get(g.styleCode)?.size} công nghệ in: ${Array.from(styleTechMap.get(g.styleCode) ?? []).join(', ')}`}
+                                  className="rounded-full bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-purple-900"
+                                >
+                                  Đa công nghệ
+                                </span>
+                              )}
                             </div>
                             <div
                               title={`${g.customer} · ${g.poNumber} · ${g.machines.join(', ')}`}
