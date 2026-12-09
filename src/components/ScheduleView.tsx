@@ -240,7 +240,6 @@ export const ScheduleView: React.FC = () => {
   const [alertMsg, setAlertMsg] = useState<{ type: 'error' | 'warning' | 'success'; text: string } | null>(null);
   const [expandedReqIds, setExpandedReqIds] = useState<Record<string, boolean>>({});
   const [confirmingGroup, setConfirmingGroup] = useState<StyleRequestGroup | null>(null);
-  const [activeConfirmFilter, setActiveConfirmFilter] = useState<string>('ALL');
   const [checkedFrames, setCheckedFrames] = useState<Record<string, boolean>>({});
   const [partialNote, setPartialNote] = useState('');
   const confirmModalRef = useRef<HTMLDivElement | null>(null);
@@ -255,8 +254,6 @@ export const ScheduleView: React.FC = () => {
     key: string;
     reqId: string;
     reqStatus: PrepRequest['status'];
-    groupKey: string;
-    groupLabel: string;
     globalIndex: number;
     label: string;
   }
@@ -266,16 +263,13 @@ export const ScheduleView: React.FC = () => {
     for (const req of group.requests) {
       const subGroups = getFramesByGroupSize(req);
       for (const sg of subGroups) {
-        const gKey = `${req.id}::${sg.key}`;
         for (const frame of sg.items) {
           items.push({
             key: `${req.id}::${frame.globalIndex}`,
             reqId: req.id,
             reqStatus: req.status,
-            groupKey: gKey,
-            groupLabel: sg.label,
             globalIndex: frame.globalIndex,
-            label: sg.items.length === 1 ? `${sg.label} · ${frame.label}` : frame.label,
+            label: sg.items.length === 1 ? `${sg.label} · ${frame.label}` : `${sg.label} · ${frame.label}`,
           });
         }
       }
@@ -283,10 +277,9 @@ export const ScheduleView: React.FC = () => {
     return items;
   };
 
-  const openConfirmGroupModal = (group: StyleRequestGroup, initialReqId?: string) => {
+  const openConfirmGroupModal = (group: StyleRequestGroup) => {
     const items = buildGroupModalItems(group);
     setConfirmingGroup(group);
-    setActiveConfirmFilter(initialReqId ? `${initialReqId}::${group.requests.find((r) => r.id === initialReqId)?.groupSize ?? ''}` : 'ALL');
     const initialChecked: Record<string, boolean> = {};
     for (const req of group.requests) {
       const reqItems = items.filter((it) => it.reqId === req.id);
@@ -307,31 +300,16 @@ export const ScheduleView: React.FC = () => {
   };
 
   const modalAllItems = confirmingGroup ? buildGroupModalItems(confirmingGroup) : [];
-  const modalSubGroups = (() => {
-    const map = new Map<string, { key: string; label: string; items: ModalFrameItem[] }>();
-    for (const it of modalAllItems) {
-      const ex = map.get(it.groupKey);
-      if (!ex) map.set(it.groupKey, { key: it.groupKey, label: it.groupLabel, items: [it] });
-      else ex.items.push(it);
-    }
-    return Array.from(map.values());
-  })();
-  const visibleModalItems =
-    activeConfirmFilter === 'ALL'
-      ? modalAllItems
-      : modalAllItems.filter((it) => it.groupKey === activeConfirmFilter);
   const totalConfirmFrames = modalAllItems.length;
   const checkedCount = modalAllItems.filter((it) => Boolean(checkedFrames[it.key])).length;
   const allFramesChecked = totalConfirmFrames > 0 && checkedCount === totalConfirmFrames;
-  const visibleCheckedCount = visibleModalItems.filter((it) => Boolean(checkedFrames[it.key])).length;
-  const visibleAllChecked = visibleModalItems.length > 0 && visibleCheckedCount === visibleModalItems.length;
 
-  const toggleVisibleModalFrames = () => {
+  const toggleAllModalFrames = () => {
     setCheckedFrames((prev) => {
       const next = { ...prev };
-      visibleModalItems.forEach((item) => {
+      modalAllItems.forEach((item) => {
         if (item.reqStatus === 'DA_XONG') return;
-        next[item.key] = !visibleAllChecked;
+        next[item.key] = !allFramesChecked;
       });
       return next;
     });
@@ -1217,50 +1195,6 @@ export const ScheduleView: React.FC = () => {
               </button>
             </div>
 
-            {modalSubGroups.length > 1 && (
-              <div className="border-b border-ink-border bg-slate-50 px-4 py-2">
-                <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Lọc theo khung rập">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeConfirmFilter === 'ALL'}
-                    onClick={() => setActiveConfirmFilter('ALL')}
-                    className={`inline-flex min-h-[32px] items-center gap-1 rounded-[2px] border px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
-                      activeConfirmFilter === 'ALL'
-                        ? 'border-ink-cobalt bg-ink-cobalt text-white'
-                        : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
-                    }`}
-                  >
-                    Tất cả ({checkedCount}/{totalConfirmFrames})
-                  </button>
-                  {modalSubGroups.map((sg) => {
-                    const gDone = sg.items.filter((it) => Boolean(checkedFrames[it.key])).length;
-                    const gFull = gDone === sg.items.length;
-                    const isActive = activeConfirmFilter === sg.key;
-                    return (
-                      <button
-                        key={sg.key}
-                        type="button"
-                        role="tab"
-                        aria-selected={isActive}
-                        onClick={() => setActiveConfirmFilter(sg.key)}
-                        className={`inline-flex min-h-[32px] items-center gap-1 rounded-[2px] border px-2 py-1 font-mono text-[11px] font-bold transition-colors ${
-                          isActive
-                            ? 'border-ink-cobalt bg-ink-cobalt text-white'
-                            : gFull
-                              ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                              : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
-                        }`}
-                      >
-                        <span>{gFull ? '✓ ' : ''}{sg.label}</span>
-                        <span className="tabular-nums">({gDone}/{sg.items.length})</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper px-4 py-2.5 text-xs">
               <span className="font-semibold text-ink-charcoal">
                 Đã duyệt:{' '}
@@ -1271,17 +1205,17 @@ export const ScheduleView: React.FC = () => {
               </span>
               <button
                 type="button"
-                onClick={toggleVisibleModalFrames}
+                onClick={toggleAllModalFrames}
                 className="font-semibold text-ink-cobalt hover:underline"
               >
-                {visibleAllChecked
-                  ? 'Bỏ chọn đang xem'
-                  : `Chọn tất cả (${visibleModalItems.length} khung)`}
+                {allFramesChecked
+                  ? 'Bỏ chọn tất cả'
+                  : `Chọn tất cả (${totalConfirmFrames} khung)`}
               </button>
             </div>
 
-            <div className="max-h-[45vh] divide-y divide-zinc-200 overflow-y-auto">
-              {visibleModalItems.map((item, localIdx) => {
+            <div className="max-h-[50vh] divide-y divide-zinc-200 overflow-y-auto">
+              {modalAllItems.map((item, localIdx) => {
                 const isChecked = Boolean(checkedFrames[item.key]);
                 const lockedDone = item.reqStatus === 'DA_XONG';
                 return (
