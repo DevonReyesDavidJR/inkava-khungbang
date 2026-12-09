@@ -167,6 +167,18 @@ export async function fetchKhungCanChup(
     if (res.status === 429) {
       throw new Error('Vượt giới hạn 30 lượt/phút của server Kế hoạch. Sẽ tự đồng bộ lại ở chu kỳ sau.');
     }
+    if (res.status >= 500) {
+      let detail = '';
+      try {
+        const body = (await res.json()) as { message?: string };
+        if (body?.message) detail = ` (${body.message})`;
+      } catch {
+        // ignore non-json body
+      }
+      throw new Error(
+        `Server kehoach.inkava.com.vn đang lỗi nội bộ HTTP ${res.status}${detail}. Khóa API đã gửi đúng; dữ liệu cũ vẫn được giữ nguyên và hệ thống sẽ tự thử lại sau 60 giây.`
+      );
+    }
     if (!res.ok) {
       throw new Error(`API khung-can-chup trả về HTTP ${res.status}.`);
     }
@@ -445,6 +457,18 @@ export async function fetchKhungByRef(
     }
     if (res.status === 429) {
       throw new Error('Vượt giới hạn 30 lượt tra cứu/phút của server API. Vui lòng thử lại sau ít giây.');
+    }
+    if (res.status >= 500) {
+      let detail = '';
+      try {
+        const body = (await res.json()) as { message?: string };
+        if (body?.message) detail = ` (${body.message})`;
+      } catch {
+        // ignore non-json body
+      }
+      throw new Error(
+        `Server kehoach.inkava.com.vn đang lỗi nội bộ HTTP ${res.status}${detail}. Vui lòng báo quản trị bên Kế hoạch kiểm tra log server.`
+      );
     }
     if (!res.ok) {
       throw new Error(`API trả về mã lỗi HTTP ${res.status}.`);
