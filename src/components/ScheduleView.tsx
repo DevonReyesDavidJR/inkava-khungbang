@@ -28,6 +28,7 @@ import { PrepRequest, ShiftType, WorkOrderType } from '../types/khungban';
 import { exportScheduleToExcel } from '../utils/excelUtils';
 import { FeatureIcon } from './FeatureIcon';
 import { EmptyFrameIllustration } from './ScreenMotif';
+import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { getPermissions } from '../auth/permissions';
 import { useFocusTrap } from '../motion/motionTokens';
 import { getPrepPriority } from '../utils/prepSchedule';
@@ -252,6 +253,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
   }, [viewMode, selectedDay, typeFilter]);
   const [search, setSearch] = useState('');
   const [techFilter, setTechFilter] = useState<string>('ALL');
+  const [machineFilter, setMachineFilter] = useState<string>('ALL');
   const [showShortageBar, setShowShortageBar] = useState(false);
   const [shortageRows, setShortageRows] = useState<
     Array<{ id: string; machineTech: string; frameSize: string; quantityNeeded: number }>
@@ -380,7 +382,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
 
   const matchesFilters = (r: (typeof requests)[number]) => {
     if (typeFilter !== 'ALL' && r.type !== typeFilter) return false;
-    if (techFilter !== 'ALL' && getMachineTechnology(r.machine) !== techFilter) return false;
+    if (!matchesMachineSelection(r.machine, techFilter, machineFilter)) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -803,34 +805,14 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
           </div>
         </div>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-ink-border pt-2.5">
-          <span className="text-[11px] font-semibold text-ink-muted mr-1">Bộ máy:</span>
-          <button
-            type="button"
-            onClick={() => setTechFilter('ALL')}
-            className={`min-h-[30px] rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors ${
-              techFilter === 'ALL'
-                ? 'border-ink-charcoal bg-ink-charcoal text-white'
-                : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
-            }`}
-          >
-            Tất cả
-          </button>
-          {activeTechOptions.map(([tech, count]) => (
-            <button
-              key={tech}
-              type="button"
-              onClick={() => setTechFilter((prev) => (prev === tech ? 'ALL' : tech))}
-              className={`min-h-[30px] rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors ${
-                techFilter === tech
-                  ? 'border-ink-cobalt bg-ink-cobalt text-white'
-                  : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
-              }`}
-            >
-              {tech}{count > 0 ? ` (${count})` : ''}
-            </button>
-          ))}
-        </div>
+        <MachineFilterBar
+          selectedTech={techFilter}
+          onSelectTech={setTechFilter}
+          selectedMachine={machineFilter}
+          onSelectMachine={setMachineFilter}
+          countsByTech={activeTechCountMap}
+          className="border-t border-ink-border pt-2.5"
+        />
       </div>
 
       {/* VIEW 1: WAITING QUEUE (Planner & Admin only) */}

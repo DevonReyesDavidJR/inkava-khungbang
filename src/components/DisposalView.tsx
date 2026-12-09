@@ -21,6 +21,7 @@ import {
   getMachineTechnologies,
 } from '../data/seedData';
 import { FeatureIcon } from './FeatureIcon';
+import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { FrameShortageAlert } from '../types/khungban';
 import { getPermissions } from '../auth/permissions';
 
@@ -102,6 +103,8 @@ export const DisposalView: React.FC = () => {
   const [keepUntilMap, setKeepUntilMap] = useState<Record<string, string>>({});
   const [noteMap, setNoteMap] = useState<Record<string, string>>({});
   const [viewFilter, setViewFilter] = useState<'ALL' | 'NG' | 'AUTO_OK' | 'READY_TO_STRIP'>('ALL');
+  const [techFilter, setTechFilter] = useState<string>('ALL');
+  const [machineFilter, setMachineFilter] = useState<string>('ALL');
 
   const perms = getPermissions(currentRole);
   const canCreate = perms.canCreateDisposal;
@@ -196,10 +199,18 @@ export const DisposalView: React.FC = () => {
   const autoSuggestedOkList = disposals.filter(
     (d) => d.condition === 'OK' && d.autoSuggested && d.status === 'CHO_DUYET_OK'
   );
+  const disposalTechCountMap = disposals.reduce((map, d) => {
+    getMachineTechnologies(d.machineTech).forEach((tech) => {
+      if (tech !== 'Chưa gán máy') map.set(tech, (map.get(tech) ?? 0) + 1);
+    });
+    return map;
+  }, new Map<string, number>());
+
   const filteredDisposals = disposals.filter((d) => {
-    if (viewFilter === 'NG') return d.condition === 'NG';
-    if (viewFilter === 'AUTO_OK') return d.condition === 'OK';
-    if (viewFilter === 'READY_TO_STRIP') return d.status === 'DA_DUYET_CHO_HUY';
+    if (viewFilter === 'NG' && d.condition !== 'NG') return false;
+    if (viewFilter === 'AUTO_OK' && d.condition !== 'OK') return false;
+    if (viewFilter === 'READY_TO_STRIP' && d.status !== 'DA_DUYET_CHO_HUY') return false;
+    if (!matchesMachineSelection(d.machineTech, techFilter, machineFilter)) return false;
     return true;
   });
 
@@ -451,27 +462,37 @@ export const DisposalView: React.FC = () => {
         </div>
       )}
 
-      {/* Filter tabs */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        {[
-          { id: 'ALL', label: `Tất cả (${disposals.length})` },
-          { id: 'NG', label: `Khung NG - Hỏng (${disposals.filter((d) => d.condition === 'NG').length})` },
-          { id: 'AUTO_OK', label: `Gợi ý hủy OK 3 tháng (${disposals.filter((d) => d.condition === 'OK').length})` },
-          { id: 'READY_TO_STRIP', label: `Chờ gỡ bản (${disposals.filter((d) => d.status === 'DA_DUYET_CHO_HUY').length})` },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setViewFilter(tab.id as typeof viewFilter)}
-            className={`min-h-[38px] rounded-[2px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
-              viewFilter === tab.id
-                ? 'border-ink-cobalt bg-ink-cobalt text-white'
-                : 'border-ink-border bg-white text-zinc-700 hover:bg-ink-well'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+      {/* Filter tabs + P2 Machine Filter */}
+      <div className="space-y-2.5 rounded-xl border border-ink-border bg-white p-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            { id: 'ALL', label: `Tất cả (${disposals.length})` },
+            { id: 'NG', label: `Khung NG - Hỏng (${disposals.filter((d) => d.condition === 'NG').length})` },
+            { id: 'AUTO_OK', label: `Gợi ý hủy OK 3 tháng (${disposals.filter((d) => d.condition === 'OK').length})` },
+            { id: 'READY_TO_STRIP', label: `Chờ gỡ bản (${disposals.filter((d) => d.status === 'DA_DUYET_CHO_HUY').length})` },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setViewFilter(tab.id as typeof viewFilter)}
+              className={`min-h-[36px] rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                viewFilter === tab.id
+                  ? 'border-ink-cobalt bg-ink-cobalt text-white'
+                  : 'border-ink-border bg-white text-zinc-700 hover:bg-ink-well'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        <MachineFilterBar
+          selectedTech={techFilter}
+          onSelectTech={setTechFilter}
+          selectedMachine={machineFilter}
+          onSelectMachine={setMachineFilter}
+          countsByTech={disposalTechCountMap}
+          className="border-t border-ink-border pt-2.5"
+        />
       </div>
 
       {/* Simple multi-row Create form for Screen Room -> Planner chooses specific frames */}

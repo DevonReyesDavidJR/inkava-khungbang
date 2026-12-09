@@ -12,6 +12,7 @@ import { useKhungBan } from '../store/useKhungBanStore';
 import { formatVnDateFull, getMachineTechnology, TODAY } from '../data/seedData';
 import { getPermissions } from '../auth/permissions';
 import { getPrepPriority, getPrepTierLabel, suggestPrepSchedule } from '../utils/prepSchedule';
+import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 
 interface TodayShootSuggestionsProps {
   onOpenSchedule?: () => void;
@@ -32,6 +33,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
 
   const [expanded, setExpanded] = useState(false);
   const [techFilter, setTechFilter] = useState<string>('ALL');
+  const [machineFilter, setMachineFilter] = useState<string>('ALL');
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const todaySummary = dayLoadSummaries.find((d) => d.date === TODAY) ?? dayLoadSummaries[0];
@@ -72,21 +74,18 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
     return map;
   }, [todayPlanned]);
 
-  const todayTechOptions = useMemo(() => {
+  const todayTechCountMap = useMemo(() => {
     const map = new Map<string, number>();
     for (const r of todayPlanned) {
       const tech = getMachineTechnology(r.machine);
       map.set(tech, (map.get(tech) ?? 0) + r.framesCount);
     }
-    return Array.from(map.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    return map;
   }, [todayPlanned]);
 
   const filteredToday = useMemo(
-    () =>
-      techFilter === 'ALL'
-        ? todayPlanned
-        : todayPlanned.filter((r) => getMachineTechnology(r.machine) === techFilter),
-    [todayPlanned, techFilter]
+    () => todayPlanned.filter((r) => matchesMachineSelection(r.machine, techFilter, machineFilter)),
+    [todayPlanned, techFilter, machineFilter]
   );
 
   const groupedToday = useMemo(() => {
@@ -217,36 +216,15 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
         </div>
       </div>
 
-      {todayTechOptions.length > 1 && (
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-ink-border bg-ink-paper/60 px-4 py-2 text-xs">
-          <span className="font-semibold text-ink-muted mr-1">Công nghệ in:</span>
-          <button
-            type="button"
-            onClick={() => setTechFilter('ALL')}
-            className={`rounded-full border px-2.5 py-0.5 font-semibold transition-colors ${
-              techFilter === 'ALL'
-                ? 'border-ink-charcoal bg-ink-charcoal text-white'
-                : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
-            }`}
-          >
-            Tất cả ({totalTodayFrames})
-          </button>
-          {todayTechOptions.map(([tech, frames]) => (
-            <button
-              key={tech}
-              type="button"
-              onClick={() => setTechFilter((prev) => (prev === tech ? 'ALL' : tech))}
-              className={`rounded-full border px-2.5 py-0.5 font-semibold transition-colors ${
-                techFilter === tech
-                  ? 'border-ink-cobalt bg-ink-cobalt text-white'
-                  : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
-              }`}
-            >
-              {tech} ({frames})
-            </button>
-          ))}
-        </div>
-      )}
+      <MachineFilterBar
+        selectedTech={techFilter}
+        onSelectTech={setTechFilter}
+        selectedMachine={machineFilter}
+        onSelectMachine={setMachineFilter}
+        countsByTech={todayTechCountMap}
+        totalCount={totalTodayFrames}
+        className="border-b border-ink-border bg-ink-paper/60 px-4 py-2.5"
+      />
 
       {nextAutoPlan.unassigned.length > 0 && (
         <div className="border-b border-ink-border bg-ink-paper/70 px-3 py-2 text-xs font-medium text-amber-900 sm:px-4">

@@ -15,7 +15,6 @@ import {
 import { useKhungBan } from '../store/useKhungBanStore';
 import {
   buildWeekDays,
-  FACTORY_TECH_LABELS,
   formatVnDateFull,
   getMachineTechnologies,
   TODAY,
@@ -25,6 +24,7 @@ import { getPermissions } from '../auth/permissions';
 import { useFocusTrap } from '../motion/motionTokens';
 import { FeatureIcon } from './FeatureIcon';
 import { EmptyFrameIllustration } from './ScreenMotif';
+import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 
 interface InspectionFrameItem {
   key: string;
@@ -84,6 +84,7 @@ export const InspectionView: React.FC = () => {
   const [filterMode, setFilterMode] = useState<'THIS_WEEK' | 'UNCHECKED' | 'NEED_PREP' | 'AWAITING_CONFIRM' | 'ALL'>('THIS_WEEK');
   const [selectedWeekDay, setSelectedWeekDay] = useState<string | null>(null);
   const [selectedTech, setSelectedTech] = useState<string>('ALL');
+  const [selectedMachine, setSelectedMachine] = useState<string>('ALL');
   const [feedbackBanner, setFeedbackBanner] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
 
   // Popup checklist state (matches ScheduleView modal workflow)
@@ -259,17 +260,9 @@ export const InspectionView: React.FC = () => {
     return map;
   }, new Map<string, number>());
 
-  const techSummary: Array<[string, number]> = Array.from(
-    new Set([
-      ...FACTORY_TECH_LABELS,
-      ...Array.from(techCountMap.keys()).filter((t) => t !== 'Chưa gán máy'),
-    ])
-  ).map((tech) => [tech, techCountMap.get(tech) ?? 0]);
-
-  const filteredDemands =
-    selectedTech === 'ALL'
-      ? baseFilteredDemands
-      : baseFilteredDemands.filter((d) => getMachineTechnologies(d.machine).includes(selectedTech));
+  const filteredDemands = baseFilteredDemands.filter((d) =>
+    matchesMachineSelection(d.machine, selectedTech, selectedMachine)
+  );
 
   const groupedByTech = Array.from(
     filteredDemands.reduce((map, d) => {
@@ -407,36 +400,15 @@ export const InspectionView: React.FC = () => {
           </div>
         )}
 
-        {techSummary.length > 1 && (
-          <div className="flex flex-wrap items-center gap-1.5 border-t border-ink-border pt-2.5">
-            <span className="text-[11px] font-semibold text-ink-muted mr-1">Công nghệ in:</span>
-            <button
-              type="button"
-              onClick={() => setSelectedTech('ALL')}
-              className={`min-h-[30px] rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors ${
-                selectedTech === 'ALL'
-                  ? 'border-ink-charcoal bg-ink-charcoal text-white'
-                  : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
-              }`}
-            >
-              Tất cả ({baseFilteredDemands.length})
-            </button>
-            {techSummary.map(([tech, count]) => (
-              <button
-                key={tech}
-                type="button"
-                onClick={() => setSelectedTech((prev) => (prev === tech ? 'ALL' : tech))}
-                className={`min-h-[30px] rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors ${
-                  selectedTech === tech
-                    ? 'border-ink-cobalt bg-ink-cobalt text-white'
-                    : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
-                }`}
-              >
-                {tech}{count > 0 ? ` (${count})` : ''}
-              </button>
-            ))}
-          </div>
-        )}
+        <MachineFilterBar
+          selectedTech={selectedTech}
+          onSelectTech={setSelectedTech}
+          selectedMachine={selectedMachine}
+          onSelectMachine={setSelectedMachine}
+          countsByTech={techCountMap}
+          totalCount={baseFilteredDemands.length}
+          className="border-t border-ink-border pt-2.5"
+        />
       </div>
 
       {/* Compact List Grouped by Printing Machine Technology */}
@@ -461,6 +433,7 @@ export const InspectionView: React.FC = () => {
                 setSearch('');
                 setFilterMode('ALL');
                 setSelectedTech('ALL');
+                setSelectedMachine('ALL');
                 setSelectedWeekDay(null);
               }}
               className="rounded-lg border border-ink-border bg-ink-paper px-3.5 py-1.5 text-xs font-semibold text-ink-charcoal hover:bg-ink-well"
