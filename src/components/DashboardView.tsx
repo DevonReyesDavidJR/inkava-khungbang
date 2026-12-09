@@ -21,6 +21,7 @@ import { getPermissions } from '../auth/permissions';
 import { FeatureIcon } from './FeatureIcon';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { TodayShootSuggestions } from './TodayShootSuggestions';
+import { SampleFileImport } from './SampleFileImport';
 import type { DisposalRequest, PrepRequest, UserRole } from '../types/khungban';
 
 gsap.registerPlugin(useGSAP);
@@ -52,8 +53,8 @@ const ROLE_DASHBOARD_COPY: Record<UserRole, { title: string; subtitle: string }>
     subtitle: 'Theo dõi hôm nay cần chụp khung gì, tiến độ hoàn thành bao nhiêu, dời lịch, báo in khẩn và duyệt hủy khung.',
   },
   SAMPLE_TEAM: {
-    title: 'Tiến độ khung mẫu',
-    subtitle: 'Theo dõi riêng yêu cầu khung hàng mẫu và hạn mức năng lực mẫu từng ngày.',
+    title: 'Theo dõi chụp khung mẫu',
+    subtitle: 'Nạp danh sách chụp mẫu từ API / file Excel và theo dõi xác nhận hoàn thành từ Phòng bản.',
   },
   MANAGER: {
     title: 'Điều hành xưởng - Năng lực & điểm nghẽn',
@@ -425,59 +426,41 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
       case 'SAMPLE_TEAM':
         return [
           {
-            label: 'Mẫu chờ xếp lịch',
-            value: sampleWaiting.length,
-            unit: `(${sampleWaiting.reduce((s, r) => s + r.framesCount, 0)} khung)`,
+            label: 'Khung mẫu chờ chụp',
+            value: sampleWaiting.length + sampleScheduled.length,
+            unit: `(${[...sampleWaiting, ...sampleScheduled].reduce((s, r) => s + r.framesCount, 0)} khung)`,
             meta:
-              sampleWaiting.some((r) => r.urgent) ? (
+              [...sampleWaiting, ...sampleScheduled].some((r) => r.urgent) ? (
                 <span className="inline-flex items-center gap-1 font-semibold text-red-700">
                   <Lightning size={12} weight="fill" aria-hidden="true" />
-                  {sampleWaiting.filter((r) => r.urgent).length} mẫu gấp
+                  {[...sampleWaiting, ...sampleScheduled].filter((r) => r.urgent).length} mẫu gấp
                 </span>
               ) : (
-                <span className="text-ink-muted">Đang chờ phòng căng khung xếp</span>
+                <span className="text-ink-muted">Đang chờ Phòng bản chụp &amp; xác nhận</span>
               ),
-            accentClass: sampleWaiting.some((r) => r.urgent) ? 'border-t-red-600' : 'border-t-amber-500',
+            accentClass: [...sampleWaiting, ...sampleScheduled].some((r) => r.urgent) ? 'border-t-red-600' : 'border-t-amber-500',
           },
           {
-            label: 'Mẫu đã xếp lịch',
-            value: sampleScheduled.length,
-            unit: `(${sampleScheduled.reduce((s, r) => s + r.framesCount, 0)} khung)`,
-            meta: (
-              <span className="text-ink-muted">
-                Đã xếp theo ngày
-              </span>
-            ),
-            accentClass: 'border-t-sky-500',
-          },
-          {
-            label: 'Mẫu đã hoàn thành',
+            label: 'Phòng bản đã xác nhận xong',
             value: sampleDone.length,
             unit: `(${sampleDone.reduce((s, r) => s + r.framesCount, 0)} khung)`,
             meta: (
               <span className="text-emerald-800">
-                Sẵn sàng lấy khung in mẫu
+                Sẵn sàng nhận khung in mẫu
               </span>
             ),
             accentClass: 'border-t-emerald-600',
           },
           {
-            label: 'Hạn mức mẫu hôm nay',
-            value: (
-              <>
-                {todaySummary?.mau ?? 0}
-                <span className="text-sm font-normal text-ink-muted">/{todaySummary?.sampleCap ?? 0}</span>
-              </>
-            ),
-            unit: 'khung',
-            meta: todaySummary?.sampleExceeded ? (
-              <span className="font-semibold text-amber-900">Đã chạm giới hạn {settings.sampleMaxPercent}%</span>
-            ) : (
+            label: 'Tổng mã mẫu đang theo dõi',
+            value: sampleRequests.length,
+            unit: `(${sampleRequests.reduce((s, r) => s + r.framesCount, 0)} khung)`,
+            meta: (
               <span className="text-ink-muted">
-                Còn {Math.max(0, (todaySummary?.sampleCap ?? 0) - (todaySummary?.mau ?? 0))} khung mẫu hôm nay
+                Nạp từ API / file Phát Triển Mẫu
               </span>
             ),
-            accentClass: todaySummary?.sampleExceeded ? 'border-t-amber-500' : 'border-t-ink-cobalt',
+            accentClass: 'border-t-ink-cobalt',
           },
         ];
 
@@ -1346,102 +1329,86 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
         </section>
       )}
 
-      {/* 4. SAMPLE_TEAM: 5-Day Sample Quota + Sample Requests Progress */}
+      {/* 4. SAMPLE_TEAM: Sample API/File Import + Screen Room Confirmation Tracker */}
       {currentRole === 'SAMPLE_TEAM' && (
         <div className="space-y-5">
-          <section className="rounded-[2px] border border-ink-border bg-white">
-            <div className="flex flex-col gap-1 border-b border-ink-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <SampleFileImport title="Nạp thông tin chụp mẫu từ API / File Excel" />
+
+          <section className="rounded-xl border border-ink-border bg-white shadow-2xs overflow-hidden">
+            <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
               <div>
                 <h2 className="text-sm font-bold text-ink-charcoal">
-                  Hạn mức năng lực mẫu 5 ngày tới
+                  Xác nhận chụp mẫu từ Phòng bản ({sampleRequests.length} mã)
                 </h2>
                 <p className="text-xs text-ink-muted">
-                  Phòng mẫu được phân bổ tối đa {settings.sampleMaxPercent}% năng lực mỗi ngày, ưu tiên sau hàng sản xuất.
+                  Chỉ hiển thị các khung mẫu của Phòng mẫu - tự động cập nhật ngay khi Phòng bản xác nhận chụp xong.
                 </p>
               </div>
-              <span className="font-mono text-xs font-semibold text-amber-900">
-                Chuẩn {Math.floor((settings.defaultDailyCapacity * settings.sampleMaxPercent) / 100)} khung mẫu/ngày
-              </span>
-            </div>
-            <div className="grid grid-cols-1 divide-y divide-ink-border sm:grid-cols-5 sm:divide-x sm:divide-y-0">
-              {dayLoadSummaries.map((d) => {
-                const remainingSample = Math.max(0, d.sampleCap - d.mau);
-                return (
-                  <div
-                    key={d.date}
-                    className={`p-3.5 ${d.sampleExceeded ? 'bg-amber-50/70' : ''}`}
-                  >
-                    <div className="text-xs font-bold text-ink-charcoal">{d.label}</div>
-                    <div className="font-mono text-[11px] text-ink-muted">{formatVnDateFull(d.date)}</div>
-                    <div className="mt-2 font-mono text-lg font-bold tabular-nums text-ink-charcoal">
-                      <span className={d.sampleExceeded ? 'text-amber-900' : 'text-ink-charcoal'}>{d.mau}</span>
-                      <span className="text-xs font-normal text-ink-muted">/{d.sampleCap} khung</span>
-                    </div>
-                    <div className="mt-1 text-xs">
-                      {d.sampleExceeded ? (
-                        <span className="font-semibold text-amber-900">Hết hạn mức mẫu</span>
-                      ) : (
-                        <span className="text-emerald-800">Còn {remainingSample} khung</span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-
-          <section className="rounded-[2px] border border-ink-border bg-white">
-            <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
-              <h2 className="text-sm font-bold text-ink-charcoal">
-                Danh sách yêu cầu khung mẫu đang theo dõi ({sampleRequests.length})
-              </h2>
               <button
                 type="button"
                 onClick={() => onNavigate('schedule')}
                 className="ink-link-arrow inline-flex items-center gap-1 text-xs font-semibold text-ink-cobalt hover:underline"
               >
-                Xem bảng kế hoạch <ArrowRight size={14} aria-hidden="true" />
+                Xem chi tiết chụp mẫu <ArrowRight size={14} aria-hidden="true" />
               </button>
             </div>
-            <div className="divide-y divide-zinc-200">
+            <div className="divide-y divide-slate-100">
               {sampleRequests.length === 0 ? (
                 <div className="p-6 text-center text-sm text-ink-muted">
                   <EmptyFrameIllustration compact />
-                  Chưa có yêu cầu khung mẫu nào trong kế hoạch hiện tại.
+                  Chưa có khung mẫu nào. Hãy bấm nạp file Excel hoặc đọc từ API Phát Triển Mẫu ở trên.
                 </div>
               ) : (
-                sampleRequests.slice(0, 8).map((r) => {
-                  const st = getPrepStatusLabel(r);
+                sampleRequests.map((r) => {
+                  const doneCount = r.status === 'DA_XONG' ? r.framesCount : (r.completedFrameIndices?.length ?? 0);
+                  const isDone = r.status === 'DA_XONG';
+                  const isPartial = !isDone && doneCount > 0;
                   return (
                     <div
                       key={r.id}
                       className={`flex flex-col gap-2 border-l-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
-                        r.urgent ? 'border-l-red-700 bg-red-50/30' : 'border-l-amber-500'
+                        isDone
+                          ? 'border-l-emerald-600 bg-emerald-50/25'
+                          : r.urgent
+                            ? 'border-l-red-600 bg-red-50/30'
+                            : 'border-l-amber-500'
                       }`}
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="rounded-[2px] bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-950">
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-950">
                             Mẫu
                           </span>
                           {r.urgent && (
-                            <span className="inline-flex items-center gap-1 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
-                              <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
+                            <span className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                              <Lightning size={11} weight="fill" aria-hidden="true" /> Gấp
                             </span>
                           )}
                           <span className="font-mono text-sm font-bold text-ink-charcoal">{r.styleCode}</span>
-                          <span className="text-xs text-zinc-700">{r.groupSize}</span>
+                          <span className="text-xs text-slate-600">{r.groupSize}</span>
                           <span className="font-mono text-xs font-bold text-ink-cobalt tabular-nums">
-                            {r.framesCount} khung
+                            {doneCount}/{r.framesCount} khung
                           </span>
                         </div>
                         <div className="mt-0.5 text-xs text-ink-muted">
-                          {r.customer} · {r.artworkCode} - Cần trước{' '}
+                          {r.customer} · {r.artworkCode} · {r.machine} · Cần trước{' '}
                           <span className="font-mono font-semibold text-ink-charcoal">{formatVnDateFull(r.neededDate)}</span>
                         </div>
                       </div>
-                      <span className={`shrink-0 rounded-[2px] px-2 py-0.5 text-[11px] font-semibold ${st.badgeClass}`}>
-                        {st.label}
+                      <span
+                        className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                          isDone
+                            ? 'bg-emerald-100 text-emerald-900'
+                            : isPartial
+                              ? 'bg-amber-100 text-amber-950'
+                              : 'bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {isDone
+                          ? 'Phòng bản đã xác nhận xong'
+                          : isPartial
+                            ? `Đang chụp (${doneCount}/${r.framesCount})`
+                            : 'Chờ Phòng bản chụp'}
                       </span>
                     </div>
                   );

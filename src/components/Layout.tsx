@@ -109,8 +109,12 @@ export const Layout: React.FC<LayoutProps> = ({
     };
   }, [notifOpen]);
 
-  const waitingCount = requests.filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled).length;
-  const urgentCount = requests.filter(
+  const scopedRequests =
+    currentRole === 'SAMPLE_TEAM'
+      ? requests.filter((r) => r.type === 'MAU' || r.createdBy === ROLES.SAMPLE_TEAM.userName)
+      : requests;
+  const waitingCount = scopedRequests.filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled).length;
+  const urgentCount = scopedRequests.filter(
     (r) => (r.status === 'CHO_XEP' || r.status === 'DA_XEP') && r.urgent && !r.orderCancelled
   ).length;
   const openShortageCount = shortageAlerts.filter((a) => a.status === 'OPEN').length;
@@ -151,8 +155,8 @@ export const Layout: React.FC<LayoutProps> = ({
     },
     {
       id: 'schedule',
-      label: 'Kế hoạch chụp khung',
-      mobileLabel: 'Kế hoạch',
+      label: currentRole === 'SAMPLE_TEAM' ? 'Chụp khung mẫu' : 'Kế hoạch chụp khung',
+      mobileLabel: currentRole === 'SAMPLE_TEAM' ? 'Khung mẫu' : 'Kế hoạch',
       group: 'core',
       badge: (waitingCount || urgentCount) || undefined,
       badgeAlert: urgentCount > 0,

@@ -22,8 +22,10 @@ import {
   FACTORY_TECH_LABELS,
   formatVnDateFull,
   getMachineTechnology,
+  ROLES,
   TODAY,
 } from '../data/seedData';
+import { SampleFileImport } from './SampleFileImport';
 import { PrepRequest, ShiftType, WorkOrderType } from '../types/khungban';
 import { exportScheduleToExcel } from '../utils/excelUtils';
 import { FeatureIcon } from './FeatureIcon';
@@ -376,12 +378,17 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
   };
 
   const perms = getPermissions(currentRole);
+  const isSampleTeam = currentRole === 'SAMPLE_TEAM';
   const canManageSchedule = perms.canSchedulePrep;
   const canConfirmFrames = perms.canConfirmPrep;
   const canReschedule = perms.canReschedulePlan;
 
+  const scopedRequests = isSampleTeam
+    ? requests.filter((r) => r.type === 'MAU' || r.createdBy === ROLES.SAMPLE_TEAM.userName)
+    : requests;
+
   const matchesFilters = (r: (typeof requests)[number]) => {
-    if (typeFilter !== 'ALL' && r.type !== typeFilter) return false;
+    if (!isSampleTeam && typeFilter !== 'ALL' && r.type !== typeFilter) return false;
     if (!matchesMachineSelection(r.machine, techFilter, machineFilter)) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
@@ -394,7 +401,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
     );
   };
 
-  const styleTechMap = requests
+  const styleTechMap = scopedRequests
     .filter((r) => !r.orderCancelled)
     .reduce((map, r) => {
       const set = map.get(r.styleCode) ?? new Set<string>();
@@ -403,7 +410,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
       return map;
     }, new Map<string, Set<string>>());
 
-  const activeTechCountMap = requests
+  const activeTechCountMap = scopedRequests
     .filter((r) => !r.orderCancelled)
     .reduce((map, r) => {
       const tech = getMachineTechnology(r.machine);
@@ -418,24 +425,28 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
     ])
   ).map((tech) => [tech, activeTechCountMap.get(tech) ?? 0]);
 
-  const waitingList = requests
+  const waitingList = scopedRequests
     .filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled && matchesFilters(r))
     .sort((a, b) => getPrepPriority(a) - getPrepPriority(b) || a.neededDate.localeCompare(b.neededDate));
 
   const waitingGroups = groupRequestsByStyle(waitingList, false);
-  const waitingCount = requests.filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled).length;
+  const waitingCount = scopedRequests.filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled).length;
 
   const weekDateSet = new Set(dayLoadSummaries.map((d) => d.date));
-  const weekTotalFrames = dayLoadSummaries.reduce((s, d) => s + d.total, 0);
+  const weekTotalFrames = isSampleTeam
+    ? scopedRequests.filter((r) => !r.orderCancelled).reduce((s, r) => s + r.framesCount, 0)
+    : dayLoadSummaries.reduce((s, d) => s + d.total, 0);
 
-  const dayList = requests
+  const dayList = scopedRequests
     .filter((r) => {
-      if (r.status !== 'DA_XEP' && r.status !== 'DA_XONG') return false;
+      if (!isSampleTeam && r.status !== 'DA_XEP' && r.status !== 'DA_XONG') return false;
+      if (r.orderCancelled) return false;
       if (!matchesFilters(r)) return false;
       if (selectedDay === 'WEEK') {
+        if (isSampleTeam) return true;
         return !r.plannedDate || weekDateSet.has(r.plannedDate);
       }
-      return r.plannedDate === selectedDay;
+      return (r.plannedDate || r.neededDate) === selectedDay;
     })
     .sort(
       (a, b) =>
@@ -517,10 +528,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
           <FeatureIcon name="schedule" />
           <div className="min-w-0">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink-charcoal">
-              Kế hoạch chụp khung
+              {isSampleTeam ? 'Chụp khung mẫu & xác nhận Phòng bản' : 'Kế hoạch chụp khung'}
             </h1>
             <p className="mt-0.5 text-xs sm:text-sm text-ink-muted">
-              Danh sách toàn bộ khung chụp theo ngày để Tổ trưởng phòng bản kiểm tra và xác nhận hoàn thành.
+              {isSampleTeam
+                ? 'Chỉ hiển thị các mã chụp mẫu nạp từ API / file Excel và trạng thái xác nhận hoàn thành từ Phòng bản.'
+                : 'Danh sách toàn bộ khung chụp theo ngày để Tổ trưởng phòng bản kiểm tra và xác nhận hoàn thành.'}
             </p>
           </div>
         </div>
@@ -557,6 +570,10 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
           )}
         </div>
       </div>
+
+      {isSampleTeam && (
+        <SampleFileImport title="Nạp danh sách chụp mẫu từ API / File Excel" />
+      )}
 
       {showShortageBar && canConfirmFrames && (() => {
         const shortageTechOptions = Array.from(
@@ -787,22 +804,24 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
               className="w-full rounded-[2px] border border-ink-border bg-ink-paper/50 py-2 pl-8 pr-3 text-base sm:w-44 sm:py-1.5 sm:text-xs"
             />
           </div>
-          <div className="grid grid-cols-4 gap-1 sm:flex sm:flex-wrap">
-            {(['ALL', 'SAN_XUAT', 'MAU', 'AD_HOC'] as const).map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => setTypeFilter(t)}
-                className={`min-h-[36px] min-w-0 truncate rounded-[2px] border px-2 py-1 text-xs font-semibold transition-colors sm:px-2.5 ${
-                  typeFilter === t
-                    ? 'border-ink-charcoal bg-ink-charcoal text-white'
-                    : 'border-ink-border bg-white text-zinc-700 hover:bg-ink-well'
-                }`}
-              >
-                {t === 'ALL' ? 'Tất cả' : t === 'SAN_XUAT' ? 'SX' : t === 'MAU' ? 'Mẫu' : 'Đột xuất'}
-              </button>
-            ))}
-          </div>
+          {!isSampleTeam && (
+            <div className="grid grid-cols-4 gap-1 sm:flex sm:flex-wrap">
+              {(['ALL', 'SAN_XUAT', 'MAU', 'AD_HOC'] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setTypeFilter(t)}
+                  className={`min-h-[36px] min-w-0 truncate rounded-[2px] border px-2 py-1 text-xs font-semibold transition-colors sm:px-2.5 ${
+                    typeFilter === t
+                      ? 'border-ink-charcoal bg-ink-charcoal text-white'
+                      : 'border-ink-border bg-white text-zinc-700 hover:bg-ink-well'
+                  }`}
+                >
+                  {t === 'ALL' ? 'Tất cả' : t === 'SAN_XUAT' ? 'SX' : t === 'MAU' ? 'Mẫu' : 'Đột xuất'}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         </div>
         <MachineFilterBar
