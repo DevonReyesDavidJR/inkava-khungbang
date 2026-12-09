@@ -8,7 +8,7 @@ const PORT = Number(process.env.PORT || 8000);
 const DATA_DIR = path.resolve(process.env.DATA_DIR || './server-data');
 const DB_FILE = path.join(DATA_DIR, 'khungbang.db');
 const SECRET_FILE = path.join(DATA_DIR, '.session-secret');
-const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MB
+const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5 MB (supports full API sync payloads)
 const HASH_SALT = 'inkava-screenops-v1::';
 const MAX_FAILED_LOGINS = 5;
 const LOCKOUT_MS = 30_000;
@@ -120,6 +120,124 @@ function getAppState() {
   };
 }
 
+function getTableCounts() {
+  const count = (table) => db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get()?.c ?? 0;
+  return {
+    accounts: count('user_accounts'),
+    demands: count('demands_records'),
+    requests: count('prep_requests_records'),
+    disposals: count('disposal_records'),
+    auditLogs: count('audit_logs_records'),
+    apiSyncs: count('api_sync_records'),
+  };
+}
+
+/**
+ * Mirrors all operational entities from state into normalized relational SQLite tables
+ * inside a single ACID transaction so every API import and every user action is directly queryable in SQL.
+ */
+function syncRelationalTables(state, nowIso) {
+  const demands = Array.isArray(state.demands) ? state.demands : [];
+  const requests = Array.isArray(state.requests) ? state.requests : [];
+  const disposals = Array.isArray(state.disposals) ? state.disposals : [];
+  const auditLogs = Array.isArray(state.auditLogs) ? state.auditLogs : [];
+
+  const upsertDemand = db.prepare(`
+    INSERT OR REPLACE INTO demands_records
+    (id, style_code, po_number, customer, artwork_code, artwork_version, machine, production_date, needed_date, order_type, order_cancelled, payload_json, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const upsertRequest = db.prepare(`
+    INSERT OR REPLACE INTO prep_requests_records
+    (id, demand_order_id, style_code, customer, machine, request_type, group_size, frames_count, needed_date, planned_date, planned_shift, urgent, status, completed_frames_count, payload_json, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const upsertDisposal = db.prepare(`
+    INSERT OR REPLACE INTO disposal_records
+    (id, style_code, customer, condition, status, requested_by, approved_by, executed_by, payload_json, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const upsertAudit = db.prepare(`
+    INSERT OR IGNORE INTO audit_logs_records
+    (id, timestamp, actor, role, action, entity, detail)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  db.exec('DELETE FROM demands_records');
+  for (const d of demands) {
+    if (!d?.id) continue;
+    upsertDemand.run(
+      String(d.id),
+      String(d.styleCode || ''),
+      String(d.poNumber || ''),
+      String(d.customer || ''),
+      String(d.artworkCode || ''),
+      String(d.artworkVersion || ''),
+      String(d.machine || ''),
+      String(d.productionDate || ''),
+      String(d.neededDate || ''),
+      String(d.type || 'SAN_XUAT'),
+      d.orderCancelled ? 1 : 0,
+      JSON.stringify(d),
+      nowIso
+    );
+  }
+
+  db.exec('DELETE FROM prep_requests_records');
+  for (const r of requests) {
+    if (!r?.id) continue;
+    upsertRequest.run(
+      String(r.id),
+      r.demandOrderId ? String(r.demandOrderId) : null,
+      String(r.styleCode || ''),
+      String(r.customer || ''),
+      String(r.machine || ''),
+      String(r.type || 'SAN_XUAT'),
+      String(r.groupSize || ''),
+      Number(r.framesCount || 0),
+      String(r.neededDate || ''),
+      r.plannedDate ? String(r.plannedDate) : null,
+      r.plannedShift ? String(r.plannedShift) : null,
+      r.urgent ? 1 : 0,
+      String(r.status || 'CHO_XEP'),
+      Array.isArray(r.completedFrameIndices) ? r.completedFrameIndices.length : 0,
+      JSON.stringify(r),
+      nowIso
+    );
+  }
+
+  db.exec('DELETE FROM disposal_records');
+  for (const disp of disposals) {
+    if (!disp?.id) continue;
+    upsertDisposal.run(
+      String(disp.id),
+      String(disp.styleCode || ''),
+      String(disp.customer || ''),
+      String(disp.condition || 'NG'),
+      String(disp.status || 'CHO_DUYET_NG'),
+      String(disp.requestedBy || ''),
+      disp.approvedBy ? String(disp.approvedBy) : null,
+      disp.executedBy ? String(disp.executedBy) : null,
+      JSON.stringify(disp),
+      nowIso
+    );
+  }
+
+  // Audit logs are append-only in DB (never deleted, retained permanently)
+  for (const log of auditLogs) {
+    if (!log?.id) continue;
+    upsertAudit.run(
+      String(log.id),
+      String(log.timestamp || nowVnLabel()),
+      String(log.actor || ''),
+      String(log.role || ''),
+      String(log.action || ''),
+      String(log.entity || ''),
+      String(log.detail || '')
+    );
+  }
+}
+
 async function initDatabase() {
   await fs.mkdir(DATA_DIR, { recursive: true });
 
@@ -158,6 +276,76 @@ async function initDatabase() {
       updated_at TEXT NOT NULL,
       updated_by TEXT,
       payload_json TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS demands_records (
+      id TEXT PRIMARY KEY,
+      style_code TEXT NOT NULL,
+      po_number TEXT NOT NULL,
+      customer TEXT NOT NULL,
+      artwork_code TEXT NOT NULL,
+      artwork_version TEXT NOT NULL,
+      machine TEXT NOT NULL,
+      production_date TEXT NOT NULL,
+      needed_date TEXT NOT NULL,
+      order_type TEXT NOT NULL,
+      order_cancelled INTEGER NOT NULL DEFAULT 0,
+      payload_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS prep_requests_records (
+      id TEXT PRIMARY KEY,
+      demand_order_id TEXT,
+      style_code TEXT NOT NULL,
+      customer TEXT NOT NULL,
+      machine TEXT NOT NULL,
+      request_type TEXT NOT NULL,
+      group_size TEXT NOT NULL,
+      frames_count INTEGER NOT NULL DEFAULT 0,
+      needed_date TEXT NOT NULL,
+      planned_date TEXT,
+      planned_shift TEXT,
+      urgent INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL,
+      completed_frames_count INTEGER NOT NULL DEFAULT 0,
+      payload_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS disposal_records (
+      id TEXT PRIMARY KEY,
+      style_code TEXT NOT NULL,
+      customer TEXT NOT NULL,
+      condition TEXT NOT NULL,
+      status TEXT NOT NULL,
+      requested_by TEXT NOT NULL,
+      approved_by TEXT,
+      executed_by TEXT,
+      payload_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS audit_logs_records (
+      id TEXT PRIMARY KEY,
+      timestamp TEXT NOT NULL,
+      actor TEXT NOT NULL,
+      role TEXT NOT NULL,
+      action TEXT NOT NULL,
+      entity TEXT NOT NULL,
+      detail TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS api_sync_records (
+      id TEXT PRIMARY KEY,
+      source TEXT NOT NULL,
+      ref_code TEXT,
+      season TEXT,
+      sync_run INTEGER,
+      item_count INTEGER NOT NULL DEFAULT 0,
+      imported_by TEXT NOT NULL,
+      synced_at TEXT NOT NULL,
+      raw_payload_json TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS state_backups (
@@ -297,6 +485,7 @@ const server = http.createServer(async (req, res) => {
         dbFile: path.basename(DB_FILE),
         version: st.version,
         updatedAt: st.updatedAt,
+        counts: getTableCounts(),
       });
     }
 
@@ -518,6 +707,39 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    // Store raw external API sync snapshots (Kế Hoạch / Phòng Bảng / Phát Triển Mẫu)
+    if (route === '/api-sync-log' && method === 'POST') {
+      const caller = authenticateRequest(req);
+      if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
+      const body = await readBody(req);
+      const id = `SYNC-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+      db.prepare(`
+        INSERT INTO api_sync_records
+        (id, source, ref_code, season, sync_run, item_count, imported_by, synced_at, raw_payload_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        id,
+        String(body.source || 'ke-hoach'),
+        body.refCode ? String(body.refCode) : null,
+        body.season ? String(body.season) : null,
+        typeof body.syncRun === 'number' ? body.syncRun : null,
+        Number(body.itemCount || 0),
+        caller.username,
+        nowVnLabel(),
+        JSON.stringify(body.rawPayload ?? {})
+      );
+      return sendJson(res, 201, { ok: true, id });
+    }
+
+    if (route === '/api-sync-log' && method === 'GET') {
+      const caller = authenticateRequest(req);
+      if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
+      const rows = db
+        .prepare('SELECT id, source, ref_code, season, sync_run, item_count, imported_by, synced_at FROM api_sync_records ORDER BY synced_at DESC LIMIT 100')
+        .all();
+      return sendJson(res, 200, { ok: true, records: rows });
+    }
+
     // Operational state GET
     if (route === '/state' && method === 'GET') {
       const caller = authenticateRequest(req);
@@ -531,7 +753,7 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // Operational state PUT
+    // Operational state PUT (saves full snapshot + updates all relational tables atomically)
     if (route === '/state' && method === 'PUT') {
       const caller = authenticateRequest(req);
       if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
@@ -545,29 +767,39 @@ const server = http.createServer(async (req, res) => {
       const nowIso = new Date().toISOString();
       const payloadJson = JSON.stringify(body.state);
 
-      db.prepare(`
-        UPDATE app_state
-        SET version = ?, updated_at = ?, updated_by = ?, payload_json = ?
-        WHERE key = 'main'
-      `).run(nextVersion, nowIso, caller.username, payloadJson);
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare(`
+          UPDATE app_state
+          SET version = ?, updated_at = ?, updated_by = ?, payload_json = ?
+          WHERE key = 'main'
+        `).run(nextVersion, nowIso, caller.username, payloadJson);
 
-      // Automatic daily snapshot inside dedicated SQLite DB
-      db.prepare(`
-        INSERT OR REPLACE INTO state_backups (day_key, version, updated_at, payload_json)
-        VALUES (?, ?, ?, ?)
-      `).run(todayVnIso(), nextVersion, nowIso, payloadJson);
+        syncRelationalTables(body.state, nowIso);
+
+        db.prepare(`
+          INSERT OR REPLACE INTO state_backups (day_key, version, updated_at, payload_json)
+          VALUES (?, ?, ?, ?)
+        `).run(todayVnIso(), nextVersion, nowIso, payloadJson);
+
+        db.exec('COMMIT');
+      } catch (txErr) {
+        db.exec('ROLLBACK');
+        throw txErr;
+      }
 
       return sendJson(res, 200, {
         ok: true,
         version: nextVersion,
         updatedAt: nowIso,
+        counts: getTableCounts(),
       });
     }
 
     return sendJson(res, 404, { ok: false, error: 'Không tìm thấy endpoint API.' });
   } catch (err) {
     if (err?.message === 'PAYLOAD_TOO_LARGE') {
-      return sendJson(res, 413, { ok: false, error: 'Dữ liệu gửi lên vượt giới hạn 2 MB.' });
+      return sendJson(res, 413, { ok: false, error: 'Dữ liệu gửi lên vượt giới hạn 5 MB.' });
     }
     if (err?.message === 'INVALID_JSON') {
       return sendJson(res, 400, { ok: false, error: 'Nội dung JSON không hợp lệ.' });

@@ -8,6 +8,7 @@ import {
   type KehoachKhungResponse,
 } from '../services/kehoachApi';
 import { useKhungBan } from '../store/useKhungBanStore';
+import { isServerApiMode, serverApiRequest } from '../services/serverSync';
 import { KehoachPreviewTable } from './KehoachPreviewTable';
 import { FeatureIcon } from './FeatureIcon';
 
@@ -94,6 +95,19 @@ export function KehoachImportPanel({ children, onImport, savedRef, previewEnable
       mapped,
       `API kehoach.inkava.com.vn (${apiResult.ref} · ${apiResult.season})`
     );
+    if (isServerApiMode()) {
+      void serverApiRequest('/api-sync-log', {
+        method: 'POST',
+        body: {
+          source: 'ke-hoach',
+          refCode: apiResult.ref,
+          season: apiResult.season,
+          syncRun: apiResult.syncRun,
+          itemCount: apiResult.items.length,
+          rawPayload: apiResult,
+        },
+      });
+    }
     const message = count > 0
       ? `Đã thêm ${count} mục mới của REF ${apiResult.ref} (${apiResult.season}) vào Kiểm kho.`
       : `Các mục của REF ${apiResult.ref} (${apiResult.season}) đã có trong Kiểm kho.`;

@@ -4,6 +4,7 @@ import { getPermissions } from '../auth/permissions';
 import { getDataSourceInfo, normalizeImportUrl } from '../services/dataAdapter';
 import { fetchSampleFile } from '../services/sampleFileApi';
 import { useKhungBan } from '../store/useKhungBanStore';
+import { isServerApiMode, serverApiRequest } from '../services/serverSync';
 import { parseSampleExcelFile, type SampleParseResult } from '../utils/excelUtils';
 import { FeatureIcon } from './FeatureIcon';
 
@@ -84,6 +85,24 @@ export function SampleFileImport({ children, title = 'Nhập file Phát Triển 
     if (!canUpload || !preview?.result.valid || preview.result.rows.length === 0) return;
     const { result } = preview;
     const { count, frames } = importSampleRows(result.rows, result.meta?.format ?? 'STANDARD', Boolean(preview.apiUrl));
+    if (isServerApiMode()) {
+      void serverApiRequest('/api-sync-log', {
+        method: 'POST',
+        body: {
+          source: 'phat-trien-mau',
+          refCode: preview.sourceName,
+          season: result.meta?.format ?? 'STANDARD',
+          itemCount: result.rows.length,
+          rawPayload: {
+            sourceName: preview.sourceName,
+            importedCount: count,
+            totalFrames: frames,
+            meta: result.meta ?? null,
+            rows: result.rows,
+          },
+        },
+      });
+    }
     const existing = result.rows.length - count;
     setImportMessage(
       count > 0
