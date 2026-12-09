@@ -1,4 +1,5 @@
 import { DemandOrder, GroupSizeDemand, PrepRequest } from '../types/khungban';
+import { applyApiKeyToRequest } from './apiKeyStore';
 
 export interface KehoachKhungMachineMap {
   k3: string | null;
@@ -146,11 +147,23 @@ export async function fetchKhungCanChup(
   signal?.addEventListener('abort', abort, { once: true });
   const timer = window.setTimeout(() => controller.abort(), 15_000);
   try {
-    const res = await fetch(`${KEHOACH_CAN_CHUP_PROXY_PATH}${qs ? `?${qs}` : ''}`, {
-      headers: { Accept: 'application/json' },
+    const reqInfo = applyApiKeyToRequest(
+      'ke-hoach',
+      `${KEHOACH_CAN_CHUP_PROXY_PATH}${qs ? `?${qs}` : ''}`,
+      { Accept: 'application/json' }
+    );
+    const res = await fetch(reqInfo.url, {
+      headers: reqInfo.headers,
       cache: 'no-store',
       signal: controller.signal,
     });
+    if (res.status === 401 || res.status === 403) {
+      throw new Error(
+        reqInfo.hasKey
+          ? `Khóa API bị từ chối (HTTP ${res.status}). Vui lòng kiểm tra lại Khóa API trong mục Kết nối API.`
+          : `API yêu cầu Khóa API để đọc dữ liệu (HTTP ${res.status}). Vui lòng thêm Khóa API ở mục Kết nối API.`
+      );
+    }
     if (res.status === 429) {
       throw new Error('Vượt giới hạn 30 lượt/phút của server Kế hoạch. Sẽ tự đồng bộ lại ở chu kỳ sau.');
     }
@@ -413,11 +426,23 @@ export async function fetchKhungByRef(
   signal?.addEventListener('abort', abort, { once: true });
   const timer = window.setTimeout(() => controller.abort(), 12_000);
   try {
-    const res = await fetch(`${KEHOACH_PROXY_PATH}?${params.toString()}`, {
-      headers: { Accept: 'application/json' },
+    const reqInfo = applyApiKeyToRequest(
+      'ke-hoach',
+      `${KEHOACH_PROXY_PATH}?${params.toString()}`,
+      { Accept: 'application/json' }
+    );
+    const res = await fetch(reqInfo.url, {
+      headers: reqInfo.headers,
       cache: 'no-store',
       signal: controller.signal,
     });
+    if (res.status === 401 || res.status === 403) {
+      throw new Error(
+        reqInfo.hasKey
+          ? `Khóa API bị từ chối (HTTP ${res.status}). Vui lòng kiểm tra lại Khóa API trong mục Kết nối API.`
+          : `API yêu cầu Khóa API để đọc dữ liệu (HTTP ${res.status}). Vui lòng thêm Khóa API ở mục Kết nối API.`
+      );
+    }
     if (res.status === 429) {
       throw new Error('Vượt giới hạn 30 lượt tra cứu/phút của server API. Vui lòng thử lại sau ít giây.');
     }

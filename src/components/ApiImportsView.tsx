@@ -1,12 +1,205 @@
 import { useId, useState, type FormEvent } from 'react';
-import { ArrowSquareOut, ArrowsClockwise } from '@phosphor-icons/react';
+import { ArrowSquareOut, ArrowsClockwise, Key, Eye, EyeSlash, Trash, CheckCircle } from '@phosphor-icons/react';
 import { getDataSourceInfo, normalizeImportUrl } from '../services/dataAdapter';
 import { getKehoachApiLink, KEHOACH_CAN_CHUP_URL } from '../services/kehoachApi';
+import type { ApiKeyHeaderMode } from '../services/apiKeyStore';
 import { useKhungBan } from '../store/useKhungBanStore';
 import type { ImportSource } from '../types/khungban';
 import { KehoachImportPanel } from './KehoachImportPanel';
 import { SampleFileImport } from './SampleFileImport';
 import { FeatureIcon } from './FeatureIcon';
+
+const API_SOURCE_LABELS: Record<ImportSource, string> = {
+  'ke-hoach': 'Kế Hoạch (kehoach.inkava.com.vn)',
+  'phong-bang': 'Phòng Bảng',
+  'phat-trien-mau': 'Phát Triển Mẫu',
+};
+
+function maskApiKey(key: string): string {
+  const k = key.trim();
+  if (k.length <= 8) return '••••••••';
+  return `${k.slice(0, 4)}••••${k.slice(-4)}`;
+}
+
+function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: () => void }) {
+  const { importApiKeys, saveImportApiKey } = useKhungBan();
+  const [selectedSource, setSelectedSource] = useState<ImportSource>('ke-hoach');
+  const existingCfg = importApiKeys?.[selectedSource];
+  const [draftKey, setDraftKey] = useState(existingCfg?.key ?? '');
+  const [headerMode, setHeaderMode] = useState<ApiKeyHeaderMode>(existingCfg?.headerMode ?? 'X-API-Key');
+  const [showKey, setShowKey] = useState(false);
+  const [feedback, setFeedback] = useState<{ error?: boolean; message: string } | null>(null);
+
+  const handleSelectSource = (next: ImportSource) => {
+    setSelectedSource(next);
+    const cfg = importApiKeys?.[next];
+    setDraftKey(cfg?.key ?? '');
+    setHeaderMode(cfg?.headerMode ?? 'X-API-Key');
+    setShowKey(false);
+    setFeedback(null);
+  };
+
+  const handleSaveKey = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const cleaned = draftKey.trim();
+    if (!cleaned) {
+      setFeedback({ error: true, message: 'Vui lòng nhập khóa API Key trước khi lưu.' });
+      return;
+    }
+    saveImportApiKey(selectedSource, { key: cleaned, headerMode });
+    setFeedback({
+      message: `Đã lưu khóa API cho ${API_SOURCE_LABELS[selectedSource]} (${headerMode}).`,
+    });
+    if (selectedSource === 'ke-hoach') {
+      onKeySavedForKehoach();
+    }
+  };
+
+  const handleRemoveKey = (src: ImportSource) => {
+    saveImportApiKey(src, null);
+    if (src === selectedSource) {
+      setDraftKey('');
+    }
+    setFeedback({ message: `Đã gỡ khóa API khỏi ${API_SOURCE_LABELS[src]}.` });
+  };
+
+  return (
+    <section className="space-y-3.5 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-ink-cobalt-soft text-ink-cobalt">
+            <Key size={18} weight="bold" aria-hidden="true" />
+          </div>
+          <div>
+            <h2 className="text-base font-bold text-ink-charcoal">Khóa API (API Key) đọc dữ liệu</h2>
+            <p className="text-xs text-ink-muted">
+              Thêm khóa API để hệ thống tự động gắn xác thực khi đọc dữ liệu từ server Kế Hoạch, Phòng Bảng hoặc Phát Triển Mẫu.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Status chips for each API source */}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        {(Object.keys(API_SOURCE_LABELS) as ImportSource[]).map((src) => {
+          const cfg = importApiKeys?.[src];
+          const isSelected = selectedSource === src;
+          return (
+            <button
+              key={src}
+              type="button"
+              onClick={() => handleSelectSource(src)}
+              className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
+                isSelected
+                  ? 'border-ink-cobalt bg-ink-cobalt-soft/40'
+                  : 'border-ink-border bg-ink-paper/50 hover:bg-ink-well/50'
+              }`}
+            >
+              <div className="min-w-0">
+                <div className="truncate text-xs font-bold text-ink-charcoal">{API_SOURCE_LABELS[src]}</div>
+                <div className="mt-0.5 font-mono text-[11px] text-ink-muted">
+                  {cfg?.key ? `${maskApiKey(cfg.key)} · ${cfg.headerMode}` : 'Chưa gắn khóa API'}
+                </div>
+              </div>
+              {cfg?.key ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-900">
+                  <CheckCircle size={12} weight="fill" aria-hidden="true" /> Đã khóa
+                </span>
+              ) : (
+                <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                  Trống
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Add / Update API Key form */}
+      <form onSubmit={handleSaveKey} className="space-y-3 rounded-lg border border-ink-border bg-ink-paper/50 p-3.5">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[1fr_210px]">
+          <div>
+            <label htmlFor="api-key-input" className="mb-1 block text-xs font-semibold text-ink-charcoal">
+              Khóa API Key cho <span className="text-ink-cobalt">{API_SOURCE_LABELS[selectedSource]}</span>
+            </label>
+            <div className="relative flex items-center">
+              <input
+                id="api-key-input"
+                type={showKey ? 'text' : 'password'}
+                value={draftKey}
+                onChange={(e) => {
+                  setDraftKey(e.target.value);
+                  setFeedback(null);
+                }}
+                placeholder="Dán API Key vào đây (vd: inkava_live_...)"
+                autoComplete="off"
+                spellCheck={false}
+                className="h-10 w-full rounded-lg border border-ink-border bg-white pl-3 pr-10 font-mono text-xs text-ink-charcoal"
+              />
+              <button
+                type="button"
+                aria-label={showKey ? 'Ẩn khóa API' : 'Hiện khóa API'}
+                onClick={() => setShowKey((v) => !v)}
+                className="absolute right-2 rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-ink-charcoal"
+              >
+                {showKey ? <EyeSlash size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+              </button>
+            </div>
+          </div>
+          <div>
+            <label htmlFor="api-key-mode" className="mb-1 block text-xs font-semibold text-ink-charcoal">
+              Cách gửi khóa
+            </label>
+            <select
+              id="api-key-mode"
+              value={headerMode}
+              onChange={(e) => setHeaderMode(e.target.value as ApiKeyHeaderMode)}
+              className="h-10 w-full rounded-lg border border-ink-border bg-white px-2.5 font-mono text-xs font-semibold text-ink-charcoal"
+            >
+              <option value="X-API-Key">Header: X-API-Key</option>
+              <option value="Authorization-Bearer">Header: Bearer Token</option>
+              <option value="Query-api_key">Query: ?api_key=...</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-[11px] text-ink-muted">
+            {existingCfg?.updatedAt ? `Cập nhật lúc: ${existingCfg.updatedAt}` : 'Khóa sẽ được đồng bộ tới các máy trong hệ thống để đọc dữ liệu tự động.'}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {existingCfg?.key && (
+              <button
+                type="button"
+                onClick={() => handleRemoveKey(selectedSource)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-red-700 hover:bg-red-50"
+              >
+                <Trash size={14} aria-hidden="true" />
+                Xóa khóa
+              </button>
+            )}
+            <button
+              type="submit"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-ink-cobalt px-4 text-xs font-bold text-white hover:bg-ink-cobalt-hover"
+            >
+              <Key size={14} weight="bold" aria-hidden="true" />
+              Lưu khóa API
+            </button>
+          </div>
+        </div>
+
+        {feedback && (
+          <p
+            role={feedback.error ? 'alert' : 'status'}
+            className={`text-xs font-semibold ${feedback.error ? 'text-red-700' : 'text-emerald-800'}`}
+          >
+            {feedback.message}
+          </p>
+        )}
+      </form>
+    </section>
+  );
+}
 
 const SAVED_API_REF = '349874';
 const SAVED_API_SEASONS = ['SS25', 'SS26', 'SS27'];
@@ -101,6 +294,11 @@ export function ApiImportsView() {
         <FeatureIcon name="api" />
         <h1 className="text-2xl font-bold tracking-tight text-ink-charcoal">API &amp; nhập dữ liệu</h1>
       </div>
+
+      {/* API Key Management */}
+      <ApiKeyManagerSection
+        onKeySavedForKehoach={() => void triggerRealtimeSync(syncFrom || undefined, syncTo || undefined)}
+      />
 
       {/* Live Realtime Sync Panel for /api/public/khung-can-chup */}
       <section className="space-y-3 rounded-[2px] border border-ink-cobalt/35 bg-white p-4">
