@@ -528,22 +528,27 @@ export const ScheduleView: React.FC = () => {
             )}
           </div>
 
-          {/* Desktop Sharp Table (md+) */}
-          <div className="hidden overflow-x-auto md:block">
-            <table className="w-full border-collapse text-left text-sm">
+          {/* Desktop Compact Table (md+) - Fits 100% Width Without Horizontal Scroll */}
+          <div className="hidden md:block">
+            <table className="w-full table-fixed border-collapse text-left text-xs lg:text-sm">
+              <colgroup>
+                <col className="w-[24%]" />
+                <col className="w-[30%]" />
+                <col className="w-[16%]" />
+                <col className="w-[30%]" />
+              </colgroup>
               <thead>
                 <tr className="border-b border-ink-border bg-ink-paper text-xs font-semibold text-zinc-700">
-                  <th className="px-4 py-3 whitespace-nowrap">Mã hàng & máy in</th>
-                  <th className="px-4 py-3">Group size & màu/lớp in</th>
-                  <th className="px-4 py-3 text-right whitespace-nowrap">Số khung</th>
-                  <th className="px-4 py-3 whitespace-nowrap">Lịch lên máy & ngày cần</th>
-                  <th className="px-4 py-3 text-right whitespace-nowrap">Xếp ngày & ca dự kiến</th>
+                  <th className="px-3 py-2.5">Mã hàng &amp; máy</th>
+                  <th className="px-3 py-2.5">Khung cần căng</th>
+                  <th className="px-3 py-2.5">Lịch &amp; hạn cần</th>
+                  <th className="px-3 py-2.5 text-right">Xếp ngày &amp; ca</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200">
                 {waitingList.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="px-4 py-8 text-center text-sm text-ink-muted">
+                    <td colSpan={4} className="px-4 py-8 text-center text-sm text-ink-muted">
                       <EmptyFrameIllustration compact />
                       Không có yêu cầu nào đang chờ xếp theo bộ lọc hiện tại.
                     </td>
@@ -551,90 +556,104 @@ export const ScheduleView: React.FC = () => {
                 ) : (
                   waitingList.map((r) => {
                     const defaultDate = days.some((d) => d.date === r.neededDate) ? r.neededDate : days[0].date;
+                    const shortType =
+                      r.type === 'SAN_XUAT'
+                        ? { label: 'SX', cls: 'bg-ink-cobalt-soft text-ink-cobalt' }
+                        : r.type === 'MAU'
+                          ? { label: 'Mẫu', cls: 'bg-amber-100 text-amber-950' }
+                          : { label: 'Đột xuất', cls: 'bg-red-100 text-red-800' };
                     return (
                       <tr key={r.id} className={r.urgent ? 'bg-red-50/50' : 'hover:bg-ink-paper/50'}>
-                        <td className="px-4 py-3.5 align-middle">
-                          <div className="flex flex-wrap items-center gap-1.5">
+                        <td className="px-3 py-2.5 align-middle">
+                          <div className="flex flex-wrap items-center gap-1">
                             {r.urgent && (
-                              <span className="inline-flex items-center gap-1 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-xs font-bold text-white whitespace-nowrap">
-                                <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
+                              <span className="inline-flex items-center gap-0.5 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                <Lightning size={10} weight="fill" aria-hidden="true" /> Khẩn
                               </span>
                             )}
-                            {typeBadge(r.type)}
-                            <span className="font-mono text-sm font-bold text-ink-charcoal whitespace-nowrap">{r.styleCode}</span>
+                            <span className={`rounded-[2px] px-1.5 py-0.5 text-[10px] font-bold ${shortType.cls}`}>
+                              {shortType.label}
+                            </span>
+                            <span className="font-mono text-xs lg:text-sm font-bold text-ink-charcoal break-all">
+                              {r.styleCode}
+                            </span>
                           </div>
-                          <div className="mt-1 text-[13px] text-ink-muted">
-                            {r.customer}, <span className="font-mono">{r.poNumber}</span>, {r.machine}
+                          <div
+                            title={`${r.customer} · ${r.poNumber} · ${r.machine}`}
+                            className="mt-1 truncate text-xs text-ink-muted"
+                          >
+                            {r.customer} · {r.machine}
                           </div>
                           {!r.artworkLocked && (
-                            <div className="mt-1 inline-flex items-center gap-1 rounded-[2px] bg-amber-100 px-1.5 py-0.5 text-xs font-bold text-amber-950 whitespace-nowrap">
-                              <LockKeyOpen size={12} aria-hidden="true" /> Chưa chốt rập/artwork
+                            <div className="mt-1 inline-flex items-center gap-1 rounded-[2px] bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
+                              <LockKeyOpen size={11} aria-hidden="true" /> Chưa chốt rập
                             </div>
                           )}
                         </td>
-                        <td className="px-4 py-3.5 align-middle">
+                        <td className="px-3 py-2.5 align-middle">
                           {(() => {
                             const frames = getItemizedFrames(r);
                             const isExpanded = Boolean(expandedReqIds[r.id]);
-                            const visible = isExpanded ? frames : frames.slice(0, 4);
+                            const visible = isExpanded ? frames : frames.slice(0, 2);
                             return (
-                              <div>
-                                <div className="flex items-center gap-2">
-                                  <span className="font-mono text-[13px] font-bold text-ink-charcoal">{r.groupSize}</span>
-                                  {frames.length > 4 && (
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="truncate font-mono text-xs font-bold text-ink-charcoal">
+                                    {r.groupSize}
+                                  </span>
+                                  <span className="shrink-0 rounded-[2px] bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt tabular-nums">
+                                    {r.framesCount} khung
+                                  </span>
+                                  {frames.length > 2 && (
                                     <button
                                       type="button"
                                       onClick={() => toggleExpandFrames(r.id)}
-                                      className="text-xs font-semibold text-ink-cobalt hover:underline"
+                                      className="text-[11px] font-semibold text-ink-cobalt hover:underline"
                                     >
-                                      {isExpanded ? 'Thu gọn' : `Xem đủ ${frames.length} khung`}
+                                      {isExpanded ? 'Thu gọn' : `+${frames.length - 2}`}
                                     </button>
                                   )}
                                 </div>
-                                <div className="mt-1 flex flex-wrap gap-1.5">
+                                <div className="mt-1 flex flex-wrap gap-1">
                                   {visible.map((l, idx) => (
-                                    <span key={idx} className="rounded-[2px] bg-ink-well px-2 py-0.5 text-xs text-zinc-800 whitespace-nowrap">
+                                    <span
+                                      key={idx}
+                                      title={l}
+                                      className="max-w-full truncate rounded-[2px] bg-ink-well px-1.5 py-0.5 text-[11px] text-zinc-800"
+                                    >
                                       {l}
                                     </span>
                                   ))}
-                                  {!isExpanded && frames.length > 4 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => toggleExpandFrames(r.id)}
-                                      className="rounded-[2px] border border-ink-border bg-white px-1.5 py-0.5 font-mono text-xs font-semibold text-ink-cobalt hover:bg-ink-cobalt-soft"
-                                    >
-                                      +{frames.length - 4} khung
-                                    </button>
-                                  )}
                                 </div>
-                                {r.note && <div className="mt-1 text-xs text-ink-muted">{r.note}</div>}
+                                {r.note && (
+                                  <div title={r.note} className="mt-0.5 truncate text-[11px] text-ink-muted">
+                                    {r.note}
+                                  </div>
+                                )}
                               </div>
                             );
                           })()}
                         </td>
-                        <td className="px-4 py-3.5 text-right align-middle font-mono text-base font-bold text-ink-cobalt tabular-nums whitespace-nowrap">
-                          {r.framesCount}
-                        </td>
-                        <td className="px-4 py-3.5 align-middle text-[13px] whitespace-nowrap">
-                          <div>
-                            Lên máy: <strong className="font-mono">{r.productionDate}</strong>
+                        <td className="px-3 py-2.5 align-middle text-xs">
+                          <div className="font-mono font-bold text-red-700 tabular-nums">
+                            {r.neededDate ? r.neededDate.slice(5) : '-'} {r.neededTime ?? ''}
                           </div>
-                          <div className="mt-0.5 text-red-700">
-                            Cần khung: <strong className="font-mono">{r.neededDate} {r.neededTime ?? ''}</strong>
+                          <div className="mt-0.5 font-mono text-[11px] text-ink-muted tabular-nums">
+                            In: {r.productionDate ? r.productionDate.slice(5) : '-'}
                           </div>
                         </td>
-                        <td className="px-4 py-3.5 align-middle text-right whitespace-nowrap">
+                        <td className="px-3 py-2.5 align-middle text-right">
                           {canManageSchedule ? (
-                            <div className="inline-flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center justify-end gap-1">
                               <select
                                 aria-label={`Chọn ngày căng cho ${r.styleCode}`}
                                 value={draftDateByReq[r.id] || defaultDate}
                                 onChange={(e) => setDraftDateByReq((p) => ({ ...p, [r.id]: e.target.value }))}
-                                className="h-9 rounded-[2px] border border-ink-border bg-white px-2 font-mono text-xs"
+                                className="h-8 min-w-0 max-w-[126px] flex-1 rounded-[2px] border border-ink-border bg-white px-1.5 font-mono text-[11px]"
                               >
                                 {dayLoadSummaries.map((d) => (
                                   <option key={d.date} value={d.date}>
-                                    {d.date} ({d.total}/{d.capacity})
+                                    {d.date.slice(5)} ({d.total}/{d.capacity})
                                   </option>
                                 ))}
                               </select>
@@ -642,7 +661,7 @@ export const ScheduleView: React.FC = () => {
                                 aria-label={`Chọn ca căng cho ${r.styleCode}`}
                                 value={draftShiftByReq[r.id] || 'CA_1'}
                                 onChange={(e) => setDraftShiftByReq((p) => ({ ...p, [r.id]: e.target.value as ShiftType }))}
-                                className="h-9 rounded-[2px] border border-ink-border bg-white px-2 text-xs"
+                                className="h-8 w-[58px] shrink-0 rounded-[2px] border border-ink-border bg-white px-1 text-[11px]"
                               >
                                 <option value="CA_1">Ca 1</option>
                                 <option value="CA_2">Ca 2</option>
@@ -650,13 +669,13 @@ export const ScheduleView: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => handleAssign(r.id, defaultDate)}
-                                className="h-9 rounded-[2px] bg-ink-cobalt px-3.5 text-xs font-bold text-white transition-colors hover:bg-ink-cobalt-hover whitespace-nowrap"
+                                className="h-8 shrink-0 rounded-[2px] bg-ink-cobalt px-2.5 text-xs font-bold text-white transition-colors hover:bg-ink-cobalt-hover"
                               >
-                                Xếp lịch
+                                Xếp
                               </button>
                             </div>
                           ) : (
-                            <span className="text-xs text-ink-muted">Chờ Tổ trưởng căng khung xếp</span>
+                            <span className="text-xs text-ink-muted">Chờ TT căng khung</span>
                           )}
                         </td>
                       </tr>
