@@ -28,19 +28,24 @@ function addIsoDays(isoDate: string, offset: number): string {
 }
 
 export function formatVnDateShort(isoDate: string): string {
-  const [, m, d] = isoDate.split('-');
-  return `${d}/${m}`;
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return isoDate;
+  return `${parts[2]}/${parts[1]}`;
 }
 
-export function formatVnDateFull(isoDate: string): string {
-  const [y, m, d] = isoDate.split('-');
-  return `${d}/${m}/${y}`;
+export function formatVnDateFull(isoDate?: string | null): string {
+  if (!isoDate) return '';
+  const clean = isoDate.trim();
+  const match = clean.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return clean;
+  const [, y, m, d] = match;
+  return `${d}/${m}/${y.slice(-2)}`;
 }
 
 export function buildRollingDays(startIso: string, count = 5): DayCapacityConfig[] {
   return Array.from({ length: count }, (_, idx) => {
     const date = addIsoDays(startIso, idx);
-    const short = formatVnDateShort(date);
+    const short = formatVnDateFull(date);
     const [y, m, d] = date.split('-').map(Number);
     const weekday = WEEKDAY_LABELS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
     const prefix = idx === 0 ? 'Hôm nay' : idx === 1 ? 'Ngày mai' : weekday;

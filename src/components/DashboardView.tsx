@@ -14,7 +14,7 @@ import {
   PlugsConnected,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
-import { ROLES, TODAY } from '../data/seedData';
+import { formatVnDateFull, ROLES, TODAY } from '../data/seedData';
 import { MOTION, useReducedMotion } from '../motion/motionTokens';
 import { LOAD_BAR_THRESHOLD_LABEL, TechLoadBar } from './TechLoadBar';
 import { getPermissions } from '../auth/permissions';
@@ -79,7 +79,7 @@ function getPrepStatusLabel(req: PrepRequest): { label: string; badgeClass: stri
   if (req.status === 'DA_XEP') {
     const shiftLabel = req.plannedShift === 'CA_1' ? 'Ca 1' : req.plannedShift === 'CA_2' ? 'Ca 2' : '';
     return {
-      label: `Đã xếp ${req.plannedDate ?? ''} ${shiftLabel}`.trim(),
+      label: `Đã xếp ${formatVnDateFull(req.plannedDate)} ${shiftLabel}`.trim(),
       badgeClass: 'bg-sky-100 text-sky-900',
     };
   }
@@ -757,7 +757,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                   <div className="flex items-baseline justify-between gap-2">
                     <div>
                       <span className="text-sm font-bold text-ink-charcoal">{d.label}</span>
-                      <span className="ml-2 font-mono text-xs text-ink-muted">{d.date}</span>
+                      <span className="ml-2 font-mono text-xs text-ink-muted">{formatVnDateFull(d.date)}</span>
                     </div>
                     <div className="font-mono text-sm font-bold tabular-nums">
                       <span className={isOver ? 'text-red-700' : 'text-ink-charcoal'}>{d.total}</span>
@@ -852,7 +852,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                     <tr key={d.date} className={isOver ? 'bg-red-50/45' : 'hover:bg-ink-paper/60'}>
                       <td className="px-4 py-3 font-semibold text-ink-charcoal">
                         <div>{d.label}</div>
-                        <div className="font-mono text-xs font-normal text-ink-muted">{d.date}</div>
+                        <div className="font-mono text-xs font-normal text-ink-muted">{formatVnDateFull(d.date)}</div>
                       </td>
                       <td className="px-3 py-3 text-right font-mono font-medium text-ink-charcoal tabular-nums">
                         {d.sanXuat}
@@ -982,7 +982,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                       <div className="mt-0.5 text-xs text-ink-muted">
                         {r.customer}, {r.machine} - Cần trước{' '}
                         <span className="font-mono font-semibold text-ink-charcoal">
-                          {r.neededDate} {r.neededTime ?? ''}
+                          {formatVnDateFull(r.neededDate)} {r.neededTime ?? ''}
                         </span>
                       </div>
                       {r.note && (
@@ -1088,7 +1088,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                         </div>
                       </div>
                       <div className="shrink-0 text-right font-mono font-semibold text-amber-900">
-                        {d.productionDate || 'Chưa gắn ngày'}
+                        {formatVnDateFull(d.productionDate) || 'Chưa gắn ngày'}
                       </div>
                     </div>
                   ))
@@ -1175,7 +1175,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                             </span>
                           </div>
                           <div className="mt-0.5 text-xs text-ink-muted">
-                            {r.machine} - Cần trước <span className="font-mono font-semibold text-ink-charcoal">{r.neededDate}</span>
+                            {r.machine} - Cần trước <span className="font-mono font-semibold text-ink-charcoal">{formatVnDateFull(r.neededDate)}</span>
                           </div>
                         </div>
                         <span className={`shrink-0 rounded-[2px] px-2 py-0.5 text-[11px] font-semibold ${st.badgeClass}`}>
@@ -1340,7 +1340,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                     className={`p-3.5 ${d.sampleExceeded ? 'bg-amber-50/70' : ''}`}
                   >
                     <div className="text-xs font-bold text-ink-charcoal">{d.label}</div>
-                    <div className="font-mono text-[11px] text-ink-muted">{d.date}</div>
+                    <div className="font-mono text-[11px] text-ink-muted">{formatVnDateFull(d.date)}</div>
                     <div className="mt-2 font-mono text-lg font-bold tabular-nums text-ink-charcoal">
                       <span className={d.sampleExceeded ? 'text-amber-900' : 'text-ink-charcoal'}>{d.mau}</span>
                       <span className="text-xs font-normal text-ink-muted">/{d.sampleCap} khung</span>
@@ -1405,7 +1405,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                         </div>
                         <div className="mt-0.5 text-xs text-ink-muted">
                           {r.customer} · {r.artworkCode} - Cần trước{' '}
-                          <span className="font-mono font-semibold text-ink-charcoal">{r.neededDate}</span>
+                          <span className="font-mono font-semibold text-ink-charcoal">{formatVnDateFull(r.neededDate)}</span>
                         </div>
                       </div>
                       <span className={`shrink-0 rounded-[2px] px-2 py-0.5 text-[11px] font-semibold ${st.badgeClass}`}>
@@ -1456,7 +1456,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                             <span className="font-mono text-xs font-bold text-ink-cobalt">{r.framesCount} khung</span>
                           </div>
                           <div className="mt-0.5 truncate text-xs text-ink-muted">
-                            {r.customer}, {r.machine} - Cần trước {r.neededDate}
+                            {r.customer}, {r.machine} - Cần trước {formatVnDateFull(r.neededDate)}
                           </div>
                         </div>
                         <span className={`shrink-0 rounded-[2px] px-2 py-0.5 text-[11px] font-semibold ${st.badgeClass}`}>
@@ -1575,7 +1575,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                       <div className="mt-0.5 text-xs text-ink-muted">
                         {r.customer}, {r.machine} - Cần trước{' '}
                         <span className="font-mono font-semibold text-ink-charcoal">
-                          {r.neededDate} {r.neededTime ?? ''}
+                          {formatVnDateFull(r.neededDate)} {r.neededTime ?? ''}
                         </span>
                       </div>
                     </div>
@@ -1665,7 +1665,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                         <span className="ml-2 text-zinc-700 break-words">{d.customer} ({d.machine})</span>
                       </div>
                       <div className="shrink-0 font-mono font-semibold text-amber-900">
-                        {d.productionDate || 'Chưa gắn ngày'}
+                        {formatVnDateFull(d.productionDate) || 'Chưa gắn ngày'}
                       </div>
                     </div>
                   ))

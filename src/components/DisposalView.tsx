@@ -11,6 +11,7 @@ import {
   XCircle,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
+import { formatVnDateFull } from '../data/seedData';
 import { FeatureIcon } from './FeatureIcon';
 import { FrameCondition } from '../types/khungban';
 import { getPermissions } from '../auth/permissions';
@@ -361,7 +362,7 @@ export const DisposalView: React.FC = () => {
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                         <div>
                           <span className="text-ink-muted">Chạy gần nhất:</span>{' '}
-                          <strong className="font-mono text-ink-charcoal">{d.lastRunDate}</strong>
+                          <strong className="font-mono text-ink-charcoal">{formatVnDateFull(d.lastRunDate)}</strong>
                         </div>
                         <div>
                           <span className="text-ink-muted">PO đang mở:</span>{' '}

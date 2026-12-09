@@ -15,7 +15,7 @@ import {
   PauseCircle,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
-import { TODAY } from '../data/seedData';
+import { formatVnDateFull, TODAY } from '../data/seedData';
 import { PrepRequest, ShiftType, WorkOrderType } from '../types/khungban';
 import { exportScheduleToExcel } from '../utils/excelUtils';
 import { FeatureIcon } from './FeatureIcon';
@@ -285,7 +285,7 @@ export const ScheduleView: React.FC = () => {
     } else {
       setAlertMsg({
         type: 'success',
-        text: `Đã xếp phiếu ${reqId} vào ngày ${targetDate} (${targetShift === 'CA_1' ? 'Ca 1' : 'Ca 2'}).`,
+        text: `Đã xếp phiếu ${reqId} vào ngày ${formatVnDateFull(targetDate)} (${targetShift === 'CA_1' ? 'Ca 1' : 'Ca 2'}).`,
       });
     }
   };
@@ -484,8 +484,8 @@ export const ScheduleView: React.FC = () => {
                     })()}
 
                     <div className="flex flex-wrap gap-x-4 text-xs">
-                      <span>Lên máy: <strong className="font-mono">{r.productionDate}</strong></span>
-                      <span className="text-red-700">Cần khung: <strong className="font-mono">{r.neededDate} {r.neededTime ?? ''}</strong></span>
+                      <span>Lên máy: <strong className="font-mono">{formatVnDateFull(r.productionDate) || '-'}</strong></span>
+                      <span className="text-red-700">Cần khung: <strong className="font-mono">{formatVnDateFull(r.neededDate) || '-'} {r.neededTime ?? ''}</strong></span>
                     </div>
 
                     {r.note && <p className="text-xs text-zinc-600">{r.note}</p>}
@@ -500,7 +500,7 @@ export const ScheduleView: React.FC = () => {
                         >
                           {dayLoadSummaries.map((d) => (
                             <option key={d.date} value={d.date}>
-                              {d.date} ({d.total}/{d.capacity})
+                              {formatVnDateFull(d.date)} ({d.total}/{d.capacity})
                             </option>
                           ))}
                         </select>
@@ -636,10 +636,10 @@ export const ScheduleView: React.FC = () => {
                         </td>
                         <td className="px-3 py-2.5 align-middle text-xs">
                           <div className="font-mono font-bold text-red-700 tabular-nums">
-                            {r.neededDate ? r.neededDate.slice(5) : '-'} {r.neededTime ?? ''}
+                            {formatVnDateFull(r.neededDate) || '-'} {r.neededTime ?? ''}
                           </div>
                           <div className="mt-0.5 font-mono text-[11px] text-ink-muted tabular-nums">
-                            In: {r.productionDate ? r.productionDate.slice(5) : '-'}
+                            In: {formatVnDateFull(r.productionDate) || '-'}
                           </div>
                         </td>
                         <td className="px-3 py-2.5 align-middle text-right">
@@ -649,11 +649,11 @@ export const ScheduleView: React.FC = () => {
                                 aria-label={`Chọn ngày căng cho ${r.styleCode}`}
                                 value={draftDateByReq[r.id] || defaultDate}
                                 onChange={(e) => setDraftDateByReq((p) => ({ ...p, [r.id]: e.target.value }))}
-                                className="h-8 min-w-0 max-w-[126px] flex-1 rounded-[2px] border border-ink-border bg-white px-1.5 font-mono text-[11px]"
+                                className="h-8 min-w-0 max-w-[136px] flex-1 rounded-[2px] border border-ink-border bg-white px-1.5 font-mono text-[11px]"
                               >
                                 {dayLoadSummaries.map((d) => (
                                   <option key={d.date} value={d.date}>
-                                    {d.date.slice(5)} ({d.total}/{d.capacity})
+                                    {formatVnDateFull(d.date)} ({d.total}/{d.capacity})
                                   </option>
                                 ))}
                               </select>
@@ -732,7 +732,7 @@ export const ScheduleView: React.FC = () => {
           {currentDaySummary && currentDaySummary.over > 0 && (
             <div className="flex items-center gap-2.5 rounded-[2px] border border-red-300 border-l-2 border-l-red-700 bg-red-50 px-4 py-3 text-xs sm:text-sm font-semibold text-red-900">
               <Warning size={19} weight="fill" className="shrink-0 text-red-700" aria-hidden="true" />
-              Ngày {currentDaySummary.date} vượt năng lực {currentDaySummary.over} khung ({currentDaySummary.total}/{currentDaySummary.capacity}). Có thể trả bớt phiếu mẫu về hàng chờ hoặc trao đổi Kế hoạch dời lịch in.
+              Ngày {formatVnDateFull(currentDaySummary.date)} vượt năng lực {currentDaySummary.over} khung ({currentDaySummary.total}/{currentDaySummary.capacity}). Có thể trả bớt phiếu mẫu về hàng chờ hoặc trao đổi Kế hoạch dời lịch in.
             </div>
           )}
 
@@ -742,7 +742,7 @@ export const ScheduleView: React.FC = () => {
               {dayList.length === 0 ? (
                 <div className="p-6 text-center text-sm text-ink-muted">
                   <EmptyFrameIllustration compact />
-                  Chưa có phiếu nào được xếp vào ngày {selectedDay}.
+                  Chưa có phiếu nào được xếp vào ngày {formatVnDateFull(selectedDay)}.
                 </div>
               ) : (
                 dayList.map((r) => {
@@ -935,7 +935,7 @@ export const ScheduleView: React.FC = () => {
                     <tr>
                       <td colSpan={6} className="px-4 py-8 text-center text-sm text-ink-muted">
                         <EmptyFrameIllustration compact />
-                        Chưa có phiếu nào được xếp vào ngày {selectedDay}.
+                        Chưa có phiếu nào được xếp vào ngày {formatVnDateFull(selectedDay)}.
                       </td>
                     </tr>
                   ) : (

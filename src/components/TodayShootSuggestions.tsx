@@ -224,7 +224,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                     <span className="truncate font-mono font-semibold text-ink-charcoal">
                       {r.styleCode} · {r.machine}
                     </span>
-                    <span className="shrink-0 font-mono text-[11px] text-ink-muted">{r.neededDate}</span>
+                    <span className="shrink-0 font-mono text-[11px] text-ink-muted">{formatVnDateFull(r.neededDate)}</span>
                   </div>
                   <div className="truncate text-xs text-ink-muted">
                     {r.customer} · {r.artworkCode}
@@ -306,7 +306,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                         >
                           {tier}
                         </span>
-                        <span className="ml-1.5 font-mono text-[11px] text-ink-muted">{r.neededDate}</span>
+                        <span className="ml-1.5 font-mono text-[11px] text-ink-muted">{formatVnDateFull(r.neededDate)}</span>
                       </td>
                       <td className="px-4 py-2.5 text-right whitespace-nowrap">
                         {r.status === 'DA_XONG' ? (

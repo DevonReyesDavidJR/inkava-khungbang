@@ -14,6 +14,7 @@ import {
   Siren,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
+import { formatVnDateFull } from '../data/seedData';
 import { DemandOrder, GroupSizeDemand } from '../types/khungban';
 import { getPermissions } from '../auth/permissions';
 import { FeatureIcon } from './FeatureIcon';
@@ -270,10 +271,10 @@ export const InspectionView: React.FC = () => {
                       Hình in: <strong className="text-ink-charcoal">{demand.artworkCode}</strong> ({demand.artworkVersion})
                     </span>
                     <span>
-                      Lên máy: <strong className="font-mono text-ink-charcoal">{demand.productionDate || 'Chưa có lịch'} {demand.productionTime}</strong>
+                      Lên máy: <strong className="font-mono text-ink-charcoal">{formatVnDateFull(demand.productionDate) || 'Chưa có lịch'} {demand.productionTime}</strong>
                     </span>
                     <span>
-                      Ngày cần khung: <strong className="font-mono text-ink-cobalt">{demand.neededDate || 'Chưa xác định'}</strong>
+                      Ngày cần khung: <strong className="font-mono text-ink-cobalt">{formatVnDateFull(demand.neededDate) || 'Chưa xác định'}</strong>
                     </span>
                     {demand.quantity !== undefined && (
                       <span>
