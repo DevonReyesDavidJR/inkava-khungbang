@@ -31,23 +31,19 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
   const canSchedule = perms.canSchedulePrep;
 
   const [expanded, setExpanded] = useState(false);
-  const [shiftFilter, setShiftFilter] = useState<'ALL' | 'CA_1' | 'CA_2'>('ALL');
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const todaySummary = dayLoadSummaries.find((d) => d.date === TODAY) ?? dayLoadSummaries[0];
   const todayCap = todaySummary?.capacity ?? 50;
 
-  // Frames already auto-scheduled or manually scheduled for TODAY
+  // Frames scheduled for TODAY (full day, no shift split)
   const todayPlanned = useMemo(() => {
     return requests
       .filter((r) => !r.orderCancelled && r.status !== 'CHO_XEP' && r.plannedDate === TODAY)
       .sort((a, b) => {
-        const sA = a.plannedShift === 'CA_2' ? 1 : 0;
-        const sB = b.plannedShift === 'CA_2' ? 1 : 0;
-        if (sA !== sB) return sA - sB;
         const pA = getPrepPriority(a, TODAY);
         const pB = getPrepPriority(b, TODAY);
-        return pA - pB || (a.machine || '').localeCompare(b.machine || '') || a.groupSize.localeCompare(b.groupSize);
+        return pA - pB || (a.machine || '').localeCompare(b.machine || '') || a.styleCode.localeCompare(b.styleCode);
       });
   }, [requests]);
 
@@ -57,16 +53,10 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
     [requests, dayLoadSummaries]
   );
 
-  const ca1Items = todayPlanned.filter((r) => r.plannedShift !== 'CA_2');
-  const ca2Items = todayPlanned.filter((r) => r.plannedShift === 'CA_2');
-  const ca1Frames = ca1Items.reduce((s, r) => s + r.framesCount, 0);
-  const ca2Frames = ca2Items.reduce((s, r) => s + r.framesCount, 0);
+  const totalTodayFrames = todayPlanned.reduce((s, r) => s + r.framesCount, 0);
   const doneTodayFrames = todayPlanned
     .filter((r) => r.status === 'DA_XONG')
     .reduce((s, r) => s + r.framesCount, 0);
-
-  const filteredToday =
-    shiftFilter === 'CA_1' ? ca1Items : shiftFilter === 'CA_2' ? ca2Items : todayPlanned;
 
   const groupedToday = useMemo(() => {
     const map = new Map<
@@ -74,11 +64,10 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
       {
         key: string;
         styleCode: string;
-        shift: 'CA_1' | 'CA_2';
         customer: string;
         artworkCode: string;
         machines: string[];
-        items: typeof filteredToday;
+        items: typeof todayPlanned;
         totalFrames: number;
         doneFrames: number;
         minPriority: number;
@@ -86,9 +75,8 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
       }
     >();
 
-    for (const r of filteredToday) {
-      const shift: 'CA_1' | 'CA_2' = r.plannedShift === 'CA_2' ? 'CA_2' : 'CA_1';
-      const key = `${shift}::${r.styleCode}`;
+    for (const r of todayPlanned) {
+      const key = r.styleCode;
       const p = getPrepPriority(r, TODAY);
       const doneCount = r.status === 'DA_XONG' ? r.framesCount : (r.completedFrameIndices?.length ?? 0);
       const existing = map.get(key);
@@ -96,7 +84,6 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
         map.set(key, {
           key,
           styleCode: r.styleCode,
-          shift,
           customer: r.customer,
           artworkCode: r.artworkCode,
           machines: r.machine ? [r.machine] : [],
@@ -120,7 +107,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
       }
     }
     return Array.from(map.values());
-  }, [filteredToday]);
+  }, [todayPlanned]);
 
   const visibleRows = expanded ? groupedToday : groupedToday.slice(0, 6);
 
@@ -129,7 +116,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
     const ok = applySuggestedSchedule(nextAutoPlan.assignments, 'CA_1');
     if (ok) {
       setFeedback(
-        `Hệ thống đã tự động xếp thêm ${nextAutoPlan.assignments.length} phiếu vào lịch 5 ngày (cân đối Ca 1 & Ca 2).`
+        `Hệ thống đã tự động xếp thêm ${nextAutoPlan.assignments.length} phiếu vào lịch 5 ngày.`
       );
     }
   };
@@ -150,10 +137,8 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
             )}
           </div>
           <p className="mt-0.5 text-xs text-ink-muted">
-            Hệ thống tự xếp ưu tiên: <strong>Khẩn / Quá hạn → Bản Chốt → Book → Mẫu</strong>, gom theo máy và chia tải{' '}
-            <strong className="font-mono text-ink-charcoal">Ca 1: {ca1Frames} khung</strong> ·{' '}
-            <strong className="font-mono text-ink-charcoal">Ca 2: {ca2Frames} khung</strong>{' '}
-            (tổng <strong className="font-mono text-ink-cobalt">{ca1Frames + ca2Frames}/{todayCap}</strong>, đã xong{' '}
+            Ưu tiên: <strong>Khẩn / Quá hạn → Bản Chốt → Book → Mẫu</strong> · Tổng hôm nay{' '}
+            <strong className="font-mono text-ink-cobalt">{totalTodayFrames}/{todayCap} khung</strong> (đã xong{' '}
             <strong className="font-mono text-emerald-800">{doneTodayFrames}</strong>).
           </p>
         </div>
@@ -183,35 +168,11 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
         </div>
       </div>
 
-      {/* Shift Filter Strip */}
-      <div className="flex flex-col gap-2 border-b border-ink-border bg-ink-paper/70 px-3 py-2 text-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-4">
-        <div className="grid w-full grid-cols-3 rounded-[2px] border border-ink-border bg-white p-0.5 font-semibold sm:inline-flex sm:w-auto">
-          {(
-            [
-              { id: 'ALL', label: `Cả ngày (${todayPlanned.length})` },
-              { id: 'CA_1', label: `Ca 1 (${ca1Items.length})` },
-              { id: 'CA_2', label: `Ca 2 (${ca2Items.length})` },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setShiftFilter(tab.id)}
-              className={`min-w-0 truncate rounded-[2px] px-1.5 py-1.5 text-center transition-colors sm:px-2.5 sm:py-1 ${
-                shiftFilter === tab.id ? 'bg-ink-cobalt text-white' : 'text-zinc-700 hover:bg-ink-paper'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+      {nextAutoPlan.unassigned.length > 0 && (
+        <div className="border-b border-ink-border bg-ink-paper/70 px-3 py-2 text-xs font-medium text-amber-900 sm:px-4">
+          Còn <strong className="font-mono">{nextAutoPlan.unassigned.length}</strong> khung chờ ngoài năng lực 5 ngày (cân nhắc tăng ca).
         </div>
-
-        {nextAutoPlan.unassigned.length > 0 && (
-          <span className="font-medium text-amber-900">
-            Còn <strong className="font-mono">{nextAutoPlan.unassigned.length}</strong> khung chờ ngoài năng lực 5 ngày (cân nhắc tăng ca).
-          </span>
-        )}
-      </div>
+      )}
 
       {feedback && (
         <div
@@ -222,13 +183,13 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
         </div>
       )}
 
-      {filteredToday.length === 0 ? (
+      {todayPlanned.length === 0 ? (
         <div className="px-4 py-5 text-center text-xs text-ink-muted">
           {realtimeSync.loading
             ? 'Đang tải và tự động xếp lịch từ API khung-can-chup...'
             : realtimeSync.error
               ? realtimeSync.error
-              : 'Chưa có khung nào trong ca này.'}
+              : 'Chưa có khung nào trong lịch hôm nay.'}
         </div>
       ) : (
         <>
@@ -236,7 +197,6 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
           <div className="divide-y divide-zinc-200 md:hidden">
             {visibleRows.map((g) => {
               const tier = getPrepTierLabel(g.minPriority);
-              const shiftLabel = g.shift === 'CA_2' ? 'Ca 2' : 'Ca 1';
               const allDone = g.doneFrames >= g.totalFrames && g.totalFrames > 0;
               return (
                 <div
@@ -251,13 +211,6 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-1.5">
-                      <span
-                        className={`shrink-0 rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-bold ${
-                          shiftLabel === 'Ca 1' ? 'bg-ink-cobalt text-white' : 'bg-sky-100 text-sky-900'
-                        }`}
-                      >
-                        {shiftLabel}
-                      </span>
                       {g.minPriority === 0 && (
                         <span className="inline-flex shrink-0 items-center gap-0.5 rounded-[2px] bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
                           <Lightning size={10} weight="fill" aria-hidden="true" /> Khẩn
@@ -309,19 +262,17 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
             })}
           </div>
 
-          {/* Desktop Table (md+) - Grouped by Style Code */}
+          {/* Desktop Table (md+) - Grouped by Style Code, Full Day */}
           <div className="hidden md:block">
             <table className="w-full table-fixed border-collapse text-left text-xs sm:text-sm">
               <colgroup>
-                <col className="w-[8%]" />
-                <col className="w-[22%]" />
-                <col className="w-[34%]" />
-                <col className="w-[18%]" />
+                <col className="w-[24%]" />
+                <col className="w-[38%]" />
+                <col className="w-[20%]" />
                 <col className="w-[18%]" />
               </colgroup>
               <thead>
                 <tr className="border-b border-ink-border bg-ink-paper text-xs font-semibold text-zinc-700">
-                  <th className="px-3 py-2.5">Ca</th>
                   <th className="px-3 py-2.5">Mã hàng (REF)</th>
                   <th className="px-3 py-2.5">Các khung rập cần chụp</th>
                   <th className="px-3 py-2.5">Máy / Khách</th>
@@ -331,7 +282,6 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
               <tbody className="divide-y divide-zinc-200">
                 {visibleRows.map((g) => {
                   const tier = getPrepTierLabel(g.minPriority);
-                  const shiftLabel = g.shift === 'CA_2' ? 'Ca 2' : 'Ca 1';
                   const allDone = g.doneFrames >= g.totalFrames && g.totalFrames > 0;
                   return (
                     <tr
@@ -344,17 +294,6 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                             : 'hover:bg-ink-paper/50'
                       }
                     >
-                      <td className="px-3 py-2.5 align-middle">
-                        <span
-                          className={`inline-block rounded-[2px] px-2 py-0.5 font-mono text-[11px] font-bold ${
-                            shiftLabel === 'Ca 1'
-                              ? 'bg-ink-cobalt text-white'
-                              : 'bg-sky-100 text-sky-900'
-                          }`}
-                        >
-                          {shiftLabel}
-                        </span>
-                      </td>
                       <td className="px-3 py-2.5 align-middle">
                         <div className="flex flex-wrap items-center gap-1.5">
                           {g.minPriority === 0 && (
@@ -448,13 +387,13 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                     </>
                   ) : (
                     <>
-                      <CaretDown size={13} aria-hidden="true" /> Xem đủ {groupedToday.length} mã hàng ({filteredToday.length} khung)
+                      <CaretDown size={13} aria-hidden="true" /> Xem đủ {groupedToday.length} mã hàng ({todayPlanned.length} khung)
                     </>
                   )}
                 </button>
               ) : (
                 <span className="text-ink-muted">
-                  Đang hiển thị {groupedToday.length} mã hàng ({filteredToday.length} khung hôm nay)
+                  Đang hiển thị {groupedToday.length} mã hàng ({todayPlanned.length} khung hôm nay)
                 </span>
               )}
               {onOpenSchedule && (

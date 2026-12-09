@@ -3,7 +3,6 @@ import {
   FileXls,
   Lightning,
   CheckCircle,
-  CalendarBlank,
   Warning,
   MagnifyingGlass,
   ArrowUUpLeft,
@@ -235,7 +234,6 @@ export const ScheduleView: React.FC = () => {
   }, [viewMode, selectedDay, typeFilter]);
   const [search, setSearch] = useState('');
   const [draftDateByReq, setDraftDateByReq] = useState<Record<string, string>>({});
-  const [draftShiftByReq, setDraftShiftByReq] = useState<Record<string, ShiftType>>({});
   const [alertMsg, setAlertMsg] = useState<{ type: 'error' | 'warning' | 'success'; text: string } | null>(null);
   const [expandedReqIds, setExpandedReqIds] = useState<Record<string, boolean>>({});
   const [confirmingGroup, setConfirmingGroup] = useState<StyleRequestGroup | null>(null);
@@ -376,22 +374,17 @@ export const ScheduleView: React.FC = () => {
 
   const dayList = requests
     .filter((r) => (r.status === 'DA_XEP' || r.status === 'DA_XONG') && r.plannedDate === selectedDay && matchesFilters(r))
-    .sort(
-      (a, b) =>
-        (a.plannedShift ?? 'CA_1').localeCompare(b.plannedShift ?? 'CA_1') ||
-        getPrepPriority(a) - getPrepPriority(b)
-    );
+    .sort((a, b) => getPrepPriority(a) - getPrepPriority(b) || a.styleCode.localeCompare(b.styleCode));
 
-  const dayGroups = groupRequestsByStyle(dayList, true);
+  const dayGroups = groupRequestsByStyle(dayList, false);
 
   const handleAssignGroup = (group: StyleRequestGroup, defaultDate: string) => {
     const targetDate = draftDateByReq[group.key] || defaultDate;
-    const targetShift = draftShiftByReq[group.key] || 'CA_1';
     let scheduledCount = 0;
     let lastWarning: string | undefined;
     let lastError: string | undefined;
     for (const req of group.requests) {
-      const res = scheduleRequest(req.id, targetDate, targetShift);
+      const res = scheduleRequest(req.id, targetDate, 'CA_1');
       if (!res.ok) {
         lastError = res.error ?? 'Không thể xếp lịch.';
       } else {
@@ -406,7 +399,7 @@ export const ScheduleView: React.FC = () => {
     } else {
       setAlertMsg({
         type: 'success',
-        text: `Đã xếp mã ${group.styleCode} (${group.totalFrames} khung) vào ngày ${formatVnDateFull(targetDate)} (${targetShift === 'CA_1' ? 'Ca 1' : 'Ca 2'}).`,
+        text: `Đã xếp mã ${group.styleCode} (${group.totalFrames} khung) vào ngày ${formatVnDateFull(targetDate)}.`,
       });
     }
   };
@@ -439,7 +432,7 @@ export const ScheduleView: React.FC = () => {
               Kế hoạch chụp khung
             </h1>
             <p className="mt-0.5 text-xs sm:text-sm text-ink-muted">
-              Danh sách khung theo ngày &amp; ca để Tổ trưởng phòng bản kiểm tra và xác nhận hoàn thành.
+              Danh sách toàn bộ khung chụp theo ngày để Tổ trưởng phòng bản kiểm tra và xác nhận hoàn thành.
             </p>
           </div>
         </div>
@@ -618,12 +611,12 @@ export const ScheduleView: React.FC = () => {
                     </div>
 
                     {canManageSchedule && (
-                      <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
+                      <div className="flex flex-col gap-2 pt-1 sm:flex-row">
                         <select
                           aria-label={`Chọn ngày căng cho ${g.styleCode}`}
                           value={draftDateByReq[g.key] || defaultDate}
                           onChange={(e) => setDraftDateByReq((p) => ({ ...p, [g.key]: e.target.value }))}
-                          className="min-h-[42px] w-full min-w-0 max-w-full rounded-[2px] border border-ink-border bg-white px-2 font-mono text-xs"
+                          className="min-h-[42px] w-full min-w-0 max-w-full flex-1 rounded-[2px] border border-ink-border bg-white px-2 font-mono text-xs"
                         >
                           {dayLoadSummaries.map((d) => (
                             <option key={d.date} value={d.date}>
@@ -631,19 +624,10 @@ export const ScheduleView: React.FC = () => {
                             </option>
                           ))}
                         </select>
-                        <select
-                          aria-label={`Chọn ca căng cho ${g.styleCode}`}
-                          value={draftShiftByReq[g.key] || 'CA_1'}
-                          onChange={(e) => setDraftShiftByReq((p) => ({ ...p, [g.key]: e.target.value as ShiftType }))}
-                          className="min-h-[42px] w-full min-w-0 max-w-full rounded-[2px] border border-ink-border bg-white px-2 text-xs"
-                        >
-                          <option value="CA_1">Ca 1</option>
-                          <option value="CA_2">Ca 2</option>
-                        </select>
                         <button
                           type="button"
                           onClick={() => handleAssignGroup(g, defaultDate)}
-                          className="min-h-[44px] w-full rounded-[2px] bg-ink-cobalt px-3 py-2 text-sm font-bold text-white sm:col-span-2"
+                          className="min-h-[44px] w-full shrink-0 rounded-[2px] bg-ink-cobalt px-4 py-2 text-sm font-bold text-white sm:w-auto"
                         >
                           Xếp lịch ({g.totalFrames} khung)
                         </button>
@@ -669,7 +653,7 @@ export const ScheduleView: React.FC = () => {
                   <th className="px-3 py-2.5">Mã hàng &amp; máy</th>
                   <th className="px-3 py-2.5">Các khung rập cần căng</th>
                   <th className="px-3 py-2.5">Hạn cần</th>
-                  <th className="px-3 py-2.5 text-right">Xếp ngày &amp; ca</th>
+                  <th className="px-3 py-2.5 text-right">Xếp ngày</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200">
@@ -773,7 +757,7 @@ export const ScheduleView: React.FC = () => {
                                 aria-label={`Chọn ngày căng cho ${g.styleCode}`}
                                 value={draftDateByReq[g.key] || defaultDate}
                                 onChange={(e) => setDraftDateByReq((p) => ({ ...p, [g.key]: e.target.value }))}
-                                className="h-8 min-w-0 max-w-[152px] flex-1 rounded-[2px] border border-ink-border bg-white px-1.5 font-mono text-[11px]"
+                                className="h-8 min-w-0 max-w-[164px] flex-1 rounded-[2px] border border-ink-border bg-white px-1.5 font-mono text-[11px]"
                               >
                                 {dayLoadSummaries.map((d) => (
                                   <option key={d.date} value={d.date}>
@@ -781,19 +765,10 @@ export const ScheduleView: React.FC = () => {
                                   </option>
                                 ))}
                               </select>
-                              <select
-                                aria-label={`Chọn ca căng cho ${g.styleCode}`}
-                                value={draftShiftByReq[g.key] || 'CA_1'}
-                                onChange={(e) => setDraftShiftByReq((p) => ({ ...p, [g.key]: e.target.value as ShiftType }))}
-                                className="h-8 w-[58px] shrink-0 rounded-[2px] border border-ink-border bg-white px-1 text-[11px]"
-                              >
-                                <option value="CA_1">Ca 1</option>
-                                <option value="CA_2">Ca 2</option>
-                              </select>
                               <button
                                 type="button"
                                 onClick={() => handleAssignGroup(g, defaultDate)}
-                                className="h-8 shrink-0 rounded-[2px] bg-ink-cobalt px-2.5 text-xs font-bold text-white transition-colors hover:bg-ink-cobalt-hover"
+                                className="h-8 shrink-0 rounded-[2px] bg-ink-cobalt px-3 text-xs font-bold text-white transition-colors hover:bg-ink-cobalt-hover"
                               >
                                 Xếp
                               </button>
@@ -871,9 +846,6 @@ export const ScheduleView: React.FC = () => {
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                          <span className="shrink-0 rounded-[2px] bg-ink-well px-2 py-0.5 font-mono text-xs font-bold text-ink-charcoal">
-                            {g.shift === 'CA_2' ? 'Ca 2' : 'Ca 1'}
-                          </span>
                           {typeBadge(g.type)}
                           <span className="font-mono text-sm font-bold text-ink-charcoal break-all">{g.styleCode}</span>
                         </div>
@@ -947,18 +919,16 @@ export const ScheduleView: React.FC = () => {
               )}
             </div>
 
-            {/* Desktop Table (md+) - Clean 4-Column Confirmation Schedule */}
+            {/* Desktop Table (md+) - Clean 3-Column Full-Day Confirmation Schedule */}
             <div className="hidden md:block">
               <table className="w-full table-fixed border-collapse text-left text-xs lg:text-sm">
                 <colgroup>
-                  <col className="w-[9%]" />
-                  <col className="w-[24%]" />
-                  <col className="w-[43%]" />
-                  <col className="w-[24%]" />
+                  <col className="w-[28%]" />
+                  <col className="w-[46%]" />
+                  <col className="w-[26%]" />
                 </colgroup>
                 <thead>
                   <tr className="border-b border-ink-border bg-ink-paper text-xs font-semibold text-zinc-700">
-                    <th className="px-3 py-2.5">Ca</th>
                     <th className="px-3 py-2.5">Mã hàng &amp; máy</th>
                     <th className="px-3 py-2.5">Khung cần chụp</th>
                     <th className="px-3 py-2.5 text-right">Xác nhận</th>
@@ -967,7 +937,7 @@ export const ScheduleView: React.FC = () => {
                 <tbody className="divide-y divide-zinc-200">
                   {dayGroups.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="px-4 py-8 text-center text-sm text-ink-muted">
+                      <td colSpan={3} className="px-4 py-8 text-center text-sm text-ink-muted">
                         <EmptyFrameIllustration compact />
                         Chưa có khung nào được xếp vào ngày {formatVnDateFull(selectedDay)}.
                       </td>
@@ -996,12 +966,6 @@ export const ScheduleView: React.FC = () => {
                                 : 'hover:bg-ink-paper/50'
                           }
                         >
-                          <td className="px-3 py-2.5 align-middle">
-                            <span className="inline-flex items-center gap-1 rounded-[2px] border border-ink-border bg-ink-paper px-2 py-0.5 font-mono text-xs font-bold text-ink-charcoal">
-                              <CalendarBlank size={13} aria-hidden="true" />
-                              {g.shift === 'CA_2' ? 'Ca 2' : 'Ca 1'}
-                            </span>
-                          </td>
                           <td className="px-3 py-2.5 align-middle">
                             <div className="flex flex-wrap items-center gap-1">
                               {g.urgent && (
