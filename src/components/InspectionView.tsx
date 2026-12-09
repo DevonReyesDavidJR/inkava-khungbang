@@ -112,7 +112,7 @@ export const InspectionView: React.FC = () => {
   });
 
   return (
-    <div className="space-y-5">
+    <div className="w-full min-w-0 max-w-full space-y-5 overflow-x-hidden">
       <div className="flex items-start gap-3 rounded-[2px] border border-ink-border bg-white p-4">
         <FeatureIcon name="inspection" />
         <div className="min-w-0 space-y-1.5">
@@ -376,7 +376,7 @@ export const InspectionView: React.FC = () => {
                   return (
                     <div key={gs.id} className="px-4 py-3.5">
                       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                        <div className="space-y-1.5">
+                        <div className="min-w-0 space-y-1.5">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-mono text-sm font-bold text-ink-charcoal">{gs.groupSize}</span>
                             <span className="rounded-[2px] bg-ink-well px-2 py-0.5 font-mono text-xs font-semibold text-zinc-800">
@@ -412,7 +412,7 @@ export const InspectionView: React.FC = () => {
 
                           <div className="flex flex-wrap gap-1.5">
                             {gs.colorLayers.map((c) => (
-                              <span key={c} className="rounded-[2px] border border-ink-border bg-ink-paper px-2 py-0.5 text-[11px] text-zinc-800">
+                              <span key={c} className="max-w-full break-words rounded-[2px] border border-ink-border bg-ink-paper px-2 py-0.5 text-[11px] text-zinc-800">
                                 {c}
                               </span>
                             ))}
@@ -452,7 +452,7 @@ export const InspectionView: React.FC = () => {
                                     markGroupSizeReady(demand.id, gs.id);
                                     setActiveEditGs(null);
                                   }}
-                                  className={`inline-flex min-h-[44px] min-w-[126px] items-center justify-center gap-1.5 rounded-[2px] border px-4 py-2 text-sm font-bold transition-colors ${
+                                  className={`inline-flex min-h-[44px] flex-1 sm:flex-initial sm:min-w-[126px] items-center justify-center gap-1.5 rounded-[2px] border px-3 sm:px-4 py-2 text-sm font-bold transition-colors ${
                                     gs.inspectionStatus === 'DU_KHUNG'
                                       ? 'border-emerald-700 bg-emerald-700 text-white'
                                       : 'border-emerald-400 bg-emerald-50 text-emerald-950 hover:bg-emerald-100'
@@ -464,7 +464,7 @@ export const InspectionView: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => openPrepPanel(demand, gs)}
-                                  className={`inline-flex min-h-[44px] min-w-[156px] items-center justify-center gap-1.5 rounded-[2px] border px-4 py-2 text-sm font-bold transition-colors ${
+                                  className={`inline-flex min-h-[44px] flex-1 sm:flex-initial sm:min-w-[156px] items-center justify-center gap-1.5 rounded-[2px] border px-3 sm:px-4 py-2 text-sm font-bold transition-colors ${
                                     isEditing
                                       ? 'border-ink-cobalt bg-ink-cobalt text-white'
                                       : 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100'

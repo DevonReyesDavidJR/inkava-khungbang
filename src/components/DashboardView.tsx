@@ -597,7 +597,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="w-full min-w-0 max-w-full space-y-5 overflow-x-hidden">
       {/* Role-Specific Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex min-w-0 items-center gap-3">
@@ -669,21 +669,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
       <section
         ref={kpiSectionRef}
         aria-label={`Chỉ số theo dõi - ${ROLES[currentRole].shortLabel}`}
-        className="grid grid-cols-2 divide-x divide-y divide-ink-border rounded-[2px] border border-ink-border bg-white sm:grid-cols-4 sm:divide-y-0"
+        className="grid grid-cols-2 divide-x divide-y divide-ink-border overflow-hidden rounded-[2px] border border-ink-border bg-white sm:grid-cols-4 sm:divide-y-0"
       >
         {kpiCards.map((card) => (
           <div
             key={card.label}
-            className={`ink-kpi-card flex min-h-[104px] flex-col justify-between border-t-2 p-4 ${card.accentClass}`}
+            className={`ink-kpi-card flex min-w-0 min-h-[104px] flex-col justify-between border-t-2 p-3 sm:p-4 ${card.accentClass}`}
           >
             <div className="text-xs font-medium text-ink-muted">{card.label}</div>
-            <div className="my-1 flex items-baseline gap-1.5">
-              <span className="font-mono text-2xl font-bold leading-none text-ink-charcoal tabular-nums">
+            <div className="my-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+              <span className="font-mono text-xl sm:text-2xl font-bold leading-none text-ink-charcoal tabular-nums">
                 {card.value}
               </span>
               {card.unit && <span className="text-xs text-ink-muted">{card.unit}</span>}
             </div>
-            <div className="text-xs">{card.meta}</div>
+            <div className="text-xs break-words">{card.meta}</div>
           </div>
         ))}
       </section>
@@ -1551,7 +1551,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                 const done = row.items.filter((r) => r.status === 'DA_XONG').length;
                 const totalFrames = row.items.reduce((s, r) => s + r.framesCount, 0);
                 return (
-                  <div key={row.label} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <div key={row.label} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                     <div className="flex items-center gap-2">
                       <span className={`h-2.5 w-2.5 ${row.dotClass}`} />
                       <span className="text-sm font-semibold text-ink-charcoal">{row.label}</span>
@@ -1700,12 +1700,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
                   </div>
                 ) : (
                   uncheckedDemands.slice(0, 4).map((d) => (
-                    <div key={d.id} className="flex items-center justify-between px-3 py-2 text-xs">
-                      <div>
+                    <div key={d.id} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                      <div className="min-w-0">
                         <span className="font-mono font-bold text-ink-charcoal">{d.styleCode}</span>
-                        <span className="ml-2 text-zinc-700">{d.customer} ({d.machine})</span>
+                        <span className="ml-2 text-zinc-700 break-words">{d.customer} ({d.machine})</span>
                       </div>
-                      <div className="font-mono font-semibold text-amber-900">
+                      <div className="shrink-0 font-mono font-semibold text-amber-900">
                         {d.productionDate || 'Chưa gắn ngày'}
                       </div>
                     </div>

@@ -320,7 +320,7 @@ export const ScheduleView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="w-full min-w-0 max-w-full space-y-4 overflow-x-hidden">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex min-w-0 items-center gap-3">
           <FeatureIcon name="schedule" />
@@ -373,7 +373,7 @@ export const ScheduleView: React.FC = () => {
           <button
             type="button"
             onClick={() => setViewMode('WAITING')}
-            className={`min-h-[38px] rounded-[2px] px-3 py-1.5 text-xs font-bold transition-colors ${
+            className={`min-h-[38px] min-w-0 truncate rounded-[2px] px-2.5 py-1.5 text-xs font-bold transition-colors sm:px-3 ${
               viewMode === 'WAITING' ? 'bg-white text-ink-cobalt shadow-2xs' : 'text-zinc-700 hover:text-ink-charcoal'
             }`}
           >
@@ -382,11 +382,11 @@ export const ScheduleView: React.FC = () => {
           <button
             type="button"
             onClick={() => setViewMode('BY_DAY')}
-            className={`min-h-[38px] rounded-[2px] px-3 py-1.5 text-xs font-bold transition-colors ${
+            className={`min-h-[38px] min-w-0 truncate rounded-[2px] px-2.5 py-1.5 text-xs font-bold transition-colors sm:px-3 ${
               viewMode === 'BY_DAY' ? 'bg-white text-ink-cobalt shadow-2xs' : 'text-zinc-700 hover:text-ink-charcoal'
             }`}
           >
-            Kế hoạch theo ngày & ca
+            Kế hoạch ngày & ca
           </button>
         </div>
 
@@ -440,7 +440,7 @@ export const ScheduleView: React.FC = () => {
       </div>
 
       {suggestion && (
-        <section id="schedule-suggestion" aria-labelledby="schedule-suggestion-title" className="space-y-3 rounded-[2px] border border-ink-border bg-white p-4">
+        <section id="schedule-suggestion" aria-labelledby="schedule-suggestion-title" className="min-w-0 max-w-full overflow-hidden space-y-3 rounded-[2px] border border-ink-border bg-white p-3.5 sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 id="schedule-suggestion-title" className="flex items-center gap-2 text-base font-bold text-ink-charcoal">
@@ -523,7 +523,7 @@ export const ScheduleView: React.FC = () => {
 
       {/* VIEW 1: WAITING QUEUE */}
       {viewMode === 'WAITING' && (
-        <section key={`waiting-${typeFilter}`} className="ink-panel-in rounded-[2px] border border-ink-border bg-white">
+        <section key={`waiting-${typeFilter}`} className="ink-panel-in min-w-0 max-w-full overflow-hidden rounded-[2px] border border-ink-border bg-white">
           {/* Mobile Cards (< md) */}
           <div className="divide-y divide-ink-border md:hidden">
             {waitingList.length === 0 ? (
@@ -568,7 +568,7 @@ export const ScheduleView: React.FC = () => {
                         <div className="space-y-1.5">
                           <div className="flex flex-wrap gap-1">
                             {visible.map((l, idx) => (
-                              <span key={idx} className="rounded-[2px] bg-ink-well px-1.5 py-0.5 text-[11px] text-zinc-800">
+                              <span key={idx} className="max-w-full break-words rounded-[2px] bg-ink-well px-1.5 py-0.5 text-[11px] text-zinc-800">
                                 {l}
                               </span>
                             ))}
@@ -603,12 +603,12 @@ export const ScheduleView: React.FC = () => {
                     {r.note && <p className="text-xs text-zinc-600">{r.note}</p>}
 
                     {canManageSchedule && (
-                      <div className="grid grid-cols-2 gap-2 pt-1">
+                      <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
                         <select
                           aria-label={`Chọn ngày căng cho ${r.styleCode}`}
                           value={draftDateByReq[r.id] || defaultDate}
                           onChange={(e) => setDraftDateByReq((p) => ({ ...p, [r.id]: e.target.value }))}
-                          className="min-h-[42px] rounded-[2px] border border-ink-border bg-white px-2 font-mono text-xs"
+                          className="min-h-[42px] w-full min-w-0 max-w-full rounded-[2px] border border-ink-border bg-white px-2 font-mono text-xs"
                         >
                           {dayLoadSummaries.map((d) => (
                             <option key={d.date} value={d.date}>
@@ -620,7 +620,7 @@ export const ScheduleView: React.FC = () => {
                           aria-label={`Chọn ca căng cho ${r.styleCode}`}
                           value={draftShiftByReq[r.id] || 'CA_1'}
                           onChange={(e) => setDraftShiftByReq((p) => ({ ...p, [r.id]: e.target.value as ShiftType }))}
-                          className="min-h-[42px] rounded-[2px] border border-ink-border bg-white px-2 text-xs"
+                          className="min-h-[42px] w-full min-w-0 max-w-full rounded-[2px] border border-ink-border bg-white px-2 text-xs"
                         >
                           <option value="CA_1">Ca 1</option>
                           <option value="CA_2">Ca 2</option>
@@ -628,7 +628,7 @@ export const ScheduleView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => handleAssign(r.id, defaultDate)}
-                          className="col-span-2 min-h-[44px] rounded-[2px] bg-ink-cobalt px-3 py-2 text-sm font-bold text-white"
+                          className="min-h-[44px] w-full rounded-[2px] bg-ink-cobalt px-3 py-2 text-sm font-bold text-white sm:col-span-2"
                         >
                           Xếp lịch ({r.framesCount} khung)
                         </button>
@@ -829,7 +829,7 @@ export const ScheduleView: React.FC = () => {
             </div>
           )}
 
-          <section key={`day-${selectedDay}-${typeFilter}`} className="ink-panel-in rounded-[2px] border border-ink-border bg-white">
+          <section key={`day-${selectedDay}-${typeFilter}`} className="ink-panel-in min-w-0 max-w-full overflow-hidden rounded-[2px] border border-ink-border bg-white">
             {/* Mobile Stacked Cards (< md) */}
             <div className="divide-y divide-ink-border md:hidden">
               {dayList.length === 0 ? (
@@ -852,15 +852,15 @@ export const ScheduleView: React.FC = () => {
                           : 'border-l-ink-cobalt'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <span className="rounded-[2px] bg-ink-well px-2 py-0.5 font-mono text-xs font-bold text-ink-charcoal">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <span className="shrink-0 rounded-[2px] bg-ink-well px-2 py-0.5 font-mono text-xs font-bold text-ink-charcoal">
                           {r.plannedShift === 'CA_1' ? 'Ca 1' : 'Ca 2'}
                         </span>
                         {typeBadge(r.type)}
-                        <span className="font-mono text-sm font-bold text-ink-charcoal">{r.styleCode}</span>
+                        <span className="font-mono text-sm font-bold text-ink-charcoal break-all">{r.styleCode}</span>
                       </div>
-                      <span className="font-mono text-sm font-bold text-ink-charcoal tabular-nums">
+                      <span className="shrink-0 font-mono text-sm font-bold text-ink-charcoal tabular-nums">
                         {r.framesCount} khung
                       </span>
                     </div>
@@ -932,7 +932,7 @@ export const ScheduleView: React.FC = () => {
                               return (
                                 <span
                                   key={idx}
-                                  className={`rounded-[2px] px-1.5 py-0.5 text-[11px] ${
+                                  className={`max-w-full break-words rounded-[2px] px-1.5 py-0.5 text-[11px] ${
                                     frameDone
                                       ? 'bg-emerald-100 font-semibold text-emerald-900'
                                       : 'bg-ink-well text-zinc-800'
@@ -967,7 +967,7 @@ export const ScheduleView: React.FC = () => {
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between gap-2 pt-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       {r.status === 'DA_XONG' ? (
                         <span className="inline-flex items-center gap-1 rounded-[2px] bg-emerald-100 px-2 py-1 text-xs font-bold text-emerald-900">
                           <CheckCircle size={14} weight="fill" aria-hidden="true" /> Đã xong ({r.completedAt})

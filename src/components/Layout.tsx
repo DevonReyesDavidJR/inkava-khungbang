@@ -201,9 +201,9 @@ export const Layout: React.FC<LayoutProps> = ({
   const hasMoreMobileTabs = visibleNavItems.length > mobilePrimaryLimit;
 
   return (
-    <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-ink-paper text-ink-charcoal flex flex-col">
+    <div className="min-h-dvh w-full max-w-full overflow-x-hidden bg-ink-paper text-ink-charcoal flex flex-col">
       {/* FIXED Top Command & Telemetry Status Bar - locked identically across all roles & devices */}
-      <header className="tech-chrome fixed top-0 inset-x-0 z-40 w-full max-w-[100vw] border-b border-tech-border bg-tech-bar text-slate-100 pt-[env(safe-area-inset-top)]">
+      <header className="tech-chrome fixed top-0 inset-x-0 z-40 w-full max-w-full overflow-x-clip border-b border-tech-border bg-tech-bar text-slate-100 pt-[env(safe-area-inset-top)]">
         {/* Top 2px precision accent hairline */}
         <div className="h-[2px] w-full bg-gradient-to-r from-ink-cobalt via-sky-400 to-ink-cobalt" aria-hidden="true" />
 
@@ -322,7 +322,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 id="role-switcher"
                 value={currentRole}
                 onChange={(e) => setCurrentRole(e.target.value as UserRole)}
-                className="h-9 w-full appearance-none truncate rounded-[2px] border border-tech-border bg-tech-surface pl-2.5 pr-7 text-xs font-semibold text-slate-100 transition-colors hover:border-slate-500 sm:pl-8 sm:pr-8 sm:text-[13px] [&>option]:bg-slate-900 [&>option]:text-white"
+                className="h-9 w-full min-w-0 max-w-full appearance-none truncate rounded-[2px] border border-tech-border bg-tech-surface pl-2.5 pr-7 text-xs font-semibold text-slate-100 transition-colors hover:border-slate-500 sm:pl-8 sm:pr-8 sm:text-[13px] [&>option]:bg-slate-900 [&>option]:text-white"
               >
                 {(Object.keys(ROLES) as UserRole[]).map((roleKey) => (
                   <option key={roleKey} value={roleKey}>
@@ -501,7 +501,7 @@ export const Layout: React.FC<LayoutProps> = ({
       )}
 
       {/* Main Shell - exact top offset for fixed header (mobile 90px / desktop 58px) */}
-      <div className="mx-auto flex w-full max-w-[1600px] flex-1 overflow-x-clip px-2.5 sm:px-6 lg:px-8 pt-[100px] lg:pt-[76px] pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-14 lg:gap-7">
+      <div className="mx-auto flex w-full min-w-0 max-w-[1600px] flex-1 overflow-x-hidden px-2.5 sm:px-6 lg:px-8 pt-[100px] lg:pt-[76px] pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-14 lg:gap-7">
         {/* Desktop Sidebar */}
         <aside className="hidden lg:flex lg:w-56 lg:shrink-0 lg:flex-col lg:gap-5">
           <nav className="sticky top-[76px] space-y-5" aria-label="Điều hướng chính">
@@ -657,7 +657,7 @@ export const Layout: React.FC<LayoutProps> = ({
       {/* Mobile-First Fixed Bottom Navigation Dock (with safe-area inset + direct Ad-hoc button when permitted) */}
       <nav
         aria-label="Điều hướng nhanh di động"
-        className="tech-chrome fixed bottom-0 inset-x-0 z-30 flex w-full max-w-[100vw] border-t border-tech-border bg-tech-bar text-slate-400 pb-[env(safe-area-inset-bottom)] lg:hidden"
+        className="tech-chrome fixed bottom-0 inset-x-0 z-30 flex w-full max-w-full overflow-x-hidden border-t border-tech-border bg-tech-bar text-slate-400 pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         {mobileBottomTabs.map((item) => {
           const active = activeTab === item.id;
@@ -694,10 +694,10 @@ export const Layout: React.FC<LayoutProps> = ({
           <button
             type="button"
             onClick={onOpenAdHoc}
-            className="flex flex-1 min-h-[60px] flex-col items-center justify-center gap-1 border-t-2 border-red-500 bg-red-700/20 px-1 py-2 text-[11px] font-bold text-red-400 active:bg-red-700/35"
+            className="flex min-w-0 flex-1 min-h-[60px] flex-col items-center justify-center gap-1 border-t-2 border-red-500 bg-red-700/20 px-1 py-2 text-[11px] font-bold text-red-400 active:bg-red-700/35"
           >
             <Siren size={20} weight="fill" aria-hidden="true" />
-            <span className="leading-none">Đột xuất</span>
+            <span className="max-w-full truncate leading-none">Đột xuất</span>
           </button>
         )}
 
@@ -706,10 +706,10 @@ export const Layout: React.FC<LayoutProps> = ({
             type="button"
             onClick={() => setMobileNavOpen(true)}
             aria-label="Mở thêm mục điều hướng"
-            className="flex flex-1 min-h-[60px] flex-col items-center justify-center gap-1 border-t-2 border-transparent px-1 py-2 text-[11px] font-semibold text-slate-400 active:bg-slate-900"
+            className="flex min-w-0 flex-1 min-h-[60px] flex-col items-center justify-center gap-1 border-t-2 border-transparent px-1 py-2 text-[11px] font-semibold text-slate-400 active:bg-slate-900"
           >
             <List size={20} aria-hidden="true" />
-            <span className="leading-none">Thêm</span>
+            <span className="max-w-full truncate leading-none">Thêm</span>
           </button>
         )}
       </nav>

@@ -42,7 +42,7 @@ export const ViewStage: React.FC<ViewStageProps> = ({ viewKey, children }) => {
   );
 
   return (
-    <div ref={stageRef} key={viewKey} className="w-full min-w-0 max-w-full">
+    <div ref={stageRef} key={viewKey} className="w-full min-w-0 max-w-full overflow-x-hidden">
       {children}
     </div>
   );

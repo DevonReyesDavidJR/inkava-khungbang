@@ -80,7 +80,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
   };
 
   return (
-    <section className="ink-card-lift rounded-[2px] border border-ink-cobalt/35 bg-white">
+    <section className="ink-card-lift min-w-0 max-w-full overflow-hidden rounded-[2px] border border-ink-cobalt/35 bg-white">
       <div className="flex flex-col gap-3 border-b border-ink-border bg-ink-cobalt-soft/45 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -142,7 +142,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
               key={tab.id}
               type="button"
               onClick={() => setShiftFilter(tab.id)}
-              className={`rounded-[2px] px-2 py-1.5 text-center transition-colors sm:px-2.5 sm:py-1 ${
+              className={`min-w-0 truncate rounded-[2px] px-1.5 py-1.5 text-center transition-colors sm:px-2.5 sm:py-1 ${
                 shiftFilter === tab.id ? 'bg-ink-cobalt text-white' : 'text-zinc-700 hover:bg-ink-paper'
               }`}
             >
@@ -327,7 +327,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
           </div>
 
           {(filteredToday.length > 8 || onOpenSchedule) && (
-            <div className="flex items-center justify-between border-t border-ink-border bg-ink-paper/60 px-4 py-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink-border bg-ink-paper/60 px-3 py-2 text-xs sm:px-4">
               {filteredToday.length > 8 ? (
                 <button
                   type="button"

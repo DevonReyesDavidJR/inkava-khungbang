@@ -94,7 +94,7 @@ export const DisposalView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="w-full min-w-0 max-w-full space-y-5 overflow-x-hidden">
       <div className="flex flex-col gap-3 rounded-[2px] border border-ink-border bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3.5">
           <FeatureIcon name="disposal" />
@@ -341,7 +341,7 @@ export const DisposalView: React.FC = () => {
               }`}
             >
               <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                <div className="space-y-1.5 flex-1">
+                <div className="min-w-0 space-y-1.5 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xs font-semibold text-ink-muted">{d.id}</span>
                     <span
@@ -416,7 +416,7 @@ export const DisposalView: React.FC = () => {
                 </div>
 
                 {/* Action Panel */}
-                <div className="shrink-0 lg:w-80">
+                <div className="w-full min-w-0 shrink-0 lg:w-80">
                   {d.status === 'CHO_DUYET_NG' && (
                     <div className="rounded-[2px] border border-ink-border bg-ink-paper p-3 space-y-2">
                       <label htmlFor={ngNoteId} className="block text-xs font-bold text-ink-charcoal">
