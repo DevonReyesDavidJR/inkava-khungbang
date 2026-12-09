@@ -26,8 +26,8 @@ export interface RolePermissions {
 
 export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
   CANH_KHUNG_LEAD: {
-    defaultTab: 'dashboard',
-    allowedTabs: ['dashboard', 'schedule', 'disposal', 'reports'],
+    defaultTab: 'schedule',
+    allowedTabs: ['schedule', 'disposal'],
     canCreateAdHoc: false,
     canInspectWarehouse: false,
     canEditKhsx: false,
@@ -36,12 +36,12 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canReschedulePlan: false,
     canApproveOvertime: false,
     canCreateDisposal: true,
-    canApproveNgDisposal: true,
+    canApproveNgDisposal: false,
     canApproveOkDisposal: false,
     canExecuteDisposal: true,
     canUploadSample: false,
     canConfigSampleCap: false,
-    canExportSchedule: true,
+    canExportSchedule: false,
     canViewAllNotifications: false,
     canManageAccounts: false,
   },

@@ -204,6 +204,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
     unscheduleRequest,
     savePartialProgress,
     markRequestDone,
+    reportFrameShortageToPlanner,
   } = useKhungBan();
 
   const [viewMode, setViewMode] = useState<'WAITING' | 'BY_DAY'>(() => {
@@ -242,6 +243,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
   }, [viewMode, selectedDay, typeFilter]);
   const [search, setSearch] = useState('');
   const [techFilter, setTechFilter] = useState<string>('ALL');
+  const [showShortageBar, setShowShortageBar] = useState(false);
+  const [shortageNote, setShortageNote] = useState('');
   const [draftDateByReq, setDraftDateByReq] = useState<Record<string, string>>({});
   const [alertMsg, setAlertMsg] = useState<{ type: 'error' | 'warning' | 'success'; text: string } | null>(null);
   const [expandedReqIds, setExpandedReqIds] = useState<Record<string, boolean>>({});
@@ -489,11 +492,21 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {canConfirmFrames && (
+            <button
+              type="button"
+              onClick={() => setShowShortageBar((v) => !v)}
+              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-amber-700"
+            >
+              <Warning size={16} weight="fill" aria-hidden="true" />
+              Báo thiếu khung → Kế hoạch
+            </button>
+          )}
           {perms.canCreateAdHoc && onOpenAdHoc && (
             <button
               type="button"
               onClick={onOpenAdHoc}
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-[2px] bg-red-700 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-red-800"
+              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-red-700"
             >
               <Siren size={16} weight="fill" aria-hidden="true" />
               Báo in khẩn
@@ -503,7 +516,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
             <button
               type="button"
               onClick={() => exportScheduleToExcel(requests)}
-              className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-[2px] border border-emerald-500 bg-emerald-50 px-3.5 py-2 text-xs sm:text-sm font-semibold text-emerald-950 transition-colors hover:bg-emerald-100"
+              className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border border-emerald-500 bg-emerald-50 px-3.5 py-2 text-xs sm:text-sm font-semibold text-emerald-950 transition-colors hover:bg-emerald-100"
             >
               <FileXls size={17} weight="fill" aria-hidden="true" />
               Xuất Excel kế hoạch
@@ -511,6 +524,60 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
           )}
         </div>
       </div>
+
+      {showShortageBar && canConfirmFrames && (
+        <div className="ink-panel-in rounded-xl border border-amber-300 bg-amber-50 p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs sm:text-sm font-bold text-amber-950">
+              Báo động thiếu khung nhôm gửi Phòng Kế hoạch sắp xếp duyệt hủy khung
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowShortageBar(false)}
+              className="text-xs font-semibold text-amber-900 hover:underline"
+            >
+              Đóng
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {['Thiếu khung Máy Oval', 'Thiếu khung Bàn dài', 'Hết khung trống trong kho - cần hủy gấp'].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setShortageNote(preset)}
+                className="rounded-full border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-950 hover:bg-amber-100"
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              type="text"
+              value={shortageNote}
+              onChange={(e) => setShortageNote(e.target.value)}
+              placeholder="Ghi chú loại khung đang thiếu (tùy chọn)..."
+              className="h-10 flex-1 rounded-lg border border-amber-300 bg-white px-3 text-xs text-ink-charcoal"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                reportFrameShortageToPlanner(shortageNote);
+                setAlertMsg({
+                  type: 'warning',
+                  text: `Đã gửi báo động thiếu khung nhôm tới Phòng Kế hoạch${shortageNote.trim() ? ` (${shortageNote.trim()})` : ''}.`,
+                });
+                setShortageNote('');
+                setShowShortageBar(false);
+              }}
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-red-600 px-4 text-xs font-bold text-white hover:bg-red-700"
+            >
+              <Warning size={15} weight="fill" aria-hidden="true" />
+              Gửi báo động ngay
+            </button>
+          </div>
+        </div>
+      )}
 
       {alertMsg && (
         <div

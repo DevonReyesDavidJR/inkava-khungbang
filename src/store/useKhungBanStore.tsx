@@ -112,7 +112,8 @@ interface KhungBanContextValue extends KhungBanState {
     adHocReason: string;
     note?: string;
   }) => void;
-  // F-KB-06: Disposal
+  // F-KB-06: Disposal & Frame shortage alert
+  reportFrameShortageToPlanner: (note?: string) => void;
   createDisposalRequest: (params: {
     styleCode: string;
     customer: string;
@@ -1403,6 +1404,33 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
+  const reportFrameShortageToPlanner = (note?: string) => {
+    const cleanNote = note?.trim();
+    setState((prev) => {
+      const extra = pushLogAndNotif(
+        prev,
+        {
+          action: 'Báo động thiếu khung nhôm',
+          entity: 'Phòng căng khung -> Kế hoạch',
+          detail: cleanNote
+            ? `Báo thiếu khung nhôm cần Kế hoạch duyệt hủy khung cũ: ${cleanNote}`
+            : 'Báo thiếu khung nhôm trống để căng khung mới, đề nghị Kế hoạch sắp xếp duyệt hủy khung cũ.',
+        },
+        {
+          title: 'BÁO ĐỘNG THIẾU KHUNG NHÔM - CẦN DUYỆT HỦY KHUNG',
+          message: `${ROLES[prev.currentRole].userName} báo thiếu khung trống để chụp khung mới${cleanNote ? ` (${cleanNote})` : ''}. Đề nghị Kế hoạch kiểm tra mục Duyệt hủy khung để giải phóng khung nhôm ngay.`,
+          severity: 'CRITICAL',
+          targetRoles: ['PLANNER', 'MANAGER', 'ADMIN'],
+          category: 'DISPOSAL',
+        }
+      );
+      return {
+        ...prev,
+        ...extra,
+      };
+    });
+  };
+
   const value: KhungBanContextValue = {
     ...state,
     setCurrentRole,
@@ -1419,6 +1447,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     toggleDayOvertime,
     updateSettings,
     createAdHocRequest,
+    reportFrameShortageToPlanner,
     createDisposalRequest,
     approveNgDisposal,
     decideOkDisposal,
