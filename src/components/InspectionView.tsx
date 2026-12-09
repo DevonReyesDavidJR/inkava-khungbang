@@ -1,101 +1,188 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   CheckCircle,
   Wrench,
   Warning,
   MagnifyingGlass,
-  LockKey,
   LockKeyOpen,
-  CalendarPlus,
-  ArrowsClockwise,
-  CopySimple,
-  Prohibit,
   CheckFat,
   Siren,
+  ListChecks,
+  X,
+  CheckSquare,
+  Square,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { buildWeekDays, formatVnDateFull, getMachineTechnology, TODAY } from '../data/seedData';
 import { DemandOrder, GroupSizeDemand } from '../types/khungban';
 import { getPermissions } from '../auth/permissions';
+import { useFocusTrap } from '../motion/motionTokens';
 import { FeatureIcon } from './FeatureIcon';
 import { EmptyFrameIllustration } from './ScreenMotif';
-import { ConfirmDialog } from './ConfirmDialog';
+
+interface InspectionFrameItem {
+  key: string;
+  gsId: string;
+  groupSize: string;
+  label: string;
+}
+
+function buildDemandFrameItems(demand: DemandOrder): InspectionFrameItem[] {
+  const items: InspectionFrameItem[] = [];
+  for (const gs of demand.groupSizes) {
+    const layers =
+      gs.colorLayers.length > 0
+        ? gs.colorLayers
+        : Array.from({ length: Math.max(1, gs.framesRequired) }, (_, idx) => `Khung #${String(idx + 1).padStart(2, '0')}`);
+    layers.forEach((layer, idx) => {
+      items.push({
+        key: `${gs.id}::${idx}`,
+        gsId: gs.id,
+        groupSize: gs.groupSize,
+        label: gs.groupSize && !layer.includes(gs.groupSize) ? `${gs.groupSize} · ${layer}` : layer,
+      });
+    });
+  }
+  return items;
+}
+
+function getDemandStatus(demand: DemandOrder): {
+  label: string;
+  cls: string;
+  kind: 'DONE' | 'AWAITING' | 'NEED_PREP' | 'UNCHECKED';
+} {
+  if (demand.groupSizes.some((g) => g.awaitingFinalConfirm)) {
+    return { label: 'Chờ xác nhận đủ', cls: 'bg-ink-cobalt text-white', kind: 'AWAITING' };
+  }
+  const needPrepCount = demand.groupSizes.reduce((s, g) => s + (g.inspectionStatus === 'CAN_CANH' ? g.framesToPrep : 0), 0);
+  const uncheckedCount = demand.groupSizes.filter((g) => g.inspectionStatus === 'CHUA_KIEM').length;
+  if (needPrepCount > 0) {
+    return { label: `Đã báo phòng bảng (${needPrepCount})`, cls: 'bg-sky-100 text-sky-900', kind: 'NEED_PREP' };
+  }
+  if (uncheckedCount > 0) {
+    return { label: `Chưa kiểm (${uncheckedCount}/${demand.groupSizes.length})`, cls: 'bg-amber-100 text-amber-900', kind: 'UNCHECKED' };
+  }
+  return { label: 'Đủ khung', cls: 'bg-emerald-100 text-emerald-900', kind: 'DONE' };
+}
 
 export const InspectionView: React.FC = () => {
   const {
     currentRole,
     demands,
-    requests,
     markGroupSizeReady,
     submitInspectionNeedPrep,
     confirmFinalReadyAfterPrep,
-      simulateKhsxChange,
   } = useKhungBan();
 
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'THIS_WEEK' | 'UNCHECKED' | 'NEED_PREP' | 'AWAITING_CONFIRM' | 'ALL'>('THIS_WEEK');
   const [selectedWeekDay, setSelectedWeekDay] = useState<string | null>(null);
   const [selectedTech, setSelectedTech] = useState<string>('ALL');
-  const [cancelTarget, setCancelTarget] = useState<DemandOrder | null>(null);
-  const [activeEditGs, setActiveEditGs] = useState<{ demandId: string; gsId: string } | null>(null);
-  const [framesCount, setFramesCount] = useState(1);
-  const [selectedLayers, setSelectedLayers] = useState<string[]>([]);
-  const [neededDate, setNeededDate] = useState('');
+  const [feedbackBanner, setFeedbackBanner] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
+
+  // Popup checklist state (matches ScheduleView modal workflow)
+  const [inspectingDemand, setInspectingDemand] = useState<DemandOrder | null>(null);
+  const [checkedOkMap, setCheckedOkMap] = useState<Record<string, boolean>>({});
+  const [neededDate, setNeededDate] = useState(TODAY);
   const [urgent, setUrgent] = useState(false);
   const [note, setNote] = useState('');
-  const [frameInUseMachine, setFrameInUseMachine] = useState('');
-  const [expectedReturnTime, setExpectedReturnTime] = useState('');
-  const [feedbackBanner, setFeedbackBanner] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+
+  useFocusTrap(Boolean(inspectingDemand), modalRef, () => setInspectingDemand(null));
 
   const perms = getPermissions(currentRole);
   const canInspect = perms.canInspectWarehouse;
-  const isPlanner = perms.canEditKhsx;
 
-  const openPrepPanel = (demand: DemandOrder, gs: GroupSizeDemand) => {
-    setActiveEditGs({ demandId: demand.id, gsId: gs.id });
-    setFramesCount(gs.framesToPrep > 0 ? gs.framesToPrep : 1);
-    setSelectedLayers([]);
-    setNeededDate(demand.neededDate);
+  const openInspectModal = (demand: DemandOrder) => {
+    const items = buildDemandFrameItems(demand);
+    const initialChecked: Record<string, boolean> = {};
+    for (const gs of demand.groupSizes) {
+      const gsItems = items.filter((it) => it.gsId === gs.id);
+      if (gs.inspectionStatus === 'DU_KHUNG' || gs.awaitingFinalConfirm) {
+        gsItems.forEach((it) => {
+          initialChecked[it.key] = true;
+        });
+      }
+    }
+    setInspectingDemand(demand);
+    setCheckedOkMap(initialChecked);
+    setNeededDate(demand.neededDate || demand.productionDate || TODAY);
     setUrgent(false);
-    setNote(gs.inspectionNote ?? '');
-    setFrameInUseMachine(gs.frameInUseAtMachine ?? '');
-    setExpectedReturnTime(gs.expectedReturnTime ?? '');
+    setNote(demand.groupSizes.find((g) => g.inspectionNote)?.inspectionNote ?? '');
     setFeedbackBanner(null);
   };
 
-  const toggleLayer = (layer: string) => {
-    setSelectedLayers((prev) => {
-      const next = prev.includes(layer) ? prev.filter((l) => l !== layer) : [...prev, layer];
-      if (next.length > 0) setFramesCount(next.length);
+  const modalItems = inspectingDemand ? buildDemandFrameItems(inspectingDemand) : [];
+  const totalModalFrames = modalItems.length;
+  const checkedCount = modalItems.filter((it) => Boolean(checkedOkMap[it.key])).length;
+  const missingCount = Math.max(0, totalModalFrames - checkedCount);
+  const allChecked = totalModalFrames > 0 && checkedCount === totalModalFrames;
+
+  const toggleAllModalFrames = () => {
+    setCheckedOkMap(() => {
+      if (allChecked) return {};
+      const next: Record<string, boolean> = {};
+      modalItems.forEach((it) => {
+        next[it.key] = true;
+      });
       return next;
     });
   };
 
-  const handleSendPrepRequest = (demand: DemandOrder, gs: GroupSizeDemand) => {
-    if (!neededDate) return;
-    const res = submitInspectionNeedPrep({
-      demandId: demand.id,
-      gsId: gs.id,
-      framesCount,
-      selectedLayers,
-      neededDate,
-      urgent,
-      note: note.trim() || undefined,
-      frameInUseAtMachine: frameInUseMachine.trim() || undefined,
-      expectedReturnTime: expectedReturnTime.trim() || undefined,
-    });
-    setActiveEditGs(null);
-    if (res.duplicateWarning) {
-      setFeedbackBanner({
-        type: 'warning',
-        text: `Đã gửi phiếu ${res.requestId} cho Tổ trưởng căng khung. ${res.duplicateWarning}`,
-      });
-    } else {
-      setFeedbackBanner({
-        type: 'success',
-        text: `Đã gửi yêu cầu căng ${framesCount} khung (${demand.styleCode} - ${gs.groupSize}) tới Tổ trưởng căng khung (${res.requestId}).`,
-      });
+  const handleConfirmAllReady = () => {
+    if (!inspectingDemand || !allChecked) return;
+    for (const gs of inspectingDemand.groupSizes) {
+      if (gs.awaitingFinalConfirm) {
+        confirmFinalReadyAfterPrep(inspectingDemand.id, gs.id);
+      } else {
+        markGroupSizeReady(inspectingDemand.id, gs.id);
+      }
     }
+    setFeedbackBanner({
+      type: 'success',
+      text: `Đã xác nhận đủ toàn bộ ${totalModalFrames}/${totalModalFrames} khung tại kho cho mã ${inspectingDemand.styleCode}.`,
+    });
+    setInspectingDemand(null);
+  };
+
+  const handleReportMissingFrames = () => {
+    if (!inspectingDemand || missingCount === 0) return;
+    let readyGroups = 0;
+    let prepGroups = 0;
+    let totalPrepFrames = 0;
+    let dupWarning: string | undefined;
+
+    for (const gs of inspectingDemand.groupSizes as GroupSizeDemand[]) {
+      const gsItems = modalItems.filter((it) => it.gsId === gs.id);
+      const missingItems = gsItems.filter((it) => !checkedOkMap[it.key]);
+      if (missingItems.length === 0) {
+        if (gs.awaitingFinalConfirm) {
+          confirmFinalReadyAfterPrep(inspectingDemand.id, gs.id);
+        } else if (gs.inspectionStatus !== 'DU_KHUNG') {
+          markGroupSizeReady(inspectingDemand.id, gs.id);
+        }
+        readyGroups += 1;
+      } else {
+        const res = submitInspectionNeedPrep({
+          demandId: inspectingDemand.id,
+          gsId: gs.id,
+          framesCount: missingItems.length,
+          selectedLayers: missingItems.map((m) => m.label),
+          neededDate: neededDate || TODAY,
+          urgent,
+          note: note.trim() || undefined,
+        });
+        prepGroups += 1;
+        totalPrepFrames += missingItems.length;
+        if (res.duplicateWarning) dupWarning = res.duplicateWarning;
+      }
+    }
+
+    setFeedbackBanner({
+      type: dupWarning ? 'warning' : 'success',
+      text: `Đã kiểm mã ${inspectingDemand.styleCode}: báo phòng bảng căng ${totalPrepFrames} khung thiếu/hỏng (${prepGroups} bộ)${readyGroups > 0 ? `, ${readyGroups} bộ đủ khung` : ''}.${dupWarning ? ` ${dupWarning}` : ''}`,
+    });
+    setInspectingDemand(null);
   };
 
   const scheduledDateSet = new Set(
@@ -176,7 +263,7 @@ export const InspectionView: React.FC = () => {
             Lịch SX tuần này &amp; kiểm khung tại kho
           </h1>
           <p className="text-xs sm:text-sm text-ink-muted">
-            Lịch tuần T2 - T7 ({formatVnDateFull(weekStart)} - {formatVnDateFull(weekEnd)}, nghỉ CN trừ khi tăng ca) từ Kế hoạch để chủ động đi kiểm khung và báo phòng bảng sớm.
+            Lịch tuần T2 - T7 ({formatVnDateFull(weekStart)} - {formatVnDateFull(weekEnd)}, nghỉ CN trừ khi tăng ca). Bấm <strong>Kiểm khung</strong> để tích đủ hoặc báo phòng bảng khung thiếu.
           </p>
         </div>
       </div>
@@ -202,12 +289,12 @@ export const InspectionView: React.FC = () => {
         </div>
       )}
 
-      {/* Search & Filter bar */}
+      {/* Search + Filters + Weekly Strip + Machine Tech Pills */}
       <div className="space-y-3 rounded-xl border border-ink-border bg-white p-3.5 shadow-2xs">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div className="relative flex-1 max-w-md">
             <label htmlFor="inspection-search" className="sr-only">
-              Tìm mã hàng, PO, khách hàng hoặc máy in
+              Tìm mã hàng, khách hàng hoặc máy in
             </label>
             <MagnifyingGlass
               size={18}
@@ -238,7 +325,7 @@ export const InspectionView: React.FC = () => {
                   setFilterMode(f.id as typeof filterMode);
                   if (f.id !== 'THIS_WEEK') setSelectedWeekDay(null);
                 }}
-                className={`min-h-[38px] rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                className={`min-h-[36px] rounded-lg border px-3 py-1 text-xs font-semibold transition-colors ${
                   filterMode === f.id
                     ? 'border-ink-cobalt bg-ink-cobalt text-white'
                     : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
@@ -250,9 +337,12 @@ export const InspectionView: React.FC = () => {
           </div>
         </div>
 
-        {/* Weekly Production Strip (T2 - T7, CN only when scheduled overtime) */}
         {filterMode === 'THIS_WEEK' && (
-          <div className={`grid grid-cols-2 gap-1.5 border-t border-ink-border pt-3 sm:grid-cols-3 ${weekDays.length === 7 ? 'lg:grid-cols-7' : 'lg:grid-cols-6'}`}>
+          <div
+            className={`grid grid-cols-2 gap-1.5 border-t border-ink-border pt-3 sm:grid-cols-3 ${
+              weekDays.length === 7 ? 'lg:grid-cols-7' : 'lg:grid-cols-6'
+            }`}
+          >
             {weekDays.map((wd) => {
               const dayOrders = weeklyDemands.filter((d) => (d.productionDate || d.neededDate) === wd.date);
               const dayUnchecked = dayOrders.filter((d) =>
@@ -286,14 +376,14 @@ export const InspectionView: React.FC = () => {
             })}
           </div>
         )}
-        {/* Machine Technology Filter Pills */}
+
         {techSummary.length > 1 && (
           <div className="flex flex-wrap items-center gap-1.5 border-t border-ink-border pt-2.5">
             <span className="text-[11px] font-semibold text-ink-muted mr-1">Công nghệ in:</span>
             <button
               type="button"
               onClick={() => setSelectedTech('ALL')}
-              className={`min-h-[32px] rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors ${
+              className={`min-h-[30px] rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors ${
                 selectedTech === 'ALL'
                   ? 'border-ink-charcoal bg-ink-charcoal text-white'
                   : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
@@ -306,7 +396,7 @@ export const InspectionView: React.FC = () => {
                 key={tech}
                 type="button"
                 onClick={() => setSelectedTech((prev) => (prev === tech ? 'ALL' : tech))}
-                className={`min-h-[32px] rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                className={`min-h-[30px] rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors ${
                   selectedTech === tech
                     ? 'border-ink-cobalt bg-ink-cobalt text-white'
                     : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
@@ -319,21 +409,19 @@ export const InspectionView: React.FC = () => {
         )}
       </div>
 
-      {/* Demand Orders grouped by Machine Technology */}
-      <div className="space-y-5">
+      {/* Compact List Grouped by Printing Machine Technology */}
+      <div className="space-y-4">
         {filteredDemands.length === 0 && demands.length === 0 && (
-          <div className="rounded-[2px] border border-dashed border-ink-border bg-white p-8 text-center space-y-1.5">
+          <div className="rounded-xl border border-dashed border-ink-border bg-white p-8 text-center space-y-1.5">
             <EmptyFrameIllustration />
             <div className="text-sm font-semibold text-ink-charcoal">
               Chưa có mã hàng nào trong danh sách kiểm kho.
             </div>
-            <p className="text-xs text-ink-muted">
-              Admin nạp mã hàng từ mục <strong>API &amp; nhập dữ liệu</strong> để bắt đầu kiểm kho.
-            </p>
           </div>
         )}
+
         {filteredDemands.length === 0 && demands.length > 0 && (
-          <div className="rounded-[2px] border border-ink-border bg-white p-8 text-center space-y-2">
+          <div className="rounded-xl border border-ink-border bg-white p-8 text-center space-y-2">
             <div className="text-sm font-semibold text-ink-charcoal">
               Không tìm thấy mã hàng nào khớp bộ lọc hiện tại.
             </div>
@@ -345,480 +433,290 @@ export const InspectionView: React.FC = () => {
                 setSelectedTech('ALL');
                 setSelectedWeekDay(null);
               }}
-              className="rounded-[2px] border border-ink-border bg-ink-paper px-3.5 py-1.5 text-xs font-semibold text-ink-charcoal hover:bg-ink-well"
+              className="rounded-lg border border-ink-border bg-ink-paper px-3.5 py-1.5 text-xs font-semibold text-ink-charcoal hover:bg-ink-well"
             >
-              Xóa bộ lọc
+              Xem tất cả mã
             </button>
           </div>
         )}
+
         {groupedByTech.map(([techName, techDemands]) => {
           const techUnchecked = techDemands.filter((d) =>
             d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM')
           ).length;
+
           return (
-            <section key={techName} className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ink-border bg-ink-well/70 px-3.5 py-2">
+            <section
+              key={techName}
+              className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper/75 px-4 py-2.5">
                 <div className="flex items-center gap-2">
                   <span className="h-2.5 w-2.5 rounded-full bg-ink-cobalt" aria-hidden="true" />
                   <h2 className="text-sm font-bold text-ink-charcoal">{techName}</h2>
-                  <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt border border-ink-border">
+                  <span className="rounded-full border border-ink-border bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt">
                     {techDemands.length} mã
                   </span>
                 </div>
                 {techUnchecked > 0 && (
-                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                  <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
                     {techUnchecked} mã chưa kiểm
                   </span>
                 )}
               </div>
-              <div className="space-y-3">
+
+              <div className="divide-y divide-slate-100">
                 {techDemands.map((demand) => {
-          const totalReq = demand.groupSizes.reduce((s, g) => s + g.framesRequired, 0);
-          const totalNeedPrep = demand.groupSizes.reduce((s, g) => s + g.framesToPrep, 0);
-          return (
-            <article
-              key={demand.id}
-              className={`overflow-hidden rounded-xl border bg-white shadow-2xs ${
-                demand.orderCancelled
-                  ? 'border-zinc-300 opacity-75'
-                  : demand.artworkChangedWarning
-                    ? 'border-amber-500'
-                    : 'border-ink-border'
-              }`}
-            >
-              {/* Order Header */}
-              <div className="flex flex-col gap-3 border-b border-ink-border bg-ink-paper px-4 py-3.5 lg:flex-row lg:items-center lg:justify-between">
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-lg font-bold text-ink-charcoal">{demand.styleCode}</span>
-                    <span className="rounded-[2px] bg-white border border-ink-border px-2 py-0.5 font-mono text-xs font-semibold text-ink-cobalt">
-                      {demand.poNumber}
-                    </span>
-                    <span className="text-sm font-semibold text-zinc-800">{demand.customer}</span>
-                    <span className="rounded-[2px] bg-ink-well px-2 py-0.5 text-xs font-medium text-zinc-800">
-                      {demand.machine}
-                    </span>
-                    {demand.parallelMachines && (
-                      <span className="rounded-[2px] bg-purple-100 px-2 py-0.5 text-xs font-bold text-purple-900">
-                        Song song 2 máy (×2 bộ)
-                      </span>
-                    )}
-                    {demand.orderCancelled && (
-                      <span className="rounded-[2px] bg-red-700 px-2 py-0.5 text-xs font-bold text-white">
-                        Đơn hàng đã hủy
-                      </span>
-                    )}
-                    {!demand.artworkLocked && !demand.orderCancelled && (
-                      <span className="inline-flex items-center gap-1 rounded-[2px] bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">
-                        <LockKeyOpen size={14} weight="fill" aria-hidden="true" /> Chưa chốt rập/artwork
-                      </span>
-                    )}
-                    {demand.artworkChangedWarning && (
-                      <span className="inline-flex items-center gap-1 rounded-[2px] bg-red-100 px-2 py-0.5 text-xs font-bold text-red-800">
-                        <Warning size={14} weight="fill" aria-hidden="true" /> Đổi phiên bản artwork ({demand.artworkVersion}) - Cần kiểm lại khung cũ
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-muted">
-                    <span>
-                      Hình in: <strong className="text-ink-charcoal">{demand.artworkCode}</strong> ({demand.artworkVersion})
-                    </span>
-                    <span>
-                      Lên máy: <strong className="font-mono text-ink-charcoal">{formatVnDateFull(demand.productionDate) || 'Chưa có lịch'} {demand.productionTime}</strong>
-                    </span>
-                    <span>
-                      Ngày cần khung: <strong className="font-mono text-ink-cobalt">{formatVnDateFull(demand.neededDate) || 'Chưa xác định'}</strong>
-                    </span>
-                    {demand.quantity !== undefined && (
-                      <span>
-                        Số lượng: <strong className="font-mono text-ink-charcoal">{demand.quantity.toLocaleString('vi-VN')} áo</strong>
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="shrink-0 rounded-[2px] border border-ink-border bg-white px-3.5 py-2 text-right">
-                  <div className="text-xs text-ink-muted">Tổng bộ khung</div>
-                  <div className="font-mono text-sm font-bold text-ink-charcoal tabular-nums">
-                    {totalReq} khung{' '}
-                    {totalNeedPrep > 0 && (
-                      <span className="text-amber-800">({totalNeedPrep} cần căng)</span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Planner-only KHSX controls (collapsed by default to keep frame inspection clean) */}
-              {isPlanner && !demand.orderCancelled && (
-                <details className="border-b border-ink-border bg-ink-cobalt-soft/40 px-4 py-2 text-xs">
-                  <summary className="cursor-pointer font-semibold text-ink-cobalt">
-                    Điều chỉnh KHSX (dời lịch, đổi artwork, song song, hủy đơn)
-                  </summary>
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => simulateKhsxChange(demand.id, 'SHIFT_DATE')}
-                      disabled={!demand.productionDate}
-                      className="inline-flex items-center gap-1 rounded-[2px] border border-ink-border bg-white px-2.5 py-1 font-semibold text-ink-charcoal transition-colors hover:bg-ink-well disabled:opacity-50"
-                    >
-                      <CalendarPlus size={14} aria-hidden="true" /> Dời lịch +2 ngày
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => simulateKhsxChange(demand.id, 'CHANGE_ARTWORK')}
-                      className="inline-flex items-center gap-1 rounded-[2px] border border-amber-300 bg-white px-2.5 py-1 font-semibold text-amber-950 transition-colors hover:bg-amber-50"
-                    >
-                      <ArrowsClockwise size={14} aria-hidden="true" /> Đổi bản artwork
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => simulateKhsxChange(demand.id, 'TOGGLE_PARALLEL')}
-                      className="inline-flex items-center gap-1 rounded-[2px] border border-ink-border bg-white px-2.5 py-1 font-semibold text-ink-charcoal transition-colors hover:bg-ink-well"
-                    >
-                      <CopySimple size={14} aria-hidden="true" /> {demand.parallelMachines ? 'Tắt chạy song song' : 'Chạy song song 2 máy'}
-                    </button>
-                    {!demand.artworkLocked && (
-                      <button
-                        type="button"
-                        onClick={() => simulateKhsxChange(demand.id, 'LOCK_ARTWORK')}
-                        className="inline-flex items-center gap-1 rounded-[2px] border border-emerald-400 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-900 transition-colors hover:bg-emerald-100"
-                      >
-                        <LockKey size={14} aria-hidden="true" /> Chốt rập/artwork
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setCancelTarget(demand)}
-                      className="inline-flex items-center gap-1 rounded-[2px] border border-red-300 bg-white px-2.5 py-1 font-semibold text-red-700 transition-colors hover:bg-red-50"
-                    >
-                      <Prohibit size={14} aria-hidden="true" /> Hủy đơn hàng
-                    </button>
-                  </div>
-                </details>
-              )}
-
-              {/* Group Size Rows */}
-              <div className="divide-y divide-zinc-200/80">
-                {demand.groupSizes.map((gs) => {
-                  const isEditing = activeEditGs?.demandId === demand.id && activeEditGs?.gsId === gs.id;
-                  const noteInputId = `note-${gs.id}`;
-                  const machineInputId = `machine-${gs.id}`;
-                  const returnInputId = `return-${gs.id}`;
-                  const countInputId = `count-${gs.id}`;
-                  const dateInputId = `date-${gs.id}`;
-                  const partialReq = requests.find(
-                    (req) =>
-                      req.status !== 'DA_XONG' &&
-                      (req.completedFrameIndices?.length ?? 0) > 0 &&
-                      (req.demandOrderId
-                        ? req.demandOrderId === demand.id && req.groupSizeId === gs.id
-                        : req.styleCode === demand.styleCode && req.groupSize === gs.groupSize)
-                  );
-                  const partialDoneCount = partialReq?.completedFrameIndices?.length ?? 0;
-
+                  const totalFrames = buildDemandFrameItems(demand).length;
+                  const status = getDemandStatus(demand);
                   return (
-                    <div key={gs.id} className="px-4 py-3.5">
-                      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                        <div className="min-w-0 space-y-1.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-sm font-bold text-ink-charcoal">{gs.groupSize}</span>
-                            <span className="rounded-[2px] bg-ink-well px-2 py-0.5 font-mono text-xs font-semibold text-zinc-800">
-                              Cần {gs.framesRequired} khung
+                    <div
+                      key={demand.id}
+                      className={`flex flex-col gap-2.5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
+                        demand.orderCancelled ? 'opacity-60' : 'hover:bg-ink-paper/50'
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-sm sm:text-base font-bold text-ink-charcoal">
+                            {demand.styleCode}
+                          </span>
+                          <span className="rounded-full bg-ink-cobalt-soft px-2 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt tabular-nums">
+                            {totalFrames} khung
+                          </span>
+                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${status.cls}`}>
+                            {status.label}
+                          </span>
+                          {!demand.artworkLocked && !demand.orderCancelled && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-950">
+                              <LockKeyOpen size={11} aria-hidden="true" /> Chưa chốt rập
                             </span>
-                            {gs.inspectionStatus === 'CHUA_KIEM' && (
-                              <span className="rounded-[2px] bg-zinc-200 px-2 py-0.5 text-xs font-semibold text-zinc-800">
-                                Chưa kiểm tra
-                              </span>
-                            )}
-                            {gs.inspectionStatus === 'DU_KHUNG' && (
-                              <span className="inline-flex items-center gap-1 rounded-[2px] bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-900">
-                                <CheckCircle size={14} weight="fill" aria-hidden="true" /> Đủ khung (OK)
-                              </span>
-                            )}
-                            {gs.inspectionStatus === 'CAN_CANH' && (
-                              <span className="inline-flex items-center gap-1 rounded-[2px] bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">
-                                <Wrench size={14} weight="fill" aria-hidden="true" /> Cần căng {gs.framesToPrep} khung
-                              </span>
-                            )}
-                            {partialReq && (
-                              <span className="inline-flex items-center gap-1 rounded-[2px] border border-amber-400 bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">
-                                <Warning size={14} weight="fill" className="text-amber-700" aria-hidden="true" />
-                                Khung chụp chưa xong ({partialDoneCount}/{partialReq.framesCount}) - chưa xác nhận đủ khung
-                              </span>
-                            )}
-                            {gs.awaitingFinalConfirm && (
-                              <span className="rounded-[2px] bg-ink-cobalt px-2 py-0.5 text-xs font-bold text-white">
-                                Đã căng xong - chờ kiểm lại
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="flex flex-wrap gap-1.5">
-                            {gs.colorLayers.map((c) => (
-                              <span key={c} className="max-w-full break-words rounded-[2px] border border-ink-border bg-ink-paper px-2 py-0.5 text-[11px] text-zinc-800">
-                                {c}
-                              </span>
-                            ))}
-                          </div>
-
-                          {gs.frameInUseAtMachine && (
-                            <div className="text-xs font-medium text-amber-900">
-                              Khung đang dùng tại <strong>{gs.frameInUseAtMachine}</strong>
-                              {gs.expectedReturnTime ? `, dự kiến trả lúc ${gs.expectedReturnTime}` : ''}
-                            </div>
-                          )}
-
-                          {gs.inspectionNote && (
-                            <div className="text-xs text-ink-muted">
-                              Ghi chú ({gs.inspectedAt}, {gs.inspectedBy}): {gs.inspectionNote}
-                            </div>
                           )}
                         </div>
-
-                        {/* Action buttons - large touch targets >= 44px for tablet in warehouse */}
-                        {!demand.orderCancelled && canInspect && (
-                          <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            {gs.awaitingFinalConfirm ? (
-                              <button
-                                type="button"
-                                onClick={() => confirmFinalReadyAfterPrep(demand.id, gs.id)}
-                                className="inline-flex min-h-[44px] items-center gap-2 rounded-[2px] bg-emerald-700 px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-emerald-800"
-                              >
-                                <CheckFat size={18} weight="fill" aria-hidden="true" />
-                                Kiểm thực tế & xác nhận đủ khung
-                              </button>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    markGroupSizeReady(demand.id, gs.id);
-                                    setActiveEditGs(null);
-                                  }}
-                                  className={`inline-flex min-h-[44px] flex-1 sm:flex-initial sm:min-w-[126px] items-center justify-center gap-1.5 rounded-[2px] border px-3 sm:px-4 py-2 text-sm font-bold transition-colors ${
-                                    gs.inspectionStatus === 'DU_KHUNG'
-                                      ? 'border-emerald-700 bg-emerald-700 text-white'
-                                      : 'border-emerald-400 bg-emerald-50 text-emerald-950 hover:bg-emerald-100'
-                                  }`}
-                                >
-                                  <CheckCircle size={18} weight="bold" aria-hidden="true" />
-                                  Đủ khung
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openPrepPanel(demand, gs)}
-                                  className={`inline-flex min-h-[44px] flex-1 sm:flex-initial sm:min-w-[156px] items-center justify-center gap-1.5 rounded-[2px] border px-3 sm:px-4 py-2 text-sm font-bold transition-colors ${
-                                    isEditing
-                                      ? 'border-ink-cobalt bg-ink-cobalt text-white'
-                                      : 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100'
-                                  }`}
-                                >
-                                  <Wrench size={18} weight="bold" aria-hidden="true" />
-                                  Báo phòng bảng
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        )}
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-muted">
+                          <span className="truncate font-medium text-slate-700">
+                            {demand.customer} · {demand.machine}
+                          </span>
+                          <span>
+                            Lên máy:{' '}
+                            <strong className="font-mono text-ink-charcoal">
+                              {formatVnDateFull(demand.productionDate || demand.neededDate) || 'Chưa gắn ngày'}
+                            </strong>
+                          </span>
+                          {demand.artworkCode && (
+                            <span className="truncate max-w-[240px]">{demand.artworkCode}</span>
+                          )}
+                        </div>
                       </div>
 
-                      {/* Inline Need-Prep Form */}
-                      {isEditing && (
-                        <div className="mt-3.5 rounded-[2px] border-2 border-ink-cobalt/40 bg-ink-cobalt-soft/45 p-4 space-y-3.5">
-                          <div className="flex items-center justify-between">
-                            <h4 className="text-sm font-bold text-ink-charcoal">
-                              Báo thiếu / khung không đạt - gửi thẳng Tổ căng khung
-                            </h4>
-                            <button
-                              type="button"
-                              onClick={() => setActiveEditGs(null)}
-                              className="text-xs font-semibold text-ink-muted hover:text-ink-charcoal"
-                            >
-                              Đóng
-                            </button>
-                          </div>
-
-                          <div>
-                            <div className="mb-1.5 text-xs font-semibold text-zinc-700">
-                              Chọn màu / lớp in thiếu hoặc hư (tự cộng số khung):
-                            </div>
-                            <div className="flex flex-wrap gap-2">
-                              {gs.colorLayers.map((layer) => {
-                                const active = selectedLayers.includes(layer);
-                                return (
-                                  <button
-                                    key={layer}
-                                    type="button"
-                                    aria-pressed={active}
-                                    onClick={() => toggleLayer(layer)}
-                                    className={`min-h-[42px] rounded-[2px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                                      active
-                                        ? 'border-ink-cobalt bg-ink-cobalt text-white'
-                                        : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
-                                    }`}
-                                  >
-                                    {layer}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                            <div>
-                              <label htmlFor={countInputId} className="mb-1 block text-xs font-semibold text-zinc-700">
-                                Số khung cần căng *
-                              </label>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  aria-label="Giảm số khung"
-                                  onClick={() => setFramesCount((c) => Math.max(1, c - 1))}
-                                  className="flex h-11 w-11 items-center justify-center rounded-[2px] border border-ink-border bg-white text-lg font-bold text-ink-charcoal hover:bg-ink-well"
-                                >
-                                  −
-                                </button>
-                                <input
-                                  id={countInputId}
-                                  type="number"
-                                  min={1}
-                                  max={gs.framesRequired * 2}
-                                  value={framesCount}
-                                  onChange={(e) => setFramesCount(Math.max(1, Number(e.target.value)))}
-                                  className="h-11 w-20 rounded-[2px] border border-ink-border bg-white text-center font-mono text-base font-bold"
-                                />
-                                <button
-                                  type="button"
-                                  aria-label="Tăng số khung"
-                                  onClick={() => setFramesCount((c) => c + 1)}
-                                  className="flex h-11 w-11 items-center justify-center rounded-[2px] border border-ink-border bg-white text-lg font-bold text-ink-charcoal hover:bg-ink-well"
-                                >
-                                  +
-                                </button>
-                              </div>
-                            </div>
-
-                            <div>
-                              <label htmlFor={dateInputId} className="mb-1 block text-xs font-semibold text-zinc-700">
-                                Ngày cần khung *
-                              </label>
-                              <input
-                                id={dateInputId}
-                                type="date"
-                                value={neededDate}
-                                onChange={(e) => setNeededDate(e.target.value)}
-                                className="h-11 w-full rounded-[2px] border border-ink-border bg-white px-3 font-mono text-sm"
-                              />
-                            </div>
-
-                            <div className="flex items-end">
-                              <label className="flex h-11 w-full items-center justify-between rounded-[2px] border border-red-300 bg-white px-3 text-xs font-bold text-red-800">
-                                <span className="inline-flex items-center gap-1.5">
-                                  <Siren size={16} weight="fill" className="text-red-700" aria-hidden="true" />
-                                  Khẩn - Máy đang chờ
-                                </span>
-                                <input
-                                  type="checkbox"
-                                  checked={urgent}
-                                  onChange={(e) => setUrgent(e.target.checked)}
-                                  className="h-5 w-5 accent-red-700"
-                                />
-                              </label>
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            <div>
-                              <label htmlFor={noteInputId} className="mb-1 block text-xs font-semibold text-zinc-700">
-                                Ghi chú / Lý do (tùy chọn)
-                              </label>
-                              <input
-                                id={noteInputId}
-                                type="text"
-                                value={note}
-                                onChange={(e) => setNote(e.target.value)}
-                                placeholder='Ví dụ: Thiếu màu 3 trắng lót, khung bị rách góc'
-                                className="w-full rounded-[2px] border border-ink-border bg-white px-3 py-2 text-base sm:text-sm"
-                              />
-                            </div>
-                            <div className="grid grid-cols-2 gap-2">
-                              <div>
-                                <label htmlFor={machineInputId} className="mb-1 block text-xs font-semibold text-zinc-700">
-                                  Đang ở máy khác
-                                </label>
-                                <input
-                                  id={machineInputId}
-                                  type="text"
-                                  value={frameInUseMachine}
-                                  onChange={(e) => setFrameInUseMachine(e.target.value)}
-                                  placeholder="Ví dụ: OVAL 18M L1"
-                                  className="w-full rounded-[2px] border border-ink-border bg-white px-3 py-2 text-base sm:text-sm"
-                                />
-                              </div>
-                              <div>
-                                <label htmlFor={returnInputId} className="mb-1 block text-xs font-semibold text-zinc-700">
-                                  Giờ dự kiến trả
-                                </label>
-                                <input
-                                  id={returnInputId}
-                                  type="text"
-                                  value={expectedReturnTime}
-                                  onChange={(e) => setExpectedReturnTime(e.target.value)}
-                                  placeholder="Ví dụ: 17:00"
-                                  className="w-full rounded-[2px] border border-ink-border bg-white px-3 py-2 text-base sm:text-sm"
-                                />
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setActiveEditGs(null)}
-                              className="min-h-[44px] rounded-[2px] border border-ink-border bg-white px-4 py-2 text-sm font-semibold text-zinc-700 hover:bg-ink-well"
-                            >
-                              Hủy
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleSendPrepRequest(demand, gs)}
-                              disabled={!neededDate}
-                              className="min-h-[44px] rounded-[2px] bg-ink-cobalt px-5 py-2 text-sm font-bold text-white transition-colors hover:bg-ink-cobalt-hover disabled:opacity-50"
-                            >
-                              Gửi yêu cầu căng ({framesCount} khung)
-                            </button>
-                          </div>
+                      {!demand.orderCancelled && canInspect && (
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openInspectModal(demand)}
+                            className={`inline-flex min-h-[38px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                              status.kind === 'AWAITING'
+                                ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                                : status.kind === 'DONE'
+                                  ? 'border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+                                  : 'bg-ink-cobalt text-white hover:bg-ink-cobalt-hover'
+                            }`}
+                          >
+                            {status.kind === 'AWAITING' ? (
+                              <>
+                                <CheckFat size={14} weight="fill" aria-hidden="true" />
+                                Xác nhận đủ khung
+                              </>
+                            ) : status.kind === 'DONE' ? (
+                              <>
+                                <CheckCircle size={14} weight="fill" aria-hidden="true" />
+                                Xem / kiểm lại
+                              </>
+                            ) : (
+                              <>
+                                <ListChecks size={15} weight="bold" aria-hidden="true" />
+                                Kiểm khung
+                              </>
+                            )}
+                          </button>
                         </div>
                       )}
                     </div>
                   );
                 })}
               </div>
-            </article>
-          );
-                })}
-              </div>
             </section>
           );
         })}
       </div>
-      <ConfirmDialog
-        open={Boolean(cancelTarget)}
-        title={cancelTarget ? `Hủy đơn hàng ${cancelTarget.styleCode}?` : 'Hủy đơn hàng?'}
-        description={
-          cancelTarget
-            ? `Xác nhận hủy đơn ${cancelTarget.styleCode} (${cancelTarget.poNumber})? Các yêu cầu chưa căng sẽ được gỡ bỏ, khung đã căng giữ lại chờ duyệt hủy.`
-            : ''
-        }
-        confirmLabel="Xác nhận hủy đơn"
-        onConfirm={() => {
-          if (cancelTarget) {
-            simulateKhsxChange(cancelTarget.id, 'CANCEL_ORDER');
-            setCancelTarget(null);
-          }
-        }}
-        onCancel={() => setCancelTarget(null)}
-      />
+
+      {/* Checklist Popup Modal (Same clean UX as Screen Room confirmation popup) */}
+      {inspectingDemand && (
+        <div
+          className="ink-backdrop-in fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/55 p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="inspect-modal-title"
+        >
+          <div
+            ref={modalRef}
+            className="ink-modal-in w-full max-w-lg overflow-hidden rounded-t-2xl sm:rounded-2xl border border-ink-border bg-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-ink-border bg-white px-5 py-4">
+              <div className="min-w-0">
+                <h2 id="inspect-modal-title" className="flex items-center gap-2 text-sm font-bold text-ink-charcoal">
+                  <FeatureIcon name="inspection" size="section" />
+                  Kiểm khung tại kho ({inspectingDemand.styleCode})
+                </h2>
+                <p className="mt-0.5 truncate text-xs text-ink-muted">
+                  {inspectingDemand.customer} · {inspectingDemand.machine} · Tổng{' '}
+                  <strong className="font-mono text-ink-cobalt">{totalModalFrames} khung</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Đóng hộp kiểm khung"
+                onClick={() => setInspectingDemand(null)}
+                className="rounded-lg p-1.5 text-ink-muted hover:bg-ink-well hover:text-ink-charcoal"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper px-5 py-2.5 text-xs">
+              <span className="font-semibold text-ink-charcoal">
+                Đạt tại kho:{' '}
+                <strong className="font-mono text-emerald-700 tabular-nums">
+                  {checkedCount}/{totalModalFrames}
+                </strong>{' '}
+                khung
+                {missingCount > 0 && (
+                  <span className="ml-1.5 font-mono text-amber-800">
+                    (thiếu {missingCount})
+                  </span>
+                )}
+              </span>
+              <button
+                type="button"
+                onClick={toggleAllModalFrames}
+                className="font-semibold text-ink-cobalt hover:underline"
+              >
+                {allChecked ? 'Bỏ tích tất cả' : `Tích đủ tất cả (${totalModalFrames} khung)`}
+              </button>
+            </div>
+
+            <div className="max-h-[46vh] divide-y divide-slate-100 overflow-y-auto">
+              {modalItems.map((item, idx) => {
+                const isOk = Boolean(checkedOkMap[item.key]);
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    aria-pressed={isOk}
+                    onClick={() =>
+                      setCheckedOkMap((prev) => ({
+                        ...prev,
+                        [item.key]: !prev[item.key],
+                      }))
+                    }
+                    className={`flex min-h-[46px] w-full items-center gap-3 px-5 py-2.5 text-left text-sm transition-colors ${
+                      isOk ? 'bg-emerald-50/70 text-emerald-950' : 'bg-white text-ink-charcoal hover:bg-ink-paper'
+                    }`}
+                  >
+                    {isOk ? (
+                      <CheckSquare size={20} weight="fill" className="shrink-0 text-emerald-700" aria-hidden="true" />
+                    ) : (
+                      <Square size={20} className="shrink-0 text-slate-400" aria-hidden="true" />
+                    )}
+                    <span className="font-mono text-xs font-bold text-ink-muted w-6 shrink-0 tabular-nums">
+                      #{String(idx + 1).padStart(2, '0')}
+                    </span>
+                    <span className={`min-w-0 flex-1 break-words text-[13px] ${isOk ? 'font-semibold' : 'font-medium'}`}>
+                      {item.label}
+                    </span>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        isOk ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'
+                      }`}
+                    >
+                      {isOk ? 'Đủ' : 'Thiếu / Cần căng'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {missingCount > 0 && (
+              <div className="border-t border-ink-border bg-amber-50/45 px-5 py-3 space-y-2.5">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="inspect-needed-date" className="mb-1 block text-[11px] font-semibold text-slate-700">
+                      Ngày cần khung
+                    </label>
+                    <input
+                      id="inspect-needed-date"
+                      type="date"
+                      value={neededDate}
+                      onChange={(e) => setNeededDate(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-ink-border bg-white px-2.5 font-mono text-xs"
+                    />
+                  </div>
+                  <div className="flex items-end">
+                    <label className="flex h-9 w-full items-center justify-between rounded-lg border border-red-200 bg-white px-3 text-xs font-bold text-red-700">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Siren size={14} weight="fill" aria-hidden="true" />
+                        Khẩn - Máy chờ
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={urgent}
+                        onChange={(e) => setUrgent(e.target.checked)}
+                        className="h-4 w-4 accent-red-600"
+                      />
+                    </label>
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="Ghi chú gửi phòng bảng (vd: rách lụa, thiếu màu trắng lót...)"
+                  className="h-9 w-full rounded-lg border border-ink-border bg-white px-3 text-xs text-ink-charcoal"
+                />
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-ink-border bg-ink-paper px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+              <button
+                type="button"
+                onClick={() => setInspectingDemand(null)}
+                className="min-h-[42px] rounded-lg border border-ink-border bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-ink-well"
+              >
+                Hủy
+              </button>
+              {allChecked ? (
+                <button
+                  type="button"
+                  onClick={handleConfirmAllReady}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-800"
+                >
+                  <CheckCircle size={16} weight="fill" aria-hidden="true" />
+                  Xác nhận đủ tất cả ({totalModalFrames}/{totalModalFrames})
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleReportMissingFrames}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-ink-cobalt px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-ink-cobalt-hover"
+                >
+                  <Wrench size={15} weight="bold" aria-hidden="true" />
+                  Báo phòng bảng thiếu {missingCount} khung
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
