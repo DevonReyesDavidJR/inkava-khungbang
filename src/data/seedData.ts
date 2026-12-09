@@ -87,6 +87,14 @@ export function formatVnDateFull(isoDate?: string | null): string {
   return `${d}/${m}/${y}`;
 }
 
+export function getMachineTechnology(machine?: string | null): string {
+  const raw = (machine ?? '').trim();
+  if (!raw || raw.toLowerCase() === 'chưa gán máy') return 'Chưa gán máy';
+  const parenIdx = raw.indexOf('(');
+  const head = (parenIdx > 0 ? raw.slice(0, parenIdx) : raw).trim();
+  return head || 'Chưa gán máy';
+}
+
 export function buildRollingDays(startIso: string, count = 5): DayCapacityConfig[] {
   const result: DayCapacityConfig[] = [];
   let offset = 0;

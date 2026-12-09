@@ -14,7 +14,7 @@ import {
   Siren,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
-import { buildWeekDays, formatVnDateFull, TODAY } from '../data/seedData';
+import { buildWeekDays, formatVnDateFull, getMachineTechnology, TODAY } from '../data/seedData';
 import { DemandOrder, GroupSizeDemand } from '../types/khungban';
 import { getPermissions } from '../auth/permissions';
 import { FeatureIcon } from './FeatureIcon';
@@ -35,6 +35,7 @@ export const InspectionView: React.FC = () => {
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'THIS_WEEK' | 'UNCHECKED' | 'NEED_PREP' | 'AWAITING_CONFIRM' | 'ALL'>('THIS_WEEK');
   const [selectedWeekDay, setSelectedWeekDay] = useState<string | null>(null);
+  const [selectedTech, setSelectedTech] = useState<string>('ALL');
   const [cancelTarget, setCancelTarget] = useState<DemandOrder | null>(null);
   const [activeEditGs, setActiveEditGs] = useState<{ demandId: string; gsId: string } | null>(null);
   const [framesCount, setFramesCount] = useState(1);
@@ -115,7 +116,7 @@ export const InspectionView: React.FC = () => {
 
   const weeklyDemands = demands.filter((d) => !d.orderCancelled && isInThisWeek(d));
 
-  const filteredDemands = demands
+  const baseFilteredDemands = demands
     .filter((d) => {
       const q = search.trim().toLowerCase();
       const matchesSearch =
@@ -142,6 +143,29 @@ export const InspectionView: React.FC = () => {
       const db = b.productionDate || b.neededDate || '9999-99-99';
       return da.localeCompare(db) || a.styleCode.localeCompare(b.styleCode);
     });
+
+  const techSummary = Array.from(
+    baseFilteredDemands.reduce((map, d) => {
+      const tech = getMachineTechnology(d.machine);
+      map.set(tech, (map.get(tech) ?? 0) + 1);
+      return map;
+    }, new Map<string, number>())
+  ).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+
+  const filteredDemands =
+    selectedTech === 'ALL'
+      ? baseFilteredDemands
+      : baseFilteredDemands.filter((d) => getMachineTechnology(d.machine) === selectedTech);
+
+  const groupedByTech = Array.from(
+    filteredDemands.reduce((map, d) => {
+      const tech = getMachineTechnology(d.machine);
+      const arr = map.get(tech) ?? [];
+      arr.push(d);
+      map.set(tech, arr);
+      return map;
+    }, new Map<string, DemandOrder[]>())
+  );
 
   return (
     <div className="w-full min-w-0 max-w-full space-y-5 overflow-x-hidden">
@@ -262,10 +286,41 @@ export const InspectionView: React.FC = () => {
             })}
           </div>
         )}
+        {/* Machine Technology Filter Pills */}
+        {techSummary.length > 1 && (
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-ink-border pt-2.5">
+            <span className="text-[11px] font-semibold text-ink-muted mr-1">Công nghệ in:</span>
+            <button
+              type="button"
+              onClick={() => setSelectedTech('ALL')}
+              className={`min-h-[32px] rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                selectedTech === 'ALL'
+                  ? 'border-ink-charcoal bg-ink-charcoal text-white'
+                  : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
+              }`}
+            >
+              Tất cả ({baseFilteredDemands.length})
+            </button>
+            {techSummary.map(([tech, count]) => (
+              <button
+                key={tech}
+                type="button"
+                onClick={() => setSelectedTech((prev) => (prev === tech ? 'ALL' : tech))}
+                className={`min-h-[32px] rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  selectedTech === tech
+                    ? 'border-ink-cobalt bg-ink-cobalt text-white'
+                    : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
+                }`}
+              >
+                {tech} ({count})
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* Demand Orders */}
-      <div className="space-y-4">
+      {/* Demand Orders grouped by Machine Technology */}
+      <div className="space-y-5">
         {filteredDemands.length === 0 && demands.length === 0 && (
           <div className="rounded-[2px] border border-dashed border-ink-border bg-white p-8 text-center space-y-1.5">
             <EmptyFrameIllustration />
@@ -287,6 +342,8 @@ export const InspectionView: React.FC = () => {
               onClick={() => {
                 setSearch('');
                 setFilterMode('ALL');
+                setSelectedTech('ALL');
+                setSelectedWeekDay(null);
               }}
               className="rounded-[2px] border border-ink-border bg-ink-paper px-3.5 py-1.5 text-xs font-semibold text-ink-charcoal hover:bg-ink-well"
             >
@@ -294,7 +351,28 @@ export const InspectionView: React.FC = () => {
             </button>
           </div>
         )}
-        {filteredDemands.map((demand) => {
+        {groupedByTech.map(([techName, techDemands]) => {
+          const techUnchecked = techDemands.filter((d) =>
+            d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM')
+          ).length;
+          return (
+            <section key={techName} className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ink-border bg-ink-well/70 px-3.5 py-2">
+                <div className="flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 rounded-full bg-ink-cobalt" aria-hidden="true" />
+                  <h2 className="text-sm font-bold text-ink-charcoal">{techName}</h2>
+                  <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt border border-ink-border">
+                    {techDemands.length} mã
+                  </span>
+                </div>
+                {techUnchecked > 0 && (
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                    {techUnchecked} mã chưa kiểm
+                  </span>
+                )}
+              </div>
+              <div className="space-y-3">
+                {techDemands.map((demand) => {
           const totalReq = demand.groupSizes.reduce((s, g) => s + g.framesRequired, 0);
           const totalNeedPrep = demand.groupSizes.reduce((s, g) => s + g.framesToPrep, 0);
           return (
@@ -717,6 +795,10 @@ export const InspectionView: React.FC = () => {
                 })}
               </div>
             </article>
+          );
+                })}
+              </div>
+            </section>
           );
         })}
       </div>

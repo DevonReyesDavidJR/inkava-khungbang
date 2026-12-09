@@ -15,7 +15,7 @@ import {
   PauseCircle,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
-import { formatVnDateFull, TODAY } from '../data/seedData';
+import { formatVnDateFull, getMachineTechnology, TODAY } from '../data/seedData';
 import { PrepRequest, ShiftType, WorkOrderType } from '../types/khungban';
 import { exportScheduleToExcel } from '../utils/excelUtils';
 import { FeatureIcon } from './FeatureIcon';
@@ -112,6 +112,7 @@ function getFramesByGroupSize(req: PrepRequest): FrameGroup[] {
 interface StyleRequestGroup {
   key: string;
   styleCode: string;
+  machineTech: string;
   shift?: ShiftType;
   customer: string;
   poNumber: string;
@@ -132,13 +133,15 @@ function groupRequestsByStyle(items: PrepRequest[], includeShift = false): Style
   const map = new Map<string, StyleRequestGroup>();
   for (const r of items) {
     const shift: ShiftType = r.plannedShift === 'CA_2' ? 'CA_2' : 'CA_1';
-    const key = includeShift ? `${shift}::${r.styleCode}` : r.styleCode;
+    const tech = getMachineTechnology(r.machine);
+    const key = includeShift ? `${shift}::${tech}::${r.styleCode}` : `${tech}::${r.styleCode}`;
     const doneCount = r.status === 'DA_XONG' ? r.framesCount : (r.completedFrameIndices?.length ?? 0);
     const existing = map.get(key);
     if (!existing) {
       map.set(key, {
         key,
         styleCode: r.styleCode,
+        machineTech: tech,
         shift: includeShift ? shift : undefined,
         customer: r.customer,
         poNumber: r.poNumber,
@@ -238,6 +241,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
     }
   }, [viewMode, selectedDay, typeFilter]);
   const [search, setSearch] = useState('');
+  const [techFilter, setTechFilter] = useState<string>('ALL');
   const [draftDateByReq, setDraftDateByReq] = useState<Record<string, string>>({});
   const [alertMsg, setAlertMsg] = useState<{ type: 'error' | 'warning' | 'success'; text: string } | null>(null);
   const [expandedReqIds, setExpandedReqIds] = useState<Record<string, boolean>>({});
@@ -361,15 +365,27 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
 
   const matchesFilters = (r: (typeof requests)[number]) => {
     if (typeFilter !== 'ALL' && r.type !== typeFilter) return false;
+    if (techFilter !== 'ALL' && getMachineTechnology(r.machine) !== techFilter) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return (
       r.styleCode.toLowerCase().includes(q) ||
       r.customer.toLowerCase().includes(q) ||
       r.poNumber.toLowerCase().includes(q) ||
-      r.groupSize.toLowerCase().includes(q)
+      r.groupSize.toLowerCase().includes(q) ||
+      r.machine.toLowerCase().includes(q)
     );
   };
+
+  const activeTechOptions = Array.from(
+    requests
+      .filter((r) => !r.orderCancelled)
+      .reduce((map, r) => {
+        const tech = getMachineTechnology(r.machine);
+        map.set(tech, (map.get(tech) ?? 0) + 1);
+        return map;
+      }, new Map<string, number>())
+  ).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 
   const waitingList = requests
     .filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled && matchesFilters(r))
@@ -506,7 +522,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
       )}
 
       {/* Mode Switch + Filters */}
-      <div className="flex flex-col gap-3 rounded-xl border border-ink-border bg-white p-3.5 shadow-2xs lg:flex-row lg:items-center lg:justify-between">
+      <div className="space-y-3 rounded-xl border border-ink-border bg-white p-3.5 shadow-2xs">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="grid grid-cols-2 rounded-lg bg-ink-well p-1 sm:inline-flex">
           <button
             type="button"
@@ -564,6 +581,37 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ onOpenAdHoc }) => {
             ))}
           </div>
         </div>
+        </div>
+        {activeTechOptions.length > 1 && (
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-ink-border pt-2.5">
+            <span className="text-[11px] font-semibold text-ink-muted mr-1">Công nghệ in:</span>
+            <button
+              type="button"
+              onClick={() => setTechFilter('ALL')}
+              className={`min-h-[30px] rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors ${
+                techFilter === 'ALL'
+                  ? 'border-ink-charcoal bg-ink-charcoal text-white'
+                  : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
+              }`}
+            >
+              Tất cả
+            </button>
+            {activeTechOptions.map(([tech]) => (
+              <button
+                key={tech}
+                type="button"
+                onClick={() => setTechFilter((prev) => (prev === tech ? 'ALL' : tech))}
+                className={`min-h-[30px] rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors ${
+                  techFilter === tech
+                    ? 'border-ink-cobalt bg-ink-cobalt text-white'
+                    : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
+                }`}
+              >
+                {tech}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* VIEW 1: WAITING QUEUE */}
