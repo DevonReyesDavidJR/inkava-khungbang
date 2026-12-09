@@ -15,6 +15,7 @@ import {
   UserRole,
 } from '../types/khungban';
 import {
+  buildRollingDays,
   formatVnDateFull,
   getMachineTechnology,
   INITIAL_AUDIT_LOGS,
@@ -252,6 +253,24 @@ function nowFullStr(): string {
   return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
 }
 
+function refreshRollingDays(savedDays?: DayCapacityConfig[]): DayCapacityConfig[] {
+  const today = getVietnamDate();
+  const fresh = buildRollingDays(today, 6);
+  if (!Array.isArray(savedDays) || savedDays.length === 0) return fresh;
+  const byDate = new Map(savedDays.map((d) => [d.date, d]));
+  return fresh.map((day) => {
+    const prev = byDate.get(day.date);
+    if (!prev) return day;
+    return {
+      ...day,
+      baseCapacity: prev.baseCapacity ?? day.baseCapacity,
+      overtimeApproved: Boolean(prev.overtimeApproved),
+      overtimeCapacity: prev.overtimeCapacity ?? day.overtimeCapacity,
+      note: prev.note,
+    };
+  });
+}
+
 function loadInitialState(): KhungBanState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -260,6 +279,7 @@ function loadInitialState(): KhungBanState {
       delete savedState.productionWorkbook;
       return {
         ...savedState,
+        days: refreshRollingDays(savedState.days),
         importSourceUrls: {
           'ke-hoach': KEHOACH_CAN_CHUP_URL,
           ...(savedState.importSourceUrls ?? {}),
@@ -272,7 +292,7 @@ function loadInitialState(): KhungBanState {
   return {
     currentRole: 'CANH_KHUNG_LEAD',
     settings: INITIAL_SETTINGS,
-    days: INITIAL_DAYS,
+    days: refreshRollingDays(INITIAL_DAYS),
     demands: INITIAL_DEMANDS,
     requests: INITIAL_REQUESTS,
     disposals: INITIAL_DISPOSALS,
@@ -533,6 +553,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
           return {
             ...prev,
+            days: refreshRollingDays(prev.days),
             demands: [...mergedIncoming, ...preservedOther],
             requests: finalReqs,
           };
@@ -616,6 +637,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setState((prev) => ({
           ...prev,
           ...incoming,
+          days: refreshRollingDays(incoming.days ?? prev.days),
           shortageAlerts: Array.isArray(incoming.shortageAlerts) ? incoming.shortageAlerts : prev.shortageAlerts ?? [],
           currentRole: prev.currentRole,
         }));
@@ -650,6 +672,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setState((prev) => ({
           ...prev,
           ...remoteState,
+          days: refreshRollingDays(remoteState.days ?? prev.days),
           currentRole: prev.currentRole,
         }));
       }
