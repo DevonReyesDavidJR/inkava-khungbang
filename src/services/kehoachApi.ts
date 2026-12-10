@@ -566,6 +566,119 @@ function minusOneDayIso(isoDate: string): string {
   return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
 }
 
+export function buildChecklistFromRows(
+  printName: string,
+  rows: KehoachFrameDetail[],
+  technologyTotal?: number
+): { keys: string[]; labels: string[] } {
+  const keys: string[] = [];
+  const labels: string[] = [];
+  const occurrences = new Map<string, number>();
+  const rawEntries: Array<{ signature: string; details: string; quantity: number }> = [];
+
+  for (const row of rows) {
+    const quantity = getDetailFrameCount(row);
+    if (!quantity) continue;
+    const data = [row.bangFilm, row.codeMuc, row.lua, row.mesh, row.khungXeo, row.khungDp, row.tieuChuanChup, row.doDayKhung, row.soLanGat, row.soLanIn];
+    const signature = JSON.stringify(data.map((value) => String(value ?? '').trim().normalize('NFC')));
+    const details = [
+      printName,
+      row.bangFilm && `Film ${row.bangFilm}`,
+      row.codeMuc,
+      (row.lua || row.mesh) && `Lụa ${row.lua || row.mesh}`,
+      row.khungXeo && !/x[eé]o/i.test(row.lua ?? '') && 'Khung xéo',
+      row.khungDp && `Khung DP ${row.khungDp}`,
+      row.tieuChuanChup && `TC ${row.tieuChuanChup}`,
+      row.doDayKhung && `Độ dày ${row.doDayKhung}`,
+      row.soLanGat && `Gạt ${row.soLanGat}`,
+      row.soLanIn != null && `In ${row.soLanIn}`,
+    ].filter(Boolean).join(' · ');
+    rawEntries.push({ signature, details: details || 'Khung', quantity });
+  }
+
+  let rawTotal = rawEntries.reduce((sum, entry) => sum + entry.quantity, 0);
+  if (technologyTotal !== undefined && rawTotal > technologyTotal) {
+    let excess = rawTotal - technologyTotal;
+    for (let i = rawEntries.length - 1; i >= 0 && excess > 0; i -= 1) {
+      if (rawEntries[i].quantity > 1) {
+        const cut = Math.min(rawEntries[i].quantity - 1, excess);
+        rawEntries[i].quantity -= cut;
+        excess -= cut;
+      }
+    }
+    while (excess > 0 && rawEntries.length > 0) {
+      rawEntries.pop();
+      excess -= 1;
+    }
+    rawTotal = rawEntries.reduce((sum, entry) => sum + entry.quantity, 0);
+  }
+
+  for (const entry of rawEntries) {
+    for (let copy = 1; copy <= entry.quantity; copy += 1) {
+      const ordinal = (occurrences.get(entry.signature) ?? 0) + 1;
+      occurrences.set(entry.signature, ordinal);
+      keys.push(`${entry.signature}:${ordinal}`);
+      labels.push(`${entry.details}${entry.quantity > 1 ? ` · Khung ${copy}/${entry.quantity}` : ''}`);
+    }
+  }
+  return { keys, labels };
+}
+
+export function extractChecklistFromKhungResponse(
+  response: KehoachKhungResponse,
+  technology: KehoachTechnology,
+  season?: string,
+  frameCode?: string
+): { keys: string[]; labels: string[]; printName: string; isMergedPrint: boolean } | null {
+  const seasonKey = season ? kehoachRefKey(season) : '';
+  const frameKey = frameCode ? frameCode.trim().toUpperCase() : '';
+  const withTech = (response.items ?? []).filter((item) => {
+    const summary = item.soKhung?.[technology];
+    return Boolean(summary && (positiveFrameCount(summary.soKhung) || (summary.khungChiTiet?.length ?? 0) > 0));
+  });
+  if (!withTech.length) return null;
+
+  const seasonMatches = seasonKey
+    ? withTech.filter((item) => kehoachRefKey(item.season ?? '') === seasonKey)
+    : withTech;
+  const pool = seasonMatches.length ? seasonMatches : withTech;
+
+  const hasFrameCode = (item: KehoachKhungItem) => {
+    if (!frameKey) return false;
+    return (item.sizeGroups ?? []).some((sg) =>
+      (sg.khung ?? []).some((row) => String(row.khung?.[technology] ?? '').trim().toUpperCase() === frameKey)
+    );
+  };
+  const isMerged = (item: KehoachKhungItem) => item.print.includes('+');
+
+  // Prefer: exact frameCode + merged print -> exact frameCode -> merged print -> first with detail rows
+  const chosen =
+    pool.find((it) => hasFrameCode(it) && isMerged(it)) ??
+    pool.find((it) => hasFrameCode(it)) ??
+    pool.find((it) => isMerged(it)) ??
+    pool[0];
+  if (!chosen) return null;
+
+  const summary = chosen.soKhung?.[technology];
+  const techTotal = positiveFrameCount(summary?.soKhung);
+  const rows = (summary?.khungChiTiet ?? []).filter((row) => getDetailFrameCount(row) > 0);
+  const { keys, labels } = buildChecklistFromRows(chosen.print, rows, techTotal);
+  const targetCount = techTotal ?? keys.length;
+  if (keys.length < targetCount) {
+    for (let slot = keys.length + 1; slot <= targetCount; slot += 1) {
+      keys.push(`KCC-SLOT:${technology}:${frameCode || chosen.ref}:${slot}/${targetCount}`);
+      labels.push(`${chosen.print} · Khung ${slot}/${targetCount}`);
+    }
+  }
+  if (!keys.length) return null;
+  return {
+    keys,
+    labels,
+    printName: chosen.print,
+    isMergedPrint: isMerged(chosen),
+  };
+}
+
 function getKehoachApprovalChecklist(item: KhungCanChupItem, targetRef?: string, targetSeason?: string) {
   const primary = targetRef
     ? (item.prints ?? []).find(
@@ -597,61 +710,9 @@ function getKehoachApprovalChecklist(item: KhungCanChupItem, targetRef?: string,
       .sort((a, b) => b.total - a.total)[0] ??
     candidates.sort((a, b) => b.total - a.total)[0];
 
-  const keys: string[] = [];
-  const labels: string[] = [];
-  const occurrences = new Map<string, number>();
-
-  const rawEntries: Array<{ signature: string; details: string; quantity: number }> = [];
-
-  if (selected) {
-    for (const row of selected.rows) {
-      const quantity = getDetailFrameCount(row);
-      if (!quantity) continue;
-      const data = [row.bangFilm, row.codeMuc, row.lua, row.mesh, row.khungXeo, row.khungDp, row.tieuChuanChup, row.doDayKhung, row.soLanGat, row.soLanIn];
-      const signature = JSON.stringify(data.map((value) => String(value ?? '').trim().normalize('NFC')));
-      const details = [
-        selected.print,
-        row.bangFilm && `Film ${row.bangFilm}`,
-        row.codeMuc,
-        (row.lua || row.mesh) && `Lụa ${row.lua || row.mesh}`,
-        row.khungXeo && !/x[eé]o/i.test(row.lua ?? '') && 'Khung xéo',
-        row.khungDp && `Khung DP ${row.khungDp}`,
-        row.tieuChuanChup && `TC ${row.tieuChuanChup}`,
-        row.doDayKhung && `Độ dày ${row.doDayKhung}`,
-        row.soLanGat && `Gạt ${row.soLanGat}`,
-        row.soLanIn != null && `In ${row.soLanIn}`,
-      ].filter(Boolean).join(' · ');
-      rawEntries.push({ signature, details: details || 'Khung', quantity });
-    }
-  }
-
-  // Respect API's authoritative item.soKhung when khungChiTiet sum exceeds it:
-  // trim extra duplicate copies from multi-copy rows first so every distinct film layer stays visible.
-  let rawTotal = rawEntries.reduce((sum, entry) => sum + entry.quantity, 0);
-  if (technologyTotal !== undefined && rawTotal > technologyTotal) {
-    let excess = rawTotal - technologyTotal;
-    for (let i = rawEntries.length - 1; i >= 0 && excess > 0; i -= 1) {
-      if (rawEntries[i].quantity > 1) {
-        const cut = Math.min(rawEntries[i].quantity - 1, excess);
-        rawEntries[i].quantity -= cut;
-        excess -= cut;
-      }
-    }
-    while (excess > 0 && rawEntries.length > 0) {
-      rawEntries.pop();
-      excess -= 1;
-    }
-    rawTotal = rawEntries.reduce((sum, entry) => sum + entry.quantity, 0);
-  }
-
-  for (const entry of rawEntries) {
-    for (let copy = 1; copy <= entry.quantity; copy += 1) {
-      const ordinal = (occurrences.get(entry.signature) ?? 0) + 1;
-      occurrences.set(entry.signature, ordinal);
-      keys.push(`${entry.signature}:${ordinal}`);
-      labels.push(`${entry.details}${entry.quantity > 1 ? ` · Khung ${copy}/${entry.quantity}` : ''}`);
-    }
-  }
+  const built = selected ? buildChecklistFromRows(selected.print, selected.rows, technologyTotal) : { keys: [], labels: [] };
+  const keys = [...built.keys];
+  const labels = [...built.labels];
 
   const targetCount = technologyTotal ?? keys.length;
   const printNames = Array.from(new Set(prints.map((p) => p.print).filter(Boolean))).join(' / ') || 'Hình in';

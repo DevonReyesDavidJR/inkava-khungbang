@@ -34,7 +34,7 @@ import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { getPermissions } from '../auth/permissions';
 import { useFocusTrap } from '../motion/motionTokens';
 import { getPrepPriority } from '../utils/prepSchedule';
-import { findKehoachAssignmentsForStyle, formatKehoachSizeSummary, getFrameApprovalVersion, getKehoachPlannedMachineLabel, getKehoachTechnology, sortSizesNaturally } from '../services/kehoachApi';
+import { extractChecklistFromKhungResponse, fetchKhungByRef, findKehoachAssignmentsForStyle, formatKehoachSizeSummary, getFrameApprovalVersion, getKehoachPlannedMachineLabel, getKehoachTechnology, sortSizesNaturally } from '../services/kehoachApi';
 
 interface ItemizedFrame {
   globalIndex: number;
@@ -336,6 +336,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     savePartialProgress,
     markRequestDone,
     reportFrameShortageToPlanner,
+    enrichRequestChecklist,
   } = useKhungBan();
 
   const [viewMode, setViewMode] = useState<'WAITING' | 'BY_DAY'>(() => {
@@ -385,12 +386,18 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const [expandedReqIds, setExpandedReqIds] = useState<Record<string, boolean>>({});
   const [confirmingGroup, setConfirmingGroup] = useState<StyleRequestGroup | null>(null);
   const [selectedConfirmSize, setSelectedConfirmSize] = useState<string>('ALL');
+  const [enrichingChecklist, setEnrichingChecklist] = useState(false);
+  const [mergedPrintLabel, setMergedPrintLabel] = useState<string | null>(null);
   const [frameList, setFrameList] = useState<{ group?: StyleRequestGroup; ref: string } | null>(null);
   const [checkedFrames, setCheckedFrames] = useState<Record<string, boolean>>({});
   const [partialNote, setPartialNote] = useState('');
   const confirmModalRef = useRef<HTMLDivElement | null>(null);
 
-  const closeApproval = useCallback(() => setConfirmingGroup(null), []);
+  const closeApproval = useCallback(() => {
+    setConfirmingGroup(null);
+    setMergedPrintLabel(null);
+    setEnrichingChecklist(false);
+  }, []);
   useFocusTrap(Boolean(confirmingGroup), confirmModalRef, closeApproval);
   const closeFrameList = useCallback(() => setFrameList(null), []);
   const searchedAssignments = useMemo(() => findKehoachAssignmentsForStyle(kehoachAssignments, search), [kehoachAssignments, search]);
@@ -537,6 +544,48 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     setCheckedFrames(initialChecked);
     const firstNote = group.requests.find((r) => r.partialNote)?.partialNote ?? '';
     setPartialNote(firstNote);
+    setMergedPrintLabel(null);
+
+    // Auto-enrich fallback items (e.g. merged-print frames like 347853 ORBIT+TRIBORD AQUA where khung-can-chup returns soKhung=null)
+    const fallbackReqs = group.requests.filter(
+      (r) => !r.orderCancelled && r.status !== 'DA_XONG' && r.frameApprovalKeys?.some((k) => k.startsWith('KCC-FALLBACK:'))
+    );
+    const tech = getKehoachTechnology(group.machineTech);
+    if (fallbackReqs.length > 0 && tech) {
+      setEnrichingChecklist(true);
+      const season = fallbackReqs[0]?.kehoachSeason;
+      const frameCode = fallbackReqs[0]?.groupSize;
+      void fetchKhungByRef(group.styleCode, season)
+        .then((resp) => {
+          const enriched = extractChecklistFromKhungResponse(resp, tech, season, frameCode);
+          if (!enriched) return;
+          const patch = {
+            framesCount: enriched.keys.length,
+            selectedLayers: enriched.labels,
+            frameApprovalKeys: enriched.keys,
+            artworkCode: enriched.printName,
+          };
+          const fallbackIds = fallbackReqs.map((r) => r.id);
+          enrichRequestChecklist(fallbackIds, patch);
+          if (enriched.isMergedPrint) {
+            setMergedPrintLabel(enriched.printName);
+          }
+          const idSet = new Set(fallbackIds);
+          setConfirmingGroup((prev) => {
+            if (!prev || prev.key !== group.key) return prev;
+            const nextReqs = prev.requests.map((r) => (idSet.has(r.id) ? { ...r, ...patch } : r));
+            return {
+              ...prev,
+              requests: nextReqs,
+              totalFrames: prev.sharedFrameCode ? patch.framesCount : nextReqs.reduce((s, r) => s + r.framesCount, 0),
+            };
+          });
+        })
+        .catch(() => {
+          // Keep fallback checklist if /khung lookup fails
+        })
+        .finally(() => setEnrichingChecklist(false));
+    }
   };
 
   const modalAllItems = confirmingGroup ? buildGroupModalItems(confirmingGroup, selectedConfirmSize) : [];
@@ -1951,6 +2000,16 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                     </p>
                   );
                 })()}
+                {enrichingChecklist && (
+                  <p role="status" className="mt-1 text-[11px] font-medium text-ink-cobalt">
+                    Đang tra cứu chi tiết khung gộp từ API…
+                  </p>
+                )}
+                {mergedPrintLabel && (
+                  <p className="mt-1 text-[11px] font-semibold text-emerald-800">
+                    Khung gộp (2 hình in trên 1 bộ khung): <span className="font-mono">{mergedPrintLabel}</span>
+                  </p>
+                )}
                 {(() => {
                   const allNhom = Array.from(
                     new Set(scopedConfirmRequests.flatMap((r) => r.nhomSize ?? []).filter(Boolean))

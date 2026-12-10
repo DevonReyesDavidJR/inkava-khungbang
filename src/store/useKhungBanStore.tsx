@@ -208,6 +208,10 @@ interface KhungBanContextValue extends KhungBanState {
   importDemandOrdersFromApi: (imports: KehoachDemandImport[], sourceLabel?: string) => number;
   saveImportSourceUrl: (source: ImportSource, url: string) => void;
   reconcileScreenRoomShotRows: (rows: ScreenRoomPlanRow[]) => number;
+  enrichRequestChecklist: (
+    requestIds: string[],
+    patch: { framesCount: number; selectedLayers: string[]; frameApprovalKeys: string[]; artworkCode?: string }
+  ) => void;
   realtimeSync: {
     loading: boolean;
     lastSyncAt: string | null;
@@ -1714,6 +1718,25 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return matchedCount;
   };
 
+  const enrichRequestChecklist: KhungBanContextValue['enrichRequestChecklist'] = (requestIds, patch) => {
+    if (!requestIds.length || !patch.frameApprovalKeys.length) return;
+    const idSet = new Set(requestIds);
+    setState((prev) => ({
+      ...prev,
+      requests: prev.requests.map((req) => {
+        if (!idSet.has(req.id) || req.status === 'DA_XONG') return req;
+        return {
+          ...req,
+          framesCount: patch.framesCount,
+          selectedLayers: patch.selectedLayers,
+          frameApprovalKeys: patch.frameApprovalKeys,
+          artworkCode: patch.artworkCode || req.artworkCode,
+          completedFrameIndices: (req.completedFrameIndices ?? []).filter((idx) => idx < patch.framesCount),
+        };
+      }),
+    }));
+  };
+
   const simulateKhsxChange: KhungBanContextValue['simulateKhsxChange'] = (demandId, action) => {
     setState((prev) => {
       const target = prev.demands.find((d) => d.id === demandId);
@@ -2013,6 +2036,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     importDemandOrdersFromApi,
     saveImportSourceUrl,
     reconcileScreenRoomShotRows,
+    enrichRequestChecklist,
     realtimeSync,
     kehoachAssignments,
     triggerRealtimeSync,
