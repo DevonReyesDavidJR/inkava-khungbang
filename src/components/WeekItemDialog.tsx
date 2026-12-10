@@ -1,0 +1,157 @@
+import { useId, useMemo, useRef } from 'react';
+import { CaretRight, X } from '@phosphor-icons/react';
+import { useFocusTrap } from '../motion/motionTokens';
+import type { ShotStatus } from '../utils/screenRoomStatus';
+
+export interface WeekGroup {
+  nhom: string;           // nhóm size, ví dụ "36->48"
+  sizes: string[];
+  frames: number;         // tổng số khung đã biết của nhóm
+  unknownPrints: number;  // số hình in API chưa ghi số khung
+  prints: string[];
+}
+
+export interface WeekFrame {
+  code: string;
+  soKhung: number;
+  groups: WeekGroup[];
+}
+
+export interface WeekItem {
+  key: string;
+  ref: string;
+  customer: string;
+  tech: string;
+  frames: number;
+  frameList: WeekFrame[];
+  groupTotals: WeekGroup[];
+  groupSizes: string[];
+  machines: string[];
+  need: string | null;
+  firstDay: string;
+}
+
+const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+const frameText = (g: { frames: number; unknownPrints: number }) =>
+  g.frames > 0 ? `${g.frames} khung${g.unknownPrints > 0 ? ' +?' : ''}` : 'chưa rõ';
+
+export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
+  item: WeekItem;
+  status: ShotStatus;
+  onClose: () => void;
+  onOpenFullList: (ref: string) => void;
+}) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(true, dialogRef, onClose);
+  const knownTotal = useMemo(() => item.groupTotals.reduce((sum, g) => sum + g.frames, 0), [item.groupTotals]);
+  const badge =
+    status === 'done' ? <span className="rounded-md bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-900">Đã chụp</span>
+    : status === 'missing' ? <span className="rounded-md bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">Chưa chụp</span>
+    : <span className="rounded-md bg-ink-well px-2 py-1 text-xs text-ink-charcoal">Chưa rõ</span>;
+
+  return (
+    <div
+      className="ink-backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 sm:items-center sm:p-4"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="ink-modal-in flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-ink-border bg-white shadow-2xl sm:rounded-2xl"
+      >
+        <header className="flex items-start gap-3 border-b border-ink-border px-4 py-3">
+          <div className="min-w-0 flex-1">
+            <h2 id={titleId} className="break-all font-mono text-base font-semibold text-ink-charcoal">{item.ref}</h2>
+            <p className="text-xs text-ink-muted">{item.customer} · {item.tech}</p>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+              {badge}
+              <span className="text-xs text-ink-charcoal">
+                Cần {item.need ? `ngày ${ddmm(item.need)}` : `(chưa có, lên máy ${ddmm(item.firstDay)})`}
+              </span>
+            </div>
+          </div>
+          <button type="button" aria-label="Đóng" onClick={onClose} className="-mr-1 grid size-11 shrink-0 place-items-center rounded-lg text-ink-muted hover:bg-ink-well hover:text-ink-charcoal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-cobalt">
+            <X size={20} aria-hidden="true" />
+          </button>
+        </header>
+
+        <div className="space-y-4 overflow-y-auto px-4 py-3 text-sm text-ink-charcoal">
+          <section aria-labelledby={`${titleId}-total`}>
+            <h3 id={`${titleId}-total`} className="flex items-baseline justify-between text-xs font-semibold text-ink-muted">
+              <span>Khung cần chụp theo nhóm size</span>
+              <span className="tabular-nums text-ink-charcoal">
+                Tổng {item.frames > 0 ? item.frames : knownTotal > 0 ? knownTotal : '?'} khung
+              </span>
+            </h3>
+            {item.groupTotals.length === 0 ? (
+              <p className="mt-1 text-xs text-ink-muted">API chưa có nhóm size cho mã này.</p>
+            ) : (
+              <ul className="mt-1.5 divide-y divide-ink-border rounded-xl border border-ink-border">
+                {item.groupTotals.map((g) => (
+                  <li key={g.nhom} className="flex items-start justify-between gap-3 px-3 py-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold">{g.nhom}</p>
+                      {g.sizes.length > 0 && <p className="break-words text-xs text-ink-muted">Size {g.sizes.join(', ')}</p>}
+                      {g.prints.length > 0 && <p className="break-words text-xs text-ink-muted">Hình in {g.prints.join(', ')}</p>}
+                    </div>
+                    <p className="shrink-0 font-semibold tabular-nums">{frameText(g)}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {item.frames > 0 && knownTotal > item.frames && (
+              <p className="mt-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-950">
+                Các nhóm size dùng chung khung nên không cộng dồn: số khung thực chụp cho mã này là {item.frames} (cộng từng nhóm ra {knownTotal}).
+              </p>
+            )}
+            <p className="mt-1.5 text-xs text-ink-muted">Cùng mã và công nghệ chạy nhiều máy hoặc nhiều ngày chỉ chụp một bộ. Mã này cần thêm 1 khung rập đi kèm.</p>
+          </section>
+
+          {item.frameList.length > 0 && (
+            <section aria-labelledby={`${titleId}-frames`}>
+              <h3 id={`${titleId}-frames`} className="text-xs font-semibold text-ink-muted">Chi tiết theo mã khung</h3>
+              <ul className="mt-1.5 space-y-2">
+                {item.frameList.map((f) => (
+                  <li key={f.code} className="rounded-xl bg-ink-well px-3 py-2">
+                    <p className="flex items-baseline justify-between gap-2">
+                      <span className="break-all font-mono text-xs font-semibold">{f.code}</span>
+                      <span className="shrink-0 text-xs font-semibold tabular-nums">{f.soKhung > 0 ? `${f.soKhung} khung` : 'chưa rõ số khung'}</span>
+                    </p>
+                    {f.groups.length > 0 && (
+                      <ul className="mt-1 space-y-0.5 text-xs">
+                        {f.groups.map((g) => (
+                          <li key={g.nhom} className="flex justify-between gap-2">
+                            <span className="min-w-0 break-words">{g.nhom}{g.prints.length > 0 ? ` · ${g.prints.join(', ')}` : ''}</span>
+                            <span className="shrink-0 tabular-nums">{frameText(g)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <section>
+            <h3 className="text-xs font-semibold text-ink-muted">Lên máy</h3>
+            <p className="mt-0.5">{ddmm(item.firstDay)} · {item.machines.join(', ') || 'chưa có máy'}</p>
+          </section>
+        </div>
+
+        <footer className="border-t border-ink-border px-4 py-3">
+          <button
+            type="button"
+            onClick={() => onOpenFullList(item.ref)}
+            className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-ink-border text-sm font-semibold text-ink-cobalt hover:bg-ink-cobalt-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-cobalt"
+          >
+            Xem danh sách khung đầy đủ <CaretRight size={14} aria-hidden="true" />
+          </button>
+        </footer>
+      </div>
+    </div>
+  );
+}

@@ -125,6 +125,7 @@ export interface PrepRequest {
   artworkLocked: boolean;
   artworkChangedWarning?: boolean;
   orderCancelled?: boolean; // EC-KB-09: giữ dòng đã canh để xem xét
+  kehoachLate?: boolean;    // API Kế hoạch đánh dấu lệnh trễ (tồn từ trước, API dồn sang hôm nay): không tính vào tải trong ngày
 }
 
 export interface DayCapacityConfig {

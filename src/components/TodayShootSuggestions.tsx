@@ -49,7 +49,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
   // Frames scheduled for TODAY (full day, no shift split)
   const todayPlanned = useMemo(() => {
     return requests
-      .filter((r) => !r.orderCancelled && r.status !== 'CHO_XEP' && r.plannedDate === today)
+      .filter((r) => !r.orderCancelled && !r.kehoachLate && r.status !== 'CHO_XEP' && r.plannedDate === today)
       .sort((a, b) => {
         const pA = getPrepPriority(a, today);
         const pB = getPrepPriority(b, today);
@@ -88,6 +88,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
 
   const filteredToday = useMemo(
     () => todayPlanned.filter((r) => {
+      if (r.status === 'DA_XONG') return false; // khung đã chụp xong thì ẩn
       const plan = planByRequest.get(r.id);
       return plan?.length ? plan.some((entry) =>
         matchesMachineSelection(entry.machine ? `${entry.technologyLabel} (${entry.machine})` : entry.technologyLabel, techFilter, machineFilter)) :

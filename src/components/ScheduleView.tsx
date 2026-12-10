@@ -343,6 +343,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     const tab = new URLSearchParams(window.location.search).get('tab');
     return tab === 'waiting' ? 'WAITING' : 'BY_DAY';
   });
+  const [showBacklog, setShowBacklog] = useState(false);
   const [selectedDay, setSelectedDay] = useState<string>(() => {
     const paramDay = new URLSearchParams(window.location.search).get('day');
     if (paramDay === 'WEEK') return 'WEEK';
@@ -773,7 +774,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     }, new Map<string, Set<string>>());
 
   const activeTechCountMap = scopedRequests
-    .filter((r) => !r.orderCancelled)
+    .filter((r) => !r.orderCancelled && (isSampleTeam || Boolean(r.kehoachLate) === showBacklog))
     .reduce((map, r) => {
       const tech = getMachineTechnology(r.machine);
       map.set(tech, (map.get(tech) ?? 0) + 1);
@@ -797,12 +798,16 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const weekDateSet = new Set(dayLoadSummaries.map((d) => d.date));
   const weekTotalFrames = isSampleTeam
     ? scopedRequests.filter((r) => !r.orderCancelled).reduce((s, r) => s + r.framesCount, 0)
-    : dayLoadSummaries.reduce((s, d) => s + d.total, 0);
+    : dayLoadSummaries.reduce((s, d) => s + d.remaining, 0);
+
+  const backlogTotal = dayLoadSummaries.reduce((s, d) => s + d.backlog, 0);
 
   const dayList = scopedRequests
     .filter((r) => {
       if (!isSampleTeam && r.status !== 'DA_XEP' && r.status !== 'DA_XONG') return false;
       if (r.orderCancelled) return false;
+      if (!isSampleTeam && Boolean(r.kehoachLate) !== showBacklog) return false;
+      if (!isSampleTeam && r.status === 'DA_XONG') return false; // khung đã chụp xong thì ẩn
       if (!matchesFilters(r)) return false;
       if (selectedDay === 'WEEK') {
         if (isSampleTeam) return true;
@@ -1529,12 +1534,32 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                       active ? 'bg-white/20 text-white' : 'bg-ink-cobalt-soft text-ink-cobalt'
                     }`}
                   >
-                    {d.total}
+                    {d.remaining}
                   </span>
                 </button>
               );
             })}
           </div>
+
+          {!isSampleTeam && (backlogTotal > 0 || showBacklog) && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-ink-border bg-white px-3 py-2 text-xs">
+              <button
+                type="button"
+                aria-pressed={showBacklog}
+                onClick={() => setShowBacklog((v) => !v)}
+                className={`min-h-10 rounded-lg border px-3 font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-cobalt ${
+                  showBacklog ? 'border-amber-600 bg-amber-100 text-amber-950' : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
+                }`}
+              >
+                Tồn từ trước · {backlogTotal} khung
+              </button>
+              <span className="text-ink-muted">
+                {showBacklog
+                  ? 'Đang xem lệnh API đánh dấu trễ. Các khung này không tính vào tải trong ngày.'
+                  : 'Lệnh API đánh dấu trễ và dồn sang hôm nay, đã tách khỏi số trong ngày.'}
+              </span>
+            </div>
+          )}
 
           <section key={`day-${selectedDay}-${typeFilter}`} className="ink-panel-in min-w-0 max-w-full overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
             {/* Mobile Stacked Cards (< md) - Clean Confirmation View */}

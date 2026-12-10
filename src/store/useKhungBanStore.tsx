@@ -128,6 +128,8 @@ interface DayLoadSummary {
   over: number;
   under: number;
   overtimeApproved: boolean;
+  remaining: number; // khung trong ngày còn phải chụp (đã trừ khung chụp xong)
+  backlog: number; // khung tồn từ trước (API đánh dấu trễ), không tính vào total
 }
 
 interface KhungBanContextValue extends KhungBanState {
@@ -319,9 +321,18 @@ function getDayLoadSummaries(
   days: DayCapacityConfig[], requests: PrepRequest[], sampleMaxPercent: number
 ): DayLoadSummary[] {
   return days.map((day) => {
-    const scheduled = requests.filter(
+    const scheduledAll = requests.filter(
       (r) => (r.status === 'DA_XEP' || r.status === 'DA_XONG') && r.plannedDate === day.date && !r.orderCancelled
     );
+    // Lệnh trễ do API dồn sang hôm nay là tồn từ trước: tách riêng, không tính vào tải trong ngày.
+    const scheduled = scheduledAll.filter((r) => !r.kehoachLate);
+    const backlogReqs = scheduledAll.filter((r) => r.kehoachLate && r.status !== 'DA_XONG');
+    const backlogFrames = new Map<string, number>();
+    for (const r of backlogReqs) {
+      const k = r.groupSize.trim() ? r.groupSize.trim().toUpperCase() : r.id;
+      backlogFrames.set(k, Math.max(backlogFrames.get(k) ?? 0, r.framesCount));
+    }
+    const backlog = Array.from(backlogFrames.values()).reduce((s, n) => s + n, 0);
     // Deduplicate physical frame count for non-AD_HOC KCC-REQ items sharing the same code khung on the same day
     // (including OV frame codes that appear under both MTĐ and Oval).
     const seenSharedFrames = new Map<string, number>();
@@ -344,6 +355,10 @@ function getDayLoadSummaries(
     const mau = dedupedScheduled.filter((r) => r.type === 'MAU').reduce((s, r) => s + r.framesCount, 0);
     const adHoc = dedupedScheduled.filter((r) => r.type === 'AD_HOC').reduce((s, r) => s + r.framesCount, 0);
     const total = sanXuat + mau + adHoc;
+    const remaining = dedupedScheduled.reduce(
+      (s, r) => s + (r.status === 'DA_XONG' ? 0 : Math.max(0, r.framesCount - (r.completedFrameIndices?.length ?? 0))),
+      0
+    );
     const capacity = day.overtimeApproved ? day.overtimeCapacity : day.baseCapacity;
     const sampleCap = Math.floor((capacity * sampleMaxPercent) / 100);
     return {
@@ -360,6 +375,8 @@ function getDayLoadSummaries(
       over: Math.max(0, total - capacity),
       under: Math.max(0, capacity - total),
       overtimeApproved: day.overtimeApproved,
+      remaining,
+      backlog,
     };
   });
 }
@@ -570,7 +587,13 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             return r;
           });
 
-          const finalReqs = apiPlacedReqs;
+          // Gắn/bỏ dấu "tồn từ trước" theo lịch API cho cả phiếu đã xong (phiếu đã xong không còn được dựng lại từ API).
+          const lateIds = new Set(assignments.flatMap((a) => (a.requestId && a.late ? [a.requestId] : [])));
+          const finalReqs = apiPlacedReqs.map((r) => {
+            if (!r.id.startsWith('KCC-REQ:')) return r;
+            if (lateIds.has(r.id)) return r.kehoachLate ? r : { ...r, kehoachLate: true };
+            return r.kehoachLate && assignedFrameIds.has(r.id) ? { ...r, kehoachLate: undefined } : r;
+          });
 
           return {
             ...prev,

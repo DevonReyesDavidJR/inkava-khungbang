@@ -35,6 +35,15 @@ interface KehoachScheduledPrint {
   rows: KehoachFrameDetail[];
 }
 
+/** Một hình in của một mã khung, kèm nhóm size và số khung theo API. */
+export interface KehoachPrintGroup {
+  printId: number;
+  print: string;
+  nhomSize: string[];
+  sizes: string[];
+  soKhung: number | null;
+}
+
 export interface KehoachScheduledAssignment {
   ref: string;
   customer: string;
@@ -49,6 +58,10 @@ export interface KehoachScheduledAssignment {
   sizes: string[];
   theoNhomSize: boolean;
   details: KehoachScheduledPrint[];
+  /** Các hình in của mã khung này (chỉ có ở assignment cấp khung). */
+  printGroups?: KehoachPrintGroup[];
+  /** Lệnh in của mã khung này bị API đánh dấu trễ (tồn từ trước). */
+  late?: boolean;
   scheduledTotals: number[];
   pendingTotals: number[];
   shootStates: string[];
@@ -262,6 +275,7 @@ export interface KhungCanChupJob {
   due: string | null;
   orderKey: string | null;
   tre?: boolean;
+  xDay?: string | null;
   printId: number | null;
   soKhung?: number | null;
   print: string | null;
@@ -390,7 +404,11 @@ export function getKehoachScheduledAssignments(response: KhungCanChupResponse): 
       const requestId = buildKehoachRequestId(item.machineType, item.khung, job.ref);
       const itemNhom = Array.from(new Set([...(job.nhomSize ?? []), ...(item.nhomSize ?? [])].filter(Boolean)));
       const itemSizes = Array.from(new Set([...(job.sizes ?? []), ...(item.sizes ?? [])].filter(Boolean)));
-      const assignment = entry.frames.get(requestId) ?? {
+      const jobLate = Boolean(job.tre) || Boolean(job.xDay && response.today && kehoachPlanDay(job.xDay) < response.today);
+      const existingFrame = entry.frames.get(requestId);
+      if (existingFrame && jobLate) existingFrame.late = true;
+      const assignment = existingFrame ?? {
+        late: jobLate || undefined,
         ...entry.assignment,
         technologyLabel: item.machineLabel || entry.assignment.technologyLabel,
         frameCode: item.khung,
@@ -398,6 +416,15 @@ export function getKehoachScheduledAssignments(response: KhungCanChupResponse): 
         nhomSize: itemNhom,
         sizes: itemSizes,
         theoNhomSize: Boolean(item.theoNhomSize),
+        printGroups: (item.prints ?? [])
+          .filter((print) => kehoachRefKey(print.ref) === kehoachRefKey(job.ref))
+          .map((print) => ({
+            printId: print.printId,
+            print: print.print,
+            nhomSize: (print.nhomSize ?? []).filter(Boolean),
+            sizes: (print.sizes ?? []).filter(Boolean),
+            soKhung: positiveFrameCount(print.soKhung) ?? null,
+          })),
         soKhung: positiveFrameCount(item.soKhung) ?? null,
         needDate: kehoachPlanDay(item.firstNeeded) || null,
       };
@@ -1007,6 +1034,7 @@ export function mapKhungCanChupToPrepRequests(resp: KhungCanChupResponse): {
       const sourceTag = isChot ? 'Bản Chốt' : 'Book';
       const deadlineOverdue = Boolean(item.chupKhung?.deadline && item.chupKhung.deadline < todayIso);
       const hasLateJob = (refJobs.length ? refJobs : (item.jobs || [])).some((j) => Boolean(j.tre));
+      const isBacklog = (refJobs.length ? refJobs : (item.jobs || [])).some((j) => Boolean(j.tre) || Boolean(j.xDay && kehoachPlanDay(j.xDay) < todayIso));
       const refDays = refJobs.map((j) => kehoachPlanDay(j.day)).filter(Boolean).sort();
       const planDate = refDays[0] || kehoachPlanDay(item.firstNeeded) || todayIso;
       const isDueTodayOrPast = Boolean(planDate && planDate <= todayIso);
@@ -1055,6 +1083,7 @@ export function mapKhungCanChupToPrepRequests(resp: KhungCanChupResponse): {
         productionDate: planDate,
         neededDate: planDate,
         urgent,
+        kehoachLate: isBacklog || undefined,
         note: `${sourceTag} · ${refJobs.length || item.jobCount} lệnh in${sharedRefs.length ? ` · Chung khung: ${sharedRefs.join(', ')}` : ''}${item.note ? ` · ${item.note}` : ''}`,
         status: 'CHO_XEP',
         createdBy: 'API Kế hoạch (Tự động)',
