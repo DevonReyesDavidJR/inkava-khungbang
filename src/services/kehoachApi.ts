@@ -54,10 +54,29 @@ export interface KehoachScheduledAssignment {
   shootStates: string[];
 }
 
+const ALPHA_SIZE_RANK: Record<string, number> = {
+  XXS: 1, '2XS': 1, XS: 2, S: 3, M: 4, L: 5, XL: 6, '2XL': 7, XXL: 7, '3XL': 8, XXXL: 8, '4XL': 9, '5XL': 10,
+};
+
+export function sortSizesNaturally(sizes: string[]): string[] {
+  const unique = Array.from(new Set(sizes.map((v) => String(v ?? '').trim()).filter(Boolean)));
+  return unique.sort((a, b) => {
+    const ra = ALPHA_SIZE_RANK[a.toUpperCase()];
+    const rb = ALPHA_SIZE_RANK[b.toUpperCase()];
+    if (ra !== undefined && rb !== undefined) return ra - rb;
+    const ma = a.match(/^(\d+)\s*([MYA]?)$/i);
+    const mb = b.match(/^(\d+)\s*([MYA]?)$/i);
+    if (ma && mb && ma[2].toUpperCase() === mb[2].toUpperCase()) {
+      return Number(ma[1]) - Number(mb[1]);
+    }
+    return a.localeCompare(b, 'vi', { numeric: true });
+  });
+}
+
 export function formatKehoachSizeSummary(nhomSize?: string[] | null, sizes?: string[] | null): string {
   const cleanNhom = Array.from(new Set((nhomSize ?? []).map((v) => String(v ?? '').trim()).filter(Boolean)));
   if (cleanNhom.length > 0) return cleanNhom.join(', ');
-  const cleanSizes = Array.from(new Set((sizes ?? []).map((v) => String(v ?? '').trim()).filter(Boolean)));
+  const cleanSizes = sortSizesNaturally(sizes ?? []);
   if (cleanSizes.length === 0) return '';
   if (cleanSizes.length <= 4) return cleanSizes.join(', ');
   return `${cleanSizes[0]}->${cleanSizes[cleanSizes.length - 1]}`;

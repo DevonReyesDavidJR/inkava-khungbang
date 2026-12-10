@@ -27,7 +27,7 @@ import { EmptyFrameIllustration } from './ScreenMotif';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { KehoachMachineSchedule } from './KehoachMachineSchedule';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
-import { findKehoachAssignmentsForStyle, formatKehoachSizeSummary, projectKehoachDemandForSearch, syncDemandMachineWithKehoach } from '../services/kehoachApi';
+import { findKehoachAssignmentsForStyle, formatKehoachSizeSummary, projectKehoachDemandForSearch, sortSizesNaturally, syncDemandMachineWithKehoach } from '../services/kehoachApi';
 
 interface InspectionFrameItem {
   key: string;
@@ -712,6 +712,34 @@ export const InspectionView: React.FC = () => {
                     Đa công nghệ ({Array.from(styleTechMap.get(inspectingGroup.styleCode) ?? []).join(' + ')}) - đang kiểm loại khung của {inspectingTech}.
                   </p>
                 )}
+                {(() => {
+                  const activeGs = inspectingGroup.demands.filter((d) => !d.orderCancelled).flatMap((d) => d.groupSizes);
+                  const allNhom = Array.from(new Set(activeGs.flatMap((g) => g.nhomSize ?? []).filter(Boolean)));
+                  const allSizes = sortSizesNaturally(activeGs.flatMap((g) => g.sizes ?? []));
+                  if (allNhom.length === 0 && allSizes.length === 0) return null;
+                  return (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px]">
+                      {allNhom.length > 0 && (
+                        <span className="rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-mono font-bold text-sky-900">
+                          Nhóm size: {allNhom.join(', ')}
+                        </span>
+                      )}
+                      {allSizes.length > 0 && (
+                        <span className="inline-flex flex-wrap items-center gap-1 text-slate-700">
+                          <span className="font-semibold">Đủ size ({allSizes.length}):</span>
+                          {allSizes.map((sz) => (
+                            <span
+                              key={sz}
+                              className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink-charcoal"
+                            >
+                              {sz}
+                            </span>
+                          ))}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
               <button
                 type="button"

@@ -34,7 +34,7 @@ import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { getPermissions } from '../auth/permissions';
 import { useFocusTrap } from '../motion/motionTokens';
 import { getPrepPriority } from '../utils/prepSchedule';
-import { findKehoachAssignmentsForStyle, formatKehoachSizeSummary, getFrameApprovalVersion, getKehoachPlannedMachineLabel, getKehoachTechnology } from '../services/kehoachApi';
+import { findKehoachAssignmentsForStyle, formatKehoachSizeSummary, getFrameApprovalVersion, getKehoachPlannedMachineLabel, getKehoachTechnology, sortSizesNaturally } from '../services/kehoachApi';
 
 interface ItemizedFrame {
   globalIndex: number;
@@ -1949,6 +1949,35 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                         : `Cùng mã/bộ khung (${confirmingGroup.machineTech}) chỉ cần xác nhận 1 lần`}
                       {sharedOthers > 0 ? ` · tự đồng bộ thêm ${sharedOthers} lệnh ở ngày khác` : ''} (trừ khi SX báo hỏng khung).
                     </p>
+                  );
+                })()}
+                {(() => {
+                  const allNhom = Array.from(
+                    new Set(scopedConfirmRequests.flatMap((r) => r.nhomSize ?? []).filter(Boolean))
+                  );
+                  const allSizes = sortSizesNaturally(scopedConfirmRequests.flatMap((r) => r.sizes ?? []));
+                  if (allNhom.length === 0 && allSizes.length === 0) return null;
+                  return (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px]">
+                      {allNhom.length > 0 && (
+                        <span className="rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-mono font-bold text-sky-900">
+                          Nhóm size: {allNhom.join(', ')}
+                        </span>
+                      )}
+                      {allSizes.length > 0 && (
+                        <span className="inline-flex flex-wrap items-center gap-1 text-slate-700">
+                          <span className="font-semibold">Đủ size ({allSizes.length}):</span>
+                          {allSizes.map((sz) => (
+                            <span
+                              key={sz}
+                              className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink-charcoal"
+                            >
+                              {sz}
+                            </span>
+                          ))}
+                        </span>
+                      )}
+                    </div>
                   );
                 })()}
               </div>
