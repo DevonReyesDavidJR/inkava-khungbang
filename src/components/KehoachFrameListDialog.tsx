@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { FileXls, X } from '@phosphor-icons/react';
 import { useFocusTrap } from '../motion/motionTokens';
-import { fetchKhungByRef, findKehoachAssignmentsForStyle, getKehoachAssignedTechnologies, getPlannedKehoachFrameLists, KEHOACH_FRAME_COLUMNS, type KehoachKhungResponse } from '../services/kehoachApi';
+import { fetchKhungByRef, findKehoachAssignmentsForStyle, formatKehoachSizeSummary, getKehoachAssignedTechnologies, getPlannedKehoachFrameLists, KEHOACH_FRAME_COLUMNS, type KehoachKhungResponse } from '../services/kehoachApi';
 import { lookupScreenRoomPlan, type ScreenRoomPlanLookup, type ScreenRoomSampleContext } from '../services/screenRoomPlan';
 import { exportKehoachFrameApproval } from '../utils/excelUtils';
 import { formatVnDateFull } from '../data/seedData';
@@ -119,7 +119,9 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
             <p role="status" className="text-sm text-ink-muted">{currentAssignments.length
               ? 'API có lệnh đã xếp cho mã này nhưng chưa có công nghệ để tra chi tiết khung.'
               : 'API Kế hoạch chưa có lệnh đã xếp cho đúng mã này trong đợt đồng bộ.'}</p>
-          ) : lists.map(({ ref, technology, label, machines, seasons, total, angledFrames, framesToShoot, conflictingTotals, rows, detailCount, print }) => (
+          ) : lists.map(({ ref, technology, label, machines, seasons, nhomSize, sizes, theoNhomSize, total, angledFrames, framesToShoot, conflictingTotals, rows, detailCount, print }) => {
+            const sizeSummary = formatKehoachSizeSummary(nhomSize, sizes);
+            return (
             <section key={`${ref}:${technology}`} className="overflow-hidden rounded-lg border border-ink-border">
               <h3 className="bg-ink-well px-3 py-2 text-xs font-bold text-ink-charcoal">
                 {ref} · {label}
@@ -127,6 +129,16 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
                 <span className="ml-2 text-ink-cobalt">
                   {framesToShoot !== null ? `${framesToShoot} khung cần chụp` : total > 0 ? `${total} khung theo công nghệ · Chưa rõ trạng thái chụp` : 'Chưa xác định được số khung cần chụp'}
                 </span>
+                {sizeSummary && (
+                  <span className="ml-2 rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-bold text-sky-900">
+                    Size: {sizeSummary}
+                  </span>
+                )}
+                {theoNhomSize && (
+                  <span className="ml-1.5 rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-bold text-indigo-900">
+                    Theo nhóm size
+                  </span>
+                )}
                 {angledFrames > 0 && (
                   <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-950">
                     {angledFrames} khung xéo
@@ -171,7 +183,8 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
                   )}
                 </div>
             </section>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>

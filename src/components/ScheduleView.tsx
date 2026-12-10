@@ -34,7 +34,7 @@ import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { getPermissions } from '../auth/permissions';
 import { useFocusTrap } from '../motion/motionTokens';
 import { getPrepPriority } from '../utils/prepSchedule';
-import { findKehoachAssignmentsForStyle, getFrameApprovalVersion, getKehoachPlannedMachineLabel, getKehoachTechnology } from '../services/kehoachApi';
+import { findKehoachAssignmentsForStyle, formatKehoachSizeSummary, getFrameApprovalVersion, getKehoachPlannedMachineLabel, getKehoachTechnology } from '../services/kehoachApi';
 
 interface ItemizedFrame {
   globalIndex: number;
@@ -194,12 +194,13 @@ function buildSizeVariants(reqs: PrepRequest[]): SizeVariantBucket[] {
     .map(([frameCode, list]) => {
       const parsed = parseFrameSizeFamily(frameCode);
       const rep = getRepresentativeSharedRequest(list);
+      const apiSize = formatKehoachSizeSummary(rep.nhomSize, rep.sizes);
       const allDone = list.every((req) => req.status === 'DA_XONG');
       const maxDone = Math.max(
         ...list.map((req) => (req.status === 'DA_XONG' ? rep.framesCount : (req.completedFrameIndices?.length ?? 0)))
       );
       return {
-        sizeTag: parsed?.sizeTag ?? frameCode,
+        sizeTag: apiSize || parsed?.sizeTag || frameCode,
         frameCode,
         requests: list,
         totalFrames: rep.framesCount,
@@ -1568,18 +1569,25 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                           <>
                             {visibleReqs.map((req) => {
                               const reqDone = req.status === 'DA_XONG';
+                              const sizeLabel = formatKehoachSizeSummary(req.nhomSize, req.sizes);
                               return (
-                                <span
-                                  key={req.id}
-                                  className={`max-w-full truncate rounded-lg px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
-                                    reqDone
-                                      ? 'bg-emerald-100 text-emerald-900'
-                                      : 'bg-ink-well text-slate-800'
-                                  }`}
-                                >
-                                  {reqDone ? '✓ ' : ''}
-                                  {req.groupSize}
-                                </span>
+                                <React.Fragment key={req.id}>
+                                  <span
+                                    className={`max-w-full truncate rounded-lg px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
+                                      reqDone
+                                        ? 'bg-emerald-100 text-emerald-900'
+                                        : 'bg-ink-well text-slate-800'
+                                    }`}
+                                  >
+                                    {reqDone ? '✓ ' : ''}
+                                    {req.groupSize}
+                                  </span>
+                                  {sizeLabel && (
+                                    <span className="rounded-lg bg-sky-50 border border-sky-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-900">
+                                      Size: {sizeLabel}
+                                    </span>
+                                  )}
+                                </React.Fragment>
                               );
                             })}
                             {!isExpanded && uniqueFrameReqs.length > 4 && (
@@ -1779,19 +1787,26 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                               ) : (
                                 visibleReqs.map((req) => {
                                   const reqDone = req.status === 'DA_XONG';
+                                  const sizeLabel = formatKehoachSizeSummary(req.nhomSize, req.sizes);
                                   return (
-                                    <span
-                                      key={req.id}
-                                      title={req.groupSize}
-                                      className={`max-w-full truncate rounded-lg px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
-                                        reqDone
-                                          ? 'bg-emerald-100 text-emerald-900'
-                                          : 'bg-ink-well text-slate-800'
-                                      }`}
-                                    >
-                                      {reqDone ? '✓ ' : ''}
-                                      {req.groupSize}
-                                    </span>
+                                    <React.Fragment key={req.id}>
+                                      <span
+                                        title={req.groupSize}
+                                        className={`max-w-full truncate rounded-lg px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
+                                          reqDone
+                                            ? 'bg-emerald-100 text-emerald-900'
+                                            : 'bg-ink-well text-slate-800'
+                                        }`}
+                                      >
+                                        {reqDone ? '✓ ' : ''}
+                                        {req.groupSize}
+                                      </span>
+                                      {sizeLabel && (
+                                        <span className="rounded-lg border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-900">
+                                          Size: {sizeLabel}
+                                        </span>
+                                      )}
+                                    </React.Fragment>
                                   );
                                 })
                               )}

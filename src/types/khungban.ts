@@ -59,6 +59,9 @@ export interface GroupSizeDemand {
   frameInUseAtMachine?: string; // EC-KB-04: Khung đang ở máy A
   expectedReturnTime?: string;  // EC-KB-04: Giờ dự kiến có khung
   awaitingFinalConfirm?: boolean; // Tổ canh đã báo xong, chờ Tổ trưởng SX kiểm lại & xác nhận Đủ khung
+  nhomSize?: string[];
+  sizes?: string[];
+  theoNhomSize?: boolean;
 }
 
 export interface DemandOrder {
@@ -97,6 +100,9 @@ export interface PrepRequest {
   kehoachTechnologyCount?: number;
   type: WorkOrderType;
   groupSize: string;
+  nhomSize?: string[];
+  sizes?: string[];
+  theoNhomSize?: boolean;
   selectedLayers: string[]; // Màu / lớp in cần canh
   frameApprovalKeys?: string[]; // Định danh từng khung từ TLKT, cùng thứ tự với selectedLayers
   framesCount: number;      // Số khung cần canh

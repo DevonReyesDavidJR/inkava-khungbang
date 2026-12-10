@@ -27,7 +27,7 @@ import { EmptyFrameIllustration } from './ScreenMotif';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { KehoachMachineSchedule } from './KehoachMachineSchedule';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
-import { findKehoachAssignmentsForStyle, projectKehoachDemandForSearch, syncDemandMachineWithKehoach } from '../services/kehoachApi';
+import { findKehoachAssignmentsForStyle, formatKehoachSizeSummary, projectKehoachDemandForSearch, syncDemandMachineWithKehoach } from '../services/kehoachApi';
 
 interface InspectionFrameItem {
   key: string;
@@ -566,7 +566,12 @@ export const InspectionView: React.FC = () => {
               <div className="divide-y divide-slate-100">
                 {styleGroups.map((group) => {
                   const totalFrames = buildGroupFrameItems(group).length;
-                  const totalSets = group.demands.filter((d) => !d.orderCancelled).reduce((s, d) => s + d.groupSizes.length, 0);
+                  const activeGs = group.demands.filter((d) => !d.orderCancelled).flatMap((d) => d.groupSizes);
+                  const totalSets = activeGs.length;
+                  const groupSizeSummary = formatKehoachSizeSummary(
+                    activeGs.flatMap((g) => g.nhomSize ?? []),
+                    activeGs.flatMap((g) => g.sizes ?? [])
+                  );
                   const status = getGroupStatus(group);
                   const allTechsForStyle = Array.from(styleTechMap.get(group.styleCode) ?? []);
                   const isMultiTech = allTechsForStyle.length > 1;
@@ -591,6 +596,11 @@ export const InspectionView: React.FC = () => {
                           <span className="rounded-full bg-ink-cobalt-soft px-2 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt tabular-nums">
                             {totalFrames} khung
                           </span>
+                          {groupSizeSummary && (
+                            <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 font-mono text-[11px] font-bold text-sky-900">
+                              Size: {groupSizeSummary}
+                            </span>
+                          )}
                           {totalSets > 1 && (
                             <span className="rounded-full bg-indigo-100 px-2 py-0.5 font-mono text-[11px] font-bold text-indigo-900">
                               {totalSets} bộ khung · duyệt 1 lần

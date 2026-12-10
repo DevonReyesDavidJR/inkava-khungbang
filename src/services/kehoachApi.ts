@@ -19,6 +19,9 @@ export interface KehoachPlannedTechnology {
   technology: KehoachTechnology;
   machines: string[];
   seasons: string[];
+  nhomSize: string[];
+  sizes: string[];
+  theoNhomSize: boolean;
   scheduledTotals: number[];
   pendingTotals: number[];
   shootStates: string[];
@@ -42,10 +45,22 @@ export interface KehoachScheduledAssignment {
   technologyLabel: string;
   frameCode: string | null;
   requestId: string | null;
+  nhomSize: string[];
+  sizes: string[];
+  theoNhomSize: boolean;
   details: KehoachScheduledPrint[];
   scheduledTotals: number[];
   pendingTotals: number[];
   shootStates: string[];
+}
+
+export function formatKehoachSizeSummary(nhomSize?: string[] | null, sizes?: string[] | null): string {
+  const cleanNhom = Array.from(new Set((nhomSize ?? []).map((v) => String(v ?? '').trim()).filter(Boolean)));
+  if (cleanNhom.length > 0) return cleanNhom.join(', ');
+  const cleanSizes = Array.from(new Set((sizes ?? []).map((v) => String(v ?? '').trim()).filter(Boolean)));
+  if (cleanSizes.length === 0) return '';
+  if (cleanSizes.length <= 4) return cleanSizes.join(', ');
+  return `${cleanSizes[0]}->${cleanSizes[cleanSizes.length - 1]}`;
 }
 
 export function getKehoachTechnology(value: string): KehoachTechnology | undefined {
@@ -129,7 +144,7 @@ function positiveFrameCount(value: number | null | undefined): number | undefine
 }
 
 export function getPlannedKehoachFrameLists(response: KehoachKhungResponse | null, plan: KehoachPlannedTechnology[]) {
-  return plan.map(({ ref, technology, machines, seasons, scheduledTotals, pendingTotals, shootStates, details }) => {
+  return plan.map(({ ref, technology, machines, seasons, nhomSize, sizes, theoNhomSize, scheduledTotals, pendingTotals, shootStates, details }) => {
     const refKey = kehoachRefKey(ref);
     const relevant = (response?.items ?? []).filter((item) =>
       (!seasons.length || seasons.includes(kehoachRefKey(item.season ?? ''))) && item.soKhung?.[technology]);
@@ -167,6 +182,9 @@ export function getPlannedKehoachFrameLists(response: KehoachKhungResponse | nul
       label: response?.machines[technology] || FACTORY_MACHINE_GROUPS.find((group) => group.id === technology)?.label || technology,
       machines,
       seasons,
+      nhomSize,
+      sizes,
+      theoNhomSize,
       total,
       angledFrames,
       framesToShoot: complete ? 0 : pending && total > 0 ? total : null,
@@ -226,6 +244,10 @@ export interface KhungCanChupJob {
   soKhung?: number | null;
   print: string | null;
   than: string | null;
+  nhomSize?: string[] | null;
+  idGroupSize?: number[] | null;
+  sizes?: string[] | null;
+  nhomSizeNguon?: string | null;
   chupKhung?: {
     state: string;
     label: string;
@@ -238,6 +260,10 @@ export interface KhungCanChupItem {
   machineType: string;
   machineLabel: string;
   khung: string;
+  nhomSize?: string[] | null;
+  idGroupSize?: number[] | null;
+  sizes?: string[] | null;
+  theoNhomSize?: boolean | null;
   note: string | null;
   firstNeeded: string;
   firstNeededSource: 'chot' | 'book' | string;
@@ -253,6 +279,10 @@ export interface KhungCanChupItem {
     print: string;
     ref: string;
     season: string | null;
+    nhomSize?: string[] | null;
+    idGroupSize?: number[] | null;
+    sizes?: string[] | null;
+    theoNhomSize?: boolean | null;
     soKhung?: number | null;
     soKhungXeo?: number | null;
     khungChiTiet?: KehoachFrameDetail[];
@@ -300,7 +330,7 @@ export function getKehoachScheduledAssignments(response: KhungCanChupResponse): 
         assignment: {
           ref: job.ref, customer: job.customer || '', season, day, machine: job.machine ?? null, technology,
           technologyLabel: FACTORY_MACHINE_GROUPS.find((group) => group.id === technology)?.label || technology || '',
-          frameCode: null, requestId: null, details: [], scheduledTotals: [], pendingTotals: [], shootStates: [],
+          frameCode: null, requestId: null, nhomSize: [], sizes: [], theoNhomSize: false, details: [], scheduledTotals: [], pendingTotals: [], shootStates: [],
         },
         frames: new Map(),
       };
@@ -336,10 +366,16 @@ export function getKehoachScheduledAssignments(response: KhungCanChupResponse): 
       }
       if (!item.khung) continue;
       const requestId = buildKehoachRequestId(item.machineType, item.khung, job.ref);
+      const itemNhom = Array.from(new Set([...(job.nhomSize ?? []), ...(item.nhomSize ?? [])].filter(Boolean)));
+      const itemSizes = Array.from(new Set([...(job.sizes ?? []), ...(item.sizes ?? [])].filter(Boolean)));
       const assignment = entry.frames.get(requestId) ?? {
         ...entry.assignment,
         technologyLabel: item.machineLabel || entry.assignment.technologyLabel,
-        frameCode: item.khung, requestId,
+        frameCode: item.khung,
+        requestId,
+        nhomSize: itemNhom,
+        sizes: itemSizes,
+        theoNhomSize: Boolean(item.theoNhomSize),
       };
       entry.frames.set(requestId, assignment);
     }
@@ -419,15 +455,18 @@ export function syncDemandMachineWithKehoach(demand: DemandOrder, assignments: K
 
 export function getKehoachAssignedTechnologies(assignments: KehoachScheduledAssignment[]): KehoachPlannedTechnology[] {
   const technologyPlans = new Map<string, KehoachPlannedTechnology>();
-  for (const { ref, technology: sourceTechnology, machine, season, scheduledTotals, pendingTotals, shootStates, details } of assignments) {
+  for (const { ref, technology: sourceTechnology, machine, season, nhomSize, sizes, theoNhomSize, scheduledTotals, pendingTotals, shootStates, details } of assignments) {
     const technology = FACTORY_MACHINE_GROUPS.find((group) => group.id === sourceTechnology)?.id as KehoachTechnology | undefined;
     if (!technology) continue;
     const key = JSON.stringify([kehoachRefKey(ref), technology]);
     const plan: KehoachPlannedTechnology = technologyPlans.get(key) ?? {
-      ref, technology, machines: [], seasons: [], scheduledTotals: [], pendingTotals: [], shootStates: [], details: [],
+      ref, technology, machines: [], seasons: [], nhomSize: [], sizes: [], theoNhomSize: false, scheduledTotals: [], pendingTotals: [], shootStates: [], details: [],
     };
     if (machine && !plan.machines.includes(machine)) plan.machines.push(machine);
     if (season && !plan.seasons.includes(season)) plan.seasons.push(season);
+    for (const ns of nhomSize ?? []) if (ns && !plan.nhomSize.includes(ns)) plan.nhomSize.push(ns);
+    for (const sz of sizes ?? []) if (sz && !plan.sizes.includes(sz)) plan.sizes.push(sz);
+    if (theoNhomSize) plan.theoNhomSize = true;
     for (const total of scheduledTotals) if (!plan.scheduledTotals.includes(total)) plan.scheduledTotals.push(total);
     for (const total of pendingTotals) if (!plan.pendingTotals.includes(total)) plan.pendingTotals.push(total);
     for (const state of shootStates) if (!plan.shootStates.includes(state)) plan.shootStates.push(state);
@@ -782,6 +821,20 @@ export function mapKhungCanChupToDemandOrders(resp: KhungCanChupResponse): Deman
       entry.totalPcs += itemPcs;
 
       const checklist = getKehoachApprovalChecklist(item, ref, season);
+      const itemNhomSize = Array.from(
+        new Set([
+          ...refJobs.flatMap((j) => j.nhomSize ?? []),
+          ...refPrints.flatMap((p) => p.nhomSize ?? []),
+          ...(item.nhomSize ?? []),
+        ].filter(Boolean))
+      );
+      const itemSizes = Array.from(
+        new Set([
+          ...refJobs.flatMap((j) => j.sizes ?? []),
+          ...refPrints.flatMap((p) => p.sizes ?? []),
+          ...(item.sizes ?? []),
+        ].filter(Boolean))
+      );
       const gsId = `KCC-KHUNG:${encodeURIComponent(machineType)}:${encodeURIComponent(item.khung)}:${encodeURIComponent(refKey)}`;
       if (!entry.groupSizes.some((gs) => gs.id === gsId)) {
         entry.groupSizes.push({
@@ -792,6 +845,9 @@ export function mapKhungCanChupToDemandOrders(resp: KhungCanChupResponse): Deman
           inspectionStatus: 'CHUA_KIEM',
           framesToPrep: 0,
           inspectionNote: `${stateLabel} · ${sourceTag} (${planDate}) · API v${resp.asOf?.datasetVersion ?? ''}`,
+          nhomSize: itemNhomSize.length ? itemNhomSize : undefined,
+          sizes: itemSizes.length ? itemSizes : undefined,
+          theoNhomSize: Boolean(item.theoNhomSize) || undefined,
         });
       }
     }
@@ -878,6 +934,20 @@ export function mapKhungCanChupToPrepRequests(resp: KhungCanChupResponse): {
       const refPrintCount = positiveFrameCount(refPrints[0]?.soKhung);
       const technologyCount = refPrintCount ?? getKehoachTechnologyFrameCount(item);
       const sharedRefs = allRefs.filter((r) => kehoachRefKey(r) !== refKey);
+      const itemNhomSize = Array.from(
+        new Set([
+          ...refJobs.flatMap((j) => j.nhomSize ?? []),
+          ...refPrints.flatMap((p) => p.nhomSize ?? []),
+          ...(item.nhomSize ?? []),
+        ].filter(Boolean))
+      );
+      const itemSizes = Array.from(
+        new Set([
+          ...refJobs.flatMap((j) => j.sizes ?? []),
+          ...refPrints.flatMap((p) => p.sizes ?? []),
+          ...(item.sizes ?? []),
+        ].filter(Boolean))
+      );
 
       pendingRequests.push({
         id: reqId,
@@ -892,6 +962,9 @@ export function mapKhungCanChupToPrepRequests(resp: KhungCanChupResponse): {
         kehoachTechnologyCount: technologyCount,
         type: 'SAN_XUAT',
         groupSize: item.khung,
+        nhomSize: itemNhomSize.length ? itemNhomSize : undefined,
+        sizes: itemSizes.length ? itemSizes : undefined,
+        theoNhomSize: Boolean(item.theoNhomSize) || undefined,
         selectedLayers: checklist.labels,
         frameApprovalKeys: checklist.keys,
         framesCount: checklist.keys.length,
