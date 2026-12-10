@@ -28,7 +28,7 @@ import {
   INITIAL_SETTINGS,
   ROLES,
 } from '../data/seedData';
-import type { SampleExcelRow, SampleParseMeta } from '../utils/excelUtils';
+import { SCREEN_ROOM_SHOT_MIN_DATE, type SampleExcelRow, type SampleParseMeta } from '../utils/excelUtils';
 import {
   fetchKhungCanChup,
   getNewKehoachDemandOrders,
@@ -1646,15 +1646,14 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const reconcileScreenRoomShotRows: KhungBanContextValue['reconcileScreenRoomShotRows'] = (rows) => {
-    const todayIso = getVietnamDate();
-    const [y, m, d] = todayIso.split('-').map(Number);
-    const cutoffIso = new Date(Date.UTC(y, m - 1, d - 14)).toISOString().slice(0, 10);
+    const cutoffIso = SCREEN_ROOM_SHOT_MIN_DATE;
 
     const recentGreenRows = rows.filter(
       (row) =>
         row.sheet === 'NANG-LUC-CHUP-BANG' &&
         row.shotCompleted &&
-        (!row.date || !/^\d{4}-\d{2}-\d{2}$/.test(row.date) || row.date >= cutoffIso)
+        /^\d{4}-\d{2}-\d{2}$/.test(row.date) &&
+        row.date >= cutoffIso
     );
     if (recentGreenRows.length === 0) return 0;
 

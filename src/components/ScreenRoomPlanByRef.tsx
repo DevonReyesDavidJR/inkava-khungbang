@@ -28,7 +28,9 @@ export function ScreenRoomPlanByRef({ plan, error, samples = [], historical = fa
         <p className="px-3 py-2 text-xs text-ink-muted">Chưa tìm thấy mã này trong {plan.sourceName}.</p>
       ) : (
         <div className="space-y-3 p-3">
-          <p className="break-words text-xs text-ink-muted">{plan.sourceName}</p>
+          <p className="break-words text-xs text-ink-muted">
+            {plan.sourceName} · Chỉ lấy dữ liệu khung đã chụp từ <strong>01/04/2026</strong> trở về sau (khung trước T4/2026 đã hủy).
+          </p>
           {matches > 0 && <p className="text-xs text-emerald-900">Dòng tô xanh trùng khách hàng, công nghệ và ngày cần mẫu.</p>}
           {(['NANG-LUC-CHUP-BANG', 'CANG_THEO_MA_HANG'] as const).map((sheet) => {
             const isPlan = sheet === 'NANG-LUC-CHUP-BANG';

@@ -422,6 +422,7 @@ function parseFlexibleDate(val: unknown): string {
 }
 
 const SCREEN_ROOM_SHEETS: ScreenRoomSheet[] = ['NANG-LUC-CHUP-BANG', 'CANG_THEO_MA_HANG'];
+export const SCREEN_ROOM_SHOT_MIN_DATE = '2026-04-01';
 
 function isGreenFillCell(cell?: import('xlsx').CellObject): boolean {
   const style = cell?.s as { patternType?: string; fgColor?: { rgb?: string }; bgColor?: { rgb?: string } } | undefined;
@@ -484,6 +485,17 @@ export async function parseScreenRoomWorkbook(file: File): Promise<ScreenRoomPla
       const ref = text('MA HANG');
       if (!ref || ref === '0' || /^(MA HANG|TONG|TONG CONG|TOTAL)$/.test(normalizeHeaderKey(ref))) continue;
       const isGreenShot = isPlan && (isGreenFillCell(getCell('MA HANG')) || isGreenFillCell(getCell(dateColumn)));
+      const rowDate = date(dateColumn);
+      const rowShotDate = isPlan ? (isGreenShot ? rowDate : '') : date('NGAY DA CHUP');
+      const effectiveShotDate = rowShotDate || (isGreenShot ? rowDate : '');
+      // Chỉ lấy các khung đã chụp từ T4/2026 (2026-04-01) trở về sau vì các khung trước đó đa số đã hủy
+      const isOldShotRow =
+        (isGreenShot || (!isPlan && Boolean(rowShotDate))) &&
+        /^\d{4}-\d{2}-\d{2}$/.test(effectiveShotDate) &&
+        effectiveShotDate < SCREEN_ROOM_SHOT_MIN_DATE;
+      if (isOldShotRow) continue;
+      // Bỏ qua các dòng cũ trước 01/04/2026 trên cả 2 sheet để tránh nhầm khung đã hủy
+      if (/^\d{4}-\d{2}-\d{2}$/.test(rowDate) && rowDate < SCREEN_ROOM_SHOT_MIN_DATE) continue;
       const rawStatus = text(statusColumn);
       rows.push({
         sheet: name,
@@ -497,9 +509,9 @@ export async function parseScreenRoomWorkbook(file: File): Promise<ScreenRoomPla
         groupSize: text('GROUP SIZE/SIZE'),
         frames: text('SO KHUNG'),
         detail: text('CHI TIET'),
-        date: date(dateColumn),
+        date: rowDate,
         neededDate: isPlan ? date('NGAY CAN') : '',
-        shotDate: isPlan ? (isGreenShot ? date(dateColumn) : '') : date('NGAY DA CHUP'),
+        shotDate: rowShotDate,
         status: rawStatus || (isGreenShot ? 'Đã chụp (tích xanh)' : ''),
         shotCompleted: isGreenShot || undefined,
       });
