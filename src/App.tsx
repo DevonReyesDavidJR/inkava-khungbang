@@ -7,6 +7,7 @@ import { AdHocModal } from './components/AdHocModal';
 import { ViewStage } from './components/ViewStage';
 import { LoginView } from './components/LoginView';
 import { getPermissions, NAV_TABS } from './auth/permissions';
+import { AutoSampleSync } from './components/AutoSampleSync';
 
 const WeekWorkView = lazy(() =>
   import('./components/WeekWorkView').then((m) => ({ default: m.WeekWorkView }))
@@ -113,6 +114,7 @@ const AppContent: React.FC = () => {
 
   return (
     <>
+      <AutoSampleSync />
       <Layout
         activeTab={activeTab}
         onChangeTab={handleNavigate}

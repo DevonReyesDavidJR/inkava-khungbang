@@ -50,19 +50,6 @@ export const REQUIRED_SAMPLE_COLUMNS = [
   'Mức ưu tiên',
 ] as const;
 
-export const INKAVA_MAU_COLUMNS = [
-  'NGÀY CẦN KHUNG',
-  'KHÁCH HÀNG',
-  'REF',
-  'SỐ KHUNG',
-  'CÔNG NGHỆ',
-  'KÍCH THƯỚC KHUNG',
-  'FILM',
-  'LỤA',
-  'TIÊU CHUẨN CHỤP',
-  'ĐỘ DÀY (um)',
-] as const;
-
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 export const MAX_SAMPLE_ROWS = 15000;
 

@@ -709,7 +709,9 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       if (!byStyle.length) return request;
       const currentTech = getKehoachTechnology(request.machine);
       const sameTech = currentTech ? byStyle.filter((entry) => entry.technology === currentTech) : [];
-      const chosen = sameTech.length ? sameTech : byStyle;
+      // Có công nghệ rõ thì chỉ lấy lịch cùng công nghệ, không mượn lịch của công nghệ khác.
+      const chosen = currentTech ? sameTech : byStyle;
+      if (!chosen.length) return request;
       const liveMachine = getKehoachPlannedMachineLabel(chosen);
       if (!liveMachine) return request;
       return {
@@ -732,9 +734,9 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     }
     const technology = getKehoachTechnology(request.machine);
     const sameTech = technology ? byStyle.filter((entry) => entry.technology === technology) : [];
-    const assignments = sameTech.length ? sameTech : byStyle;
+    const assignments = technology ? sameTech : byStyle;
     const first = assignments[0];
-    if (!first) return [];
+    if (!first) return request.type === 'SAN_XUAT' ? [] : [request];
     return [{
       ...request,
       styleCode: first.ref || request.styleCode,

@@ -295,6 +295,13 @@ async function initDatabase() {
       rows_by_ref_json TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS sample_file (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      file_name TEXT NOT NULL,
+      synced_at TEXT NOT NULL,
+      data BLOB NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS screen_room_sync (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       attempted_at TEXT NOT NULL,
@@ -920,8 +927,29 @@ const server = http.createServer(async (req, res) => {
       const last = db.prepare('SELECT attempted_at FROM screen_room_sync WHERE id = 1').get();
       const waitMs = last ? 60_000 - (Date.now() - Date.parse(last.attempted_at)) : 0;
       if (waitMs > 0) return sendJson(res, 429, { ok: false, error: `Vừa đồng bộ xong, thử lại sau ${Math.ceil(waitMs / 1000)} giây.` });
+      await syncSampleFileFromSharePoint();
       const error = await syncScreenRoomPlanFromSharePoint();
       return error ? sendJson(res, 502, { ok: false, error }) : sendJson(res, 200, { ok: true });
+    }
+
+    // File Phòng Mẫu đã tải về server: ?meta=1 chỉ trả tên và giờ cập nhật; không có meta thì trả file.
+    if (route === '/sharepoint/sample-file' && method === 'GET') {
+      const caller = authenticateRequest(req);
+      if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
+      const meta = url.searchParams.get('meta') === '1';
+      const row = meta
+        ? db.prepare('SELECT file_name, synced_at FROM sample_file WHERE id = 1').get()
+        : db.prepare('SELECT file_name, synced_at, data FROM sample_file WHERE id = 1').get();
+      if (!row) return sendJson(res, 404, { ok: false, error: 'Server chưa có file Phòng Mẫu.' });
+      if (meta) return sendJson(res, 200, { name: row.file_name, syncedAt: row.synced_at });
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': row.data.length,
+        'Cache-Control': 'no-store',
+        'X-Sp-File-Name': encodeURIComponent(row.file_name),
+        'Access-Control-Expose-Headers': 'X-Sp-File-Name',
+      });
+      return res.end(row.data);
     }
 
     if (route === '/sharepoint/screen-room-plan' && (method === 'GET' || method === 'PUT')) {
@@ -1216,11 +1244,33 @@ async function syncScreenRoomPlanFromSharePoint() {
   return error;
 }
 
+// File đề nghị khung bảng mẫu (Phòng Mẫu): server tải về và giữ bản mới nhất; trình duyệt tự đọc và nạp vào kế hoạch mẫu.
+let sampleSyncing = false;
+async function syncSampleFileFromSharePoint() {
+  const url = process.env.SHAREPOINT_MAU_URL ?? '';
+  if (!url || sampleSyncing) return;
+  sampleSyncing = true;
+  try {
+    const file = await getSharePointSourceFile({ url, source: 'phat-trien-mau' });
+    db.prepare('INSERT OR REPLACE INTO sample_file (id, file_name, synced_at, data) VALUES (1, ?, ?, ?)')
+      .run(file.name, new Date().toISOString(), file.buffer);
+  } catch (err) {
+    console.error('[sample-sync]', err instanceof Error ? err.message : err);
+  } finally {
+    sampleSyncing = false;
+  }
+}
+
 function startScreenRoomSync() {
-  if (!process.env.SHAREPOINT_PHONG_BANG_URL) return;
   const minutes = Math.max(1, Number(process.env.SCREEN_ROOM_SYNC_MINUTES) || 60);
-  void syncScreenRoomPlanFromSharePoint();
-  setInterval(() => void syncScreenRoomPlanFromSharePoint(), minutes * 60_000).unref();
+  if (process.env.SHAREPOINT_PHONG_BANG_URL) {
+    void syncScreenRoomPlanFromSharePoint();
+    setInterval(() => void syncScreenRoomPlanFromSharePoint(), minutes * 60_000).unref();
+  }
+  if (process.env.SHAREPOINT_MAU_URL) {
+    void syncSampleFileFromSharePoint();
+    setInterval(() => void syncSampleFileFromSharePoint(), minutes * 60_000).unref();
+  }
 }
 
 initDatabase()

@@ -240,7 +240,6 @@ export interface KehoachDemandImport {
   season: string;
 }
 
-const KEHOACH_KHUNG_URL = 'https://kehoach.inkava.com.vn/api/public/khung';
 const KEHOACH_PROXY_PATH = '/api/kehoach/public/khung';
 export const KEHOACH_CAN_CHUP_URL = 'https://kehoach.inkava.com.vn/api/public/khung-can-chup';
 const KEHOACH_CAN_CHUP_PROXY_PATH = '/api/kehoach/public/khung-can-chup';
@@ -759,10 +758,6 @@ function getPlannedKehoachMachine(item: KhungCanChupItem, ref: string, season: s
   return planned?.machine ?? null;
 }
 
-export function isKehoachChecklistMissing(request: PrepRequest): boolean {
-  return request.id.startsWith('KCC-REQ:') && request.frameApprovalKeys?.length !== request.framesCount;
-}
-
 export function isKehoachFrameOutOfPlan(request: PrepRequest, assignments: KehoachScheduledAssignment[], stale: boolean): boolean {
   return request.id.startsWith('KCC-REQ:') && (stale || !assignments.some((entry) => entry.requestId === request.id));
 }
@@ -1084,27 +1079,6 @@ export function mapKhungCanChupToPrepRequests(resp: KhungCanChupResponse): {
   return { pendingRequests, completedIds };
 }
 
-export function getKehoachApiLink(ref: string, season: string): string {
-  const url = new URL(KEHOACH_KHUNG_URL);
-  url.search = new URLSearchParams({ ref, season }).toString();
-  return url.href;
-}
-
-export function parseKehoachLookup(value: string): { ref: string; season?: string } {
-  const input = value.trim();
-  if (!input.includes('://') && !input.startsWith('/')) return { ref: input };
-
-  const proxyUrl = input === KEHOACH_PROXY_PATH || input.startsWith(`${KEHOACH_PROXY_PATH}?`);
-  const url = proxyUrl ? new URL(input, KEHOACH_KHUNG_URL) : new URL(input);
-  if (!proxyUrl && `${url.origin}${url.pathname}` !== KEHOACH_KHUNG_URL) {
-    throw new Error('Dùng URL tra cứu bộ khung tại kehoach.inkava.com.vn.');
-  }
-  return {
-    ref: url.searchParams.get('ref')?.trim() ?? '',
-    season: url.searchParams.get('season')?.trim() || undefined,
-  };
-}
-
 export async function fetchKhungByRef(
   ref: string,
   season?: string,
@@ -1168,78 +1142,6 @@ export async function fetchKhungByRef(
     window.clearTimeout(timer);
     signal?.removeEventListener('abort', abort);
   }
-}
-
-export function extractMachineFrameEntries(
-  row: KehoachKhungRow,
-  machines: Record<keyof KehoachKhungMachineMap, string>
-): string[] {
-  const entries: string[] = [];
-  (Object.keys(machines) as (keyof KehoachKhungMachineMap)[]).forEach((key) => {
-    const val = row.khung[key];
-    if (val && String(val).trim() !== '') {
-      entries.push(`${machines[key]}: ${String(val).trim()}`);
-    }
-  });
-  return entries;
-}
-
-export function mapKehoachResponseToDemandOrders(resp: KehoachKhungResponse): KehoachDemandImport[] {
-  return resp.items.map((item) => {
-    const machineNames = new Set<string>();
-    const groupSizes: GroupSizeDemand[] = item.sizeGroups.map((sg) => {
-      const layers: string[] = [];
-      sg.khung.forEach((kRow) => {
-        const entries = extractMachineFrameEntries(kRow, resp.machines);
-        entries.forEach((e) => {
-          const [mLabel] = e.split(':');
-          if (mLabel) machineNames.add(mLabel.trim());
-        });
-        if (entries.length > 0) {
-          layers.push(`${item.print} (${item.than}) · ${entries.join(' / ')}${kRow.note ? ` (${kRow.note})` : ''}`);
-        }
-      });
-
-      const finalLayers =
-        layers.length > 0 ? layers : [`${item.print} (${item.than}) · Chưa gắn mã khung`];
-
-      return {
-        id: `API-GS-${sg.groupSizeId}`,
-        groupSize: `GS (${sg.groupSize})`,
-        framesRequired: layers.length,
-        colorLayers: finalLayers,
-        inspectionStatus: 'CHUA_KIEM',
-        framesToPrep: 0,
-        inspectionNote: `Đồng bộ API kehoach.inkava.com.vn (syncRun #${resp.syncRun}, ${resp.asOf})`,
-      };
-    });
-
-    const machineSummary =
-      machineNames.size > 0 ? Array.from(machineNames).join(' / ') : 'Chưa gán máy';
-
-    const key = [item.ref, item.season, item.color, item.printId].map(encodeURIComponent).join(':');
-    return {
-      legacyId: `API-${item.ref}-${item.color}-${item.printId}`,
-      season: item.season,
-      order: {
-        id: `API-V2:${key}`,
-        styleCode: item.ref,
-        poNumber: `Model ${item.color}`,
-        customer: `${item.customer} · ${item.season}`,
-        artworkCode: `${item.print} (${item.than})`,
-        artworkVersion: `${item.season} · API #${resp.syncRun}`,
-        artworkLocked: false,
-        artworkLockDate: '',
-        machine: machineSummary,
-        parallelMachines: false,
-        productionDate: '',
-        productionTime: '',
-        neededDate: '',
-        type: 'SAN_XUAT',
-        groupSizes,
-      },
-    };
-  });
 }
 
 export function getNewKehoachDemandOrders(

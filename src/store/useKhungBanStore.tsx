@@ -209,7 +209,7 @@ interface KhungBanContextValue extends KhungBanState {
   decideOkDisposal: (disposalId: string, decision: OkReorderDecision, keepUntilDate?: string, note?: string) => void;
   executeDisposalByWarehouse: (disposalId: string, note?: string) => void;
   // F-KB-01 Sample upload & live API sync
-  importSampleRows: (rows: SampleExcelRow[], format: SampleParseMeta['format'], viaApi: boolean) => { count: number; frames: number };
+  importSampleRows: (rows: SampleExcelRow[], format: SampleParseMeta['format'], viaApi: boolean, auto?: boolean) => { count: number; frames: number };
   importDemandOrdersFromApi: (imports: KehoachDemandImport[], sourceLabel?: string) => number;
   saveImportSourceUrl: (source: ImportSource, url: string) => void;
   reconcileScreenRoomShotRows: (rows: ScreenRoomPlanRow[]) => number;
@@ -362,6 +362,12 @@ function getDayLoadSummaries(
       overtimeApproved: day.overtimeApproved,
     };
   });
+}
+
+function stableHash(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i += 1) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+  return h.toString(36).toUpperCase();
 }
 
 function getNewSampleRows(requests: PrepRequest[], rows: SampleExcelRow[], format: SampleParseMeta['format']) {
@@ -547,7 +553,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           });
 
           // Keep 1-to-1 sync with Planning API: any KCC-REQ actively scheduled by Planning API
-          // goes straight onto its exact API date (never pushed 4 days later by suggestPrepSchedule).
+          // goes straight onto its exact API date.
           const assignedFrameIds = new Set(assignments.flatMap((assignment) => assignment.requestId ? [assignment.requestId] : []));
           const apiPlacedReqs: PrepRequest[] = combinedReqs.map((r) => {
             if (!r.id.startsWith('KCC-REQ:') || !assignedFrameIds.has(r.id) || r.status === 'DA_XONG') return r;
@@ -1568,18 +1574,21 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
-  const importSampleRows: KhungBanContextValue['importSampleRows'] = (rows, format, viaApi) => {
-    if (!getPermissions(state.currentRole).canUploadSample) return { count: 0, frames: 0 };
+  const importSampleRows: KhungBanContextValue['importSampleRows'] = (rows, format, viaApi, auto = false) => {
+    // auto = hệ thống tự nạp từ file Phòng Mẫu trên server: không cần quyền nạp tay, id theo nội dung để nhiều máy nạp cùng lúc không bị trùng.
+    if (!auto && !getPermissions(state.currentRole).canUploadSample) return { count: 0, frames: 0 };
     const additions = getNewSampleRows(state.requests, rows, format);
     if (additions.length === 0) return { count: 0, frames: 0 };
 
     setState((prev) => {
-      if (!getPermissions(prev.currentRole).canUploadSample) return prev;
+      if (!auto && !getPermissions(prev.currentRole).canUploadSample) return prev;
       const newRows = getNewSampleRows(prev.requests, rows, format);
       if (newRows.length === 0) return prev;
       const importId = Date.now().toString(36);
       const newReqs: PrepRequest[] = newRows.map((row, i) => ({
-        id: `MAU-${importId}-${i + 1}`,
+        id: auto
+          ? `MAU-AUTO-${stableHash(JSON.stringify([row.maMau, row.khachHang, row.ngayCanMau, row.congNghe || 'Bàn mẫu'].map((v) => String(v).trim().toUpperCase())))}`
+          : `MAU-${importId}-${i + 1}`,
         styleCode: row.maMau,
         poNumber: `MẪU-${row.khachHang.slice(0, 3).toUpperCase()}`,
         customer: row.khachHang,
