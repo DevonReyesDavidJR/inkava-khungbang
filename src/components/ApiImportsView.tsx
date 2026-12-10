@@ -90,14 +90,14 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
             <Key size={18} weight="bold" aria-hidden="true" />
           </div>
           <div>
-            <h2 className="text-base font-bold text-ink-charcoal">Khóa API Kế Hoạch (Bảo mật phía server)</h2>
+            <h2 className="text-base font-semibold text-ink-charcoal">Khóa API Kế Hoạch (Bảo mật phía server)</h2>
             <p className="text-xs text-ink-muted">
               Khóa được lưu và gắn trực tiếp trên server (không nhúng vào JS trình duyệt, không lưu localStorage).
             </p>
           </div>
         </div>
         {status.configured ? (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-900">
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-900">
             <CheckCircle size={13} weight="fill" aria-hidden="true" />
             Đã khóa · {status.maskedKey}
           </span>
@@ -175,7 +175,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
             <button
               type="submit"
               disabled={saving || !draftKey.trim()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-ink-cobalt px-4 text-xs font-bold text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-ink-cobalt px-4 text-xs font-semibold text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
             >
               <Key size={14} weight="bold" aria-hidden="true" />
               {saving ? 'Đang lưu...' : 'Lưu khóa lên server'}
@@ -293,7 +293,7 @@ function SharePointLinkInput({
         <button
           type="submit"
           disabled={isBusy || draftUrl === savedUrl}
-          className="min-h-10 rounded-lg border border-ink-border bg-white px-4 text-xs font-bold text-ink-charcoal hover:bg-ink-well disabled:opacity-45"
+          className="min-h-10 rounded-lg border border-ink-border bg-white px-4 text-xs font-semibold text-ink-charcoal hover:bg-ink-well disabled:opacity-45"
         >
           Lưu <span className="sr-only">link SharePoint {label}</span>
         </button>
@@ -301,7 +301,7 @@ function SharePointLinkInput({
           type="button"
           disabled={isBusy || (!useServerDefault && !draftUrl.trim())}
           onClick={() => void handleSyncClick()}
-          className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-3.5 text-xs font-bold text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
+          className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-3.5 text-xs font-semibold text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
         >
           <ArrowsClockwise size={15} className={isBusy ? 'animate-spin' : ''} aria-hidden="true" />
           {isBusy ? 'Đang đồng bộ...' : 'Đồng bộ ngay'}
@@ -376,7 +376,7 @@ export function ApiImportsView() {
     <div className="space-y-5">
       <div className="flex items-center gap-3">
         <FeatureIcon name="api" />
-        <h1 className="text-2xl font-bold tracking-tight text-ink-charcoal">API &amp; nhập dữ liệu</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-ink-charcoal">API &amp; nhập dữ liệu</h1>
       </div>
 
       {/* API Key Management */}
@@ -386,7 +386,7 @@ export function ApiImportsView() {
       <section className="space-y-3 rounded-xl border border-ink-cobalt/35 bg-white p-4 shadow-2xs">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-ink-charcoal">
+            <h2 className="flex items-center gap-2 text-base font-semibold text-ink-charcoal">
               <FeatureIcon name="production" size="section" />
               Đồng bộ tự động API Khung cần chụp (60 giây/lần)
             </h2>
@@ -427,7 +427,7 @@ export function ApiImportsView() {
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           <div className="rounded-lg border border-ink-border bg-ink-paper px-3 py-2">
             <div className="text-[11px] text-ink-muted">Phiên bản dữ liệu</div>
-            <div className="font-mono text-sm font-bold text-ink-charcoal">
+            <div className="font-mono text-sm font-semibold text-ink-charcoal">
               {realtimeSync.datasetVersion ? `v${realtimeSync.datasetVersion} (#${realtimeSync.syncRun ?? 0})` : 'Chưa đồng bộ'}
             </div>
           </div>
@@ -441,7 +441,7 @@ export function ApiImportsView() {
           </div>
           <div className="rounded-lg border border-ink-border bg-ink-paper px-3 py-2">
             <div className="text-[11px] text-ink-muted">Tổng khung / Chưa chụp</div>
-            <div className="font-mono text-sm font-bold text-ink-cobalt tabular-nums">
+            <div className="font-mono text-sm font-semibold text-ink-cobalt tabular-nums">
               {realtimeSync.totalItems} <span className="text-xs font-normal text-ink-muted">/</span>{' '}
               <span className="text-amber-800">{realtimeSync.chuaCount} chưa</span>
             </div>
@@ -469,7 +469,7 @@ export function ApiImportsView() {
 
       <section className="space-y-3 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
         <div>
-          <h2 className="flex items-center gap-2 text-base font-bold text-ink-charcoal">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-ink-charcoal">
             <FeatureIcon name="frames" size="section" />
             Kế hoạch chụp khung Phòng Bảng
           </h2>

@@ -153,7 +153,7 @@ export const TechLoadBar: React.FC<TechLoadBarProps> = ({
 
       {/* Clean Tabular Percentage Readout */}
       <span
-        className={`inline-flex w-12 shrink-0 items-center justify-center rounded-lg py-0.5 font-mono text-xs font-bold tabular-nums ${
+        className={`inline-flex w-12 shrink-0 items-center justify-center rounded-lg py-0.5 font-mono text-xs font-semibold tabular-nums ${
           isOver
             ? 'bg-red-600 text-white'
             : utilizationPct >= 90
@@ -178,7 +178,7 @@ export const TechLoadBar: React.FC<TechLoadBarProps> = ({
           <div className="flex items-center justify-between border-b border-slate-800 pb-2 mb-2">
             <span className="font-semibold text-white">{dayLabel || 'Chi tiết tải'}</span>
             <span
-              className={`rounded-lg px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+              className={`rounded-lg px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
                 isOver ? 'bg-red-600 text-white' : 'bg-emerald-600/25 text-emerald-300'
               }`}
             >
@@ -200,7 +200,7 @@ export const TechLoadBar: React.FC<TechLoadBarProps> = ({
               <span className="inline-flex items-center gap-1.5 font-sans text-slate-300">
                 <span className="h-2 w-2 bg-amber-400" /> Mẫu
                 {sampleCap !== undefined && mau > sampleCap && (
-                  <span className="text-[10px] font-bold text-amber-400">(vượt {sampleCap})</span>
+                  <span className="text-[11px] font-semibold text-amber-400">(vượt {sampleCap})</span>
                 )}
               </span>
               <span className="font-semibold text-white">
@@ -222,7 +222,7 @@ export const TechLoadBar: React.FC<TechLoadBarProps> = ({
             <span className="text-slate-400">
               Mốc 100%: <strong className="font-mono text-white">{capacity}</strong> khung
             </span>
-            <span className={`font-mono font-bold ${isOver ? 'text-red-400' : 'text-sky-400'}`}>
+            <span className={`font-mono font-semibold ${isOver ? 'text-red-400' : 'text-sky-400'}`}>
               {total}/{capacity}
             </span>
           </div>

@@ -14,7 +14,7 @@ export function ScreenRoomPlanByRef({ plan, error, samples = [], historical = fa
 
   return (
     <details open={samples.length > 0} className="rounded-lg border border-ink-border bg-white">
-      <summary className="cursor-pointer rounded-lg bg-ink-well px-3 py-2 text-sm font-bold text-ink-charcoal">
+      <summary className="cursor-pointer rounded-lg bg-ink-well px-3 py-2 text-sm font-semibold text-ink-charcoal">
         {historical ? 'Đối chiếu workbook Phòng Bảng' : 'Kế hoạch Phòng Bảng'}{plan?.sourceName && ` · ${rows.length} dòng`}
         {matches > 0 && <span className="ml-2 text-xs font-semibold text-emerald-800">{matches} dòng trùng thông tin mẫu</span>}
       </summary>
@@ -43,10 +43,10 @@ export function ScreenRoomPlanByRef({ plan, error, samples = [], historical = fa
               isPlan ? 'Ngày chụp' : 'Ngày', isPlan ? 'Ngày cần' : 'Ngày đã chụp', isPlan ? 'Trạng thái / File mềm' : 'Tình trạng', 'Chi tiết'];
             return (
               <section key={sheet}>
-                <h3 className="mb-1.5 flex flex-wrap items-center gap-2 text-xs font-bold text-ink-charcoal">
+                <h3 className="mb-1.5 flex flex-wrap items-center gap-2 text-xs font-semibold text-ink-charcoal">
                   <span>{label} · {sheetRows.length} dòng</span>
                   {shotGreenCount > 0 && (
-                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-900">
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">
                       ✓ {shotGreenCount} dòng đã chụp (tích xanh)
                     </span>
                   )}
@@ -59,7 +59,7 @@ export function ScreenRoomPlanByRef({ plan, error, samples = [], historical = fa
                     <tbody className="divide-y divide-ink-border">
                       {sheetRows.map(({ row, matchesSample }) => {
                         const statusCell = row.shotCompleted ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white">
                             ✓ Đã chụp{row.status && !row.status.startsWith('Đã chụp') ? ` · ${row.status}` : ''}
                           </span>
                         ) : (

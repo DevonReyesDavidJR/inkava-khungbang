@@ -173,7 +173,7 @@ export const AccountsView: React.FC = () => {
         <div className="flex items-center gap-3">
           <FeatureIcon name="accounts" />
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink-charcoal">
+            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-ink-charcoal">
               Quản lý tài khoản &amp; phân quyền
             </h1>
             <p className="mt-0.5 text-sm text-ink-muted">
@@ -215,7 +215,7 @@ export const AccountsView: React.FC = () => {
       {createOpen && (
         <section className="ink-panel-in rounded-lg border border-ink-border bg-white p-4 sm:p-5">
           <div className="mb-3 flex items-center justify-between border-b border-ink-border pb-2.5">
-            <h2 className="text-sm font-bold text-ink-charcoal">Tạo tài khoản theo mã nhân viên</h2>
+            <h2 className="text-sm font-semibold text-ink-charcoal">Tạo tài khoản theo mã nhân viên</h2>
             <button
               type="button"
               onClick={() => setCreateOpen(false)}
@@ -325,23 +325,23 @@ export const AccountsView: React.FC = () => {
       <section className="grid grid-cols-2 divide-x divide-y divide-ink-border rounded-lg border border-ink-border bg-white sm:grid-cols-4 sm:divide-y-0">
         <div className="border-t-2 border-t-ink-cobalt p-4">
           <div className="text-xs font-medium text-ink-muted">Tổng tài khoản</div>
-          <div className="mt-1 font-mono text-2xl font-bold text-ink-charcoal tabular-nums">{accounts.length}</div>
+          <div className="mt-1 font-mono text-2xl font-semibold text-ink-charcoal tabular-nums">{accounts.length}</div>
         </div>
         <div className="border-t-2 border-t-emerald-600 p-4">
           <div className="text-xs font-medium text-ink-muted">Đang hoạt động</div>
-          <div className="mt-1 font-mono text-2xl font-bold text-emerald-800 tabular-nums">
+          <div className="mt-1 font-mono text-2xl font-semibold text-emerald-800 tabular-nums">
             {accounts.filter((a) => a.active).length}
           </div>
         </div>
         <div className="border-t-2 border-t-amber-500 p-4">
           <div className="text-xs font-medium text-ink-muted">Phân quyền tùy chỉnh</div>
-          <div className="mt-1 font-mono text-2xl font-bold text-amber-900 tabular-nums">
+          <div className="mt-1 font-mono text-2xl font-semibold text-amber-900 tabular-nums">
             {accounts.filter((a) => Boolean(a.customPermissions)).length}
           </div>
         </div>
         <div className="border-t-2 border-t-zinc-800 p-4">
           <div className="text-xs font-medium text-ink-muted">Đã tạm khóa</div>
-          <div className="mt-1 font-mono text-2xl font-bold text-red-700 tabular-nums">
+          <div className="mt-1 font-mono text-2xl font-semibold text-red-700 tabular-nums">
             {accounts.filter((a) => !a.active).length}
           </div>
         </div>
@@ -350,7 +350,7 @@ export const AccountsView: React.FC = () => {
       {/* Accounts Table */}
       <section className="rounded-lg border border-ink-border bg-white overflow-hidden">
         <div className="border-b border-ink-border px-4 py-3">
-          <h2 className="text-sm font-bold text-ink-charcoal">
+          <h2 className="text-sm font-semibold text-ink-charcoal">
             Danh sách tài khoản các bộ phận ({accounts.length})
           </h2>
         </div>
@@ -365,9 +365,9 @@ export const AccountsView: React.FC = () => {
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono text-sm font-bold text-ink-charcoal">{acc.username}</span>
+                      <span className="font-mono text-sm font-semibold text-ink-charcoal">{acc.username}</span>
                       {acc.isRootAdmin && (
-                        <span className="rounded-lg bg-ink-cobalt px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        <span className="rounded-lg bg-ink-cobalt px-1.5 py-0.5 text-[11px] font-semibold text-white">
                           Cấp cao nhất
                         </span>
                       )}
@@ -454,14 +454,14 @@ export const AccountsView: React.FC = () => {
                   <tr key={acc.id} className={!acc.active ? 'bg-slate-50 opacity-75' : 'hover:bg-ink-paper/50'}>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-ink-charcoal">{acc.username}</span>
+                        <span className="font-mono font-semibold text-ink-charcoal">{acc.username}</span>
                         {acc.isRootAdmin && (
-                          <span className="rounded-lg bg-ink-cobalt px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          <span className="rounded-lg bg-ink-cobalt px-1.5 py-0.5 text-[11px] font-semibold text-white">
                             Cấp cao nhất
                           </span>
                         )}
                         {isSelf && !acc.isRootAdmin && (
-                          <span className="rounded-lg bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-900">
+                          <span className="rounded-lg bg-sky-100 px-1.5 py-0.5 text-[11px] font-semibold text-sky-900">
                             Đang dùng
                           </span>
                         )}
@@ -564,7 +564,7 @@ export const AccountsView: React.FC = () => {
           <div className="ink-modal-in flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-ink-border bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-ink-border bg-tech-bar px-4 py-3 text-white">
               <div>
-                <h2 id="perm-modal-title" className="text-sm font-bold">
+                <h2 id="perm-modal-title" className="text-sm font-semibold">
                   Phân quyền tài khoản: <span className="font-mono text-sky-400">{editingAccount.username}</span>
                 </h2>
                 <p className="text-xs text-slate-300">
@@ -633,7 +633,7 @@ export const AccountsView: React.FC = () => {
                 <>
                   <div className="rounded-lg border border-ink-border p-3 space-y-2.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-ink-charcoal">Màn hình được phép truy cập</span>
+                      <span className="text-xs font-semibold text-ink-charcoal">Màn hình được phép truy cập</span>
                       <button
                         type="button"
                         onClick={() => applyRolePresetToEditor(editRole)}
@@ -674,7 +674,7 @@ export const AccountsView: React.FC = () => {
                   </div>
 
                   <div className="rounded-lg border border-ink-border p-3 space-y-2.5">
-                    <div className="text-xs font-bold text-ink-charcoal">Quyền thao tác nghiệp vụ</div>
+                    <div className="text-xs font-semibold text-ink-charcoal">Quyền thao tác nghiệp vụ</div>
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {PERMISSION_FLAGS.map((flag) => {
                         const checked = Boolean(editFlags[flag.key]);
@@ -734,7 +734,7 @@ export const AccountsView: React.FC = () => {
             className="ink-modal-in w-full max-w-sm overflow-hidden rounded-2xl border border-ink-border bg-white shadow-2xl"
           >
             <div className="border-b border-ink-border bg-ink-paper px-4 py-3">
-              <h2 id="reset-pwd-title" className="text-sm font-bold text-ink-charcoal">
+              <h2 id="reset-pwd-title" className="text-sm font-semibold text-ink-charcoal">
                 Đặt lại mật khẩu: <span className="font-mono text-ink-cobalt">{resetPwdTarget.username}</span>
               </h2>
             </div>

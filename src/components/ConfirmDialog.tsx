@@ -48,7 +48,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
               className={danger ? 'shrink-0 text-red-700' : 'shrink-0 text-amber-700'}
               aria-hidden="true"
             />
-            <h2 id="confirm-dialog-title" className="text-sm font-bold text-ink-charcoal">
+            <h2 id="confirm-dialog-title" className="text-sm font-semibold text-ink-charcoal">
               {title}
             </h2>
           </div>

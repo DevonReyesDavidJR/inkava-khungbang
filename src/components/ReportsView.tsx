@@ -181,7 +181,7 @@ export const ReportsView: React.FC = () => {
       <div className="flex min-w-0 items-center gap-3">
         <FeatureIcon name="reports" />
         <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight text-ink-charcoal">
+          <h1 className="text-2xl font-semibold tracking-tight text-ink-charcoal">
             Báo cáo & lịch sử thay đổi
           </h1>
           <p className="mt-0.5 text-sm text-ink-muted">
@@ -194,7 +194,7 @@ export const ReportsView: React.FC = () => {
       <section className="rounded-lg border border-ink-border bg-white p-4 space-y-3.5">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="flex items-center gap-2 text-sm sm:text-base font-bold text-ink-charcoal">
+            <h2 className="flex items-center gap-2 text-sm sm:text-base font-semibold text-ink-charcoal">
               <FileXls size={18} weight="fill" className="text-emerald-700" aria-hidden="true" />
               Xuất báo cáo Excel từ cơ sở dữ liệu
             </h2>
@@ -357,14 +357,14 @@ export const ReportsView: React.FC = () => {
         <div className="flex min-h-[96px] flex-col justify-between border-t-2 border-t-sky-500 p-4">
           <div className="text-xs font-medium text-ink-muted">Tỷ lệ dùng năng lực (TB 5 ngày)</div>
           <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-bold leading-none text-ink-cobalt tabular-nums">{avgUtilization}%</span>
+            <span className="font-mono text-2xl font-semibold leading-none text-ink-cobalt tabular-nums">{avgUtilization}%</span>
             <span className="text-xs text-ink-muted">mục tiêu 85-95%</span>
           </div>
         </div>
         <div className="flex min-h-[96px] flex-col justify-between border-t-2 border-t-emerald-600 p-4">
           <div className="text-xs font-medium text-ink-muted">Phiếu đã hoàn tất</div>
           <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-bold leading-none text-emerald-800 tabular-nums">
+            <span className="font-mono text-2xl font-semibold leading-none text-emerald-800 tabular-nums">
               {requests.filter((r) => r.status === 'DA_XONG').length}
             </span>
             <span className="text-xs text-ink-muted">trên {requests.length} phiếu</span>
@@ -373,7 +373,7 @@ export const ReportsView: React.FC = () => {
         <div className="flex min-h-[96px] flex-col justify-between border-t-2 border-t-red-600 p-4">
           <div className="text-xs font-medium text-ink-muted">Yêu cầu đột xuất</div>
           <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-bold leading-none text-red-700 tabular-nums">{adHocReqs.length}</span>
+            <span className="font-mono text-2xl font-semibold leading-none text-red-700 tabular-nums">{adHocReqs.length}</span>
             <span className="text-xs text-ink-muted">
               ({adHocReqs.filter((r) => r.urgent).length} phiếu khẩn)
             </span>
@@ -382,7 +382,7 @@ export const ReportsView: React.FC = () => {
         <div className="flex min-h-[96px] flex-col justify-between border-t-2 border-t-zinc-800 p-4">
           <div className="text-xs font-medium text-ink-muted">Hủy khung OK</div>
           <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-bold leading-none text-ink-charcoal tabular-nums">
+            <span className="font-mono text-2xl font-semibold leading-none text-ink-charcoal tabular-nums">
               {okDisposalsApproved}
             </span>
             <span className="text-xs text-ink-muted">
@@ -395,7 +395,7 @@ export const ReportsView: React.FC = () => {
       {/* Visual Breakdown Row */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <section className="rounded-lg border border-ink-border bg-white p-4 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-bold text-ink-charcoal">
+          <div className="flex items-center gap-2 text-sm font-semibold text-ink-charcoal">
             <ChartBar size={18} weight="fill" className="text-ink-cobalt" aria-hidden="true" />
             Mức sử dụng năng lực theo ngày
           </div>
@@ -404,7 +404,7 @@ export const ReportsView: React.FC = () => {
               <div key={d.date} className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-ink-charcoal">{d.label}</span>
-                  <span className="font-mono font-bold text-ink-charcoal tabular-nums">
+                  <span className="font-mono font-semibold text-ink-charcoal tabular-nums">
                     {d.total}/{d.capacity} khung
                   </span>
                 </div>
@@ -424,7 +424,7 @@ export const ReportsView: React.FC = () => {
 
         <section className="rounded-lg border border-ink-border bg-white p-4 space-y-4">
           <div>
-            <div className="flex items-center gap-2 text-sm font-bold text-ink-charcoal mb-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-ink-charcoal mb-2">
               <Siren size={18} weight="fill" className="text-red-700" aria-hidden="true" />
               Yêu cầu đột xuất theo lý do
             </div>
@@ -432,32 +432,32 @@ export const ReportsView: React.FC = () => {
               {Object.entries(adHocByReason).map(([reason, count]) => (
                 <div key={reason} className="flex items-center justify-between rounded-lg bg-ink-paper px-3 py-2 text-xs">
                   <span className="font-medium text-ink-charcoal">{reason}</span>
-                  <span className="font-mono font-bold text-red-700 tabular-nums">{count} lần</span>
+                  <span className="font-mono font-semibold text-red-700 tabular-nums">{count} lần</span>
                 </div>
               ))}
             </div>
           </div>
 
           <div className="border-t border-ink-border pt-3">
-            <div className="flex items-center gap-2 text-sm font-bold text-ink-charcoal mb-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-ink-charcoal mb-2">
               <ShieldCheck size={18} weight="fill" className="text-emerald-700" aria-hidden="true" />
               Tổng hợp hủy khung ({totalDisposals} phiếu)
             </div>
             <div className="grid grid-cols-3 divide-x divide-ink-border rounded-lg border border-ink-border bg-ink-paper text-center text-xs">
               <div className="p-2.5">
-                <div className="font-mono text-lg font-bold text-red-700 tabular-nums">
+                <div className="font-mono text-lg font-semibold text-red-700 tabular-nums">
                   {disposals.filter((d) => d.condition === 'NG').length}
                 </div>
                 <div className="text-ink-muted">Khung NG</div>
               </div>
               <div className="p-2.5">
-                <div className="font-mono text-lg font-bold text-amber-900 tabular-nums">
+                <div className="font-mono text-lg font-semibold text-amber-900 tabular-nums">
                   {disposals.filter((d) => d.condition === 'OK').length}
                 </div>
                 <div className="text-ink-muted">Khung OK</div>
               </div>
               <div className="p-2.5">
-                <div className="font-mono text-lg font-bold text-emerald-800 tabular-nums">
+                <div className="font-mono text-lg font-semibold text-emerald-800 tabular-nums">
                   {disposals.filter((d) => d.status === 'DA_HUY').length}
                 </div>
                 <div className="text-ink-muted">Đã gỡ bản</div>
@@ -472,7 +472,7 @@ export const ReportsView: React.FC = () => {
         <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
           <div className="flex items-center gap-2">
             <ClockCounterClockwise size={18} weight="bold" className="text-ink-cobalt" aria-hidden="true" />
-            <h2 className="text-sm font-bold text-ink-charcoal">
+            <h2 className="text-sm font-semibold text-ink-charcoal">
               Nhật ký thay đổi & lịch sử kiểm tra (lưu tối thiểu 24 tháng, không xóa cứng)
             </h2>
           </div>

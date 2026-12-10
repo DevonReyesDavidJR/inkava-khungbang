@@ -18,7 +18,7 @@ export const EmptyFrameIllustration: React.FC<{ compact?: boolean }> = ({ compac
         <line x1="36" y1="32" x2="60" y2="32" stroke="currentColor" strokeOpacity="0.2" strokeWidth="1" />
         <circle cx="48" cy="32" r="5" stroke="currentColor" strokeOpacity="0.24" strokeWidth="1" />
         {/* Gentle standby pass indicating empty queue waiting for frames */}
-        <rect x="17" y="16" width="8" height="32" rx="1" fill="#0ea5e9" fillOpacity="0.24" className="ink-empty-scan-bar" />
+        <rect x="17" y="16" width="8" height="32" rx="1" fill="#0ea5e9" fillOpacity="0.24" />
       </svg>
     </div>
   );

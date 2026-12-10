@@ -2,6 +2,7 @@ const iconSources = {
   dashboard: '/assets/icons/dashboard.png',
   inspection: '/assets/icons/inspection.png',
   schedule: '/assets/icons/schedule.png',
+  week: '/assets/icons/schedule.png',
   disposal: '/assets/frame-recovery.png',
   reports: '/assets/icons/reports.png',
   api: '/assets/icons/api.png',

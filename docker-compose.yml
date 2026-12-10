@@ -12,6 +12,7 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:-}
       KEHOACH_API_KEY: ${KEHOACH_API_KEY:-}
       SHAREPOINT_PHONG_BANG_URL: ${SHAREPOINT_PHONG_BANG_URL:-}
+      SCREEN_ROOM_SYNC_MINUTES: ${SCREEN_ROOM_SYNC_MINUTES:-60}
     volumes:
       - ./server-data:/data
     restart: unless-stopped

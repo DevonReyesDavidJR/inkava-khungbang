@@ -267,7 +267,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
           <div className="flex items-center gap-2.5">
             <Siren size={20} weight="fill" className="shrink-0 text-red-600" aria-hidden="true" />
             <div>
-              <h2 id="adhoc-modal-title" className="text-base font-bold text-ink-charcoal">
+              <h2 id="adhoc-modal-title" className="text-base font-semibold text-ink-charcoal">
                 Đề nghị căng khung gấp
               </h2>
               <p className="text-xs text-ink-muted">
@@ -288,7 +288,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
         <form onSubmit={handleSubmit} className="max-h-[82vh] space-y-4 overflow-y-auto px-5 py-4">
           {/* Step 1: Choose Style Code */}
           <div className="space-y-2">
-            <label htmlFor="adhoc-style-search" className="block text-xs font-bold text-ink-charcoal">
+            <label htmlFor="adhoc-style-search" className="block text-xs font-semibold text-ink-charcoal">
               1. Chọn mã hàng *
             </label>
             <div className="relative">
@@ -323,7 +323,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
                             : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
                         }`}
                       >
-                        <span className="font-mono font-bold">{s.styleCode}</span>
+                        <span className="font-mono font-semibold">{s.styleCode}</span>
                         <span className={`ml-1.5 ${isPicked ? 'text-blue-100' : 'text-ink-muted'}`}>
                           ({s.techs.join(' + ')} · {s.totalFrames}k)
                         </span>
@@ -338,7 +338,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
                     <button
                       type="button"
                       onClick={() => handleSelectStyle(searchStyle.trim())}
-                      className="shrink-0 rounded-md bg-ink-cobalt px-2.5 py-1 text-xs font-bold text-white hover:bg-ink-cobalt-hover"
+                      className="shrink-0 rounded-md bg-ink-cobalt px-2.5 py-1 text-xs font-semibold text-white hover:bg-ink-cobalt-hover"
                     >
                       Dùng mã này
                     </button>
@@ -351,7 +351,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
           {/* Step 2: Select Frames to Re-stretch */}
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-ink-charcoal">
+              <span className="text-xs font-semibold text-ink-charcoal">
                 2. Chọn khung cần căng lại *
               </span>
               {activeStyle && styleFrames.length > 0 && (
@@ -395,13 +395,13 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
                       ) : (
                         <Square size={18} className="shrink-0 text-slate-400" aria-hidden="true" />
                       )}
-                      <span className="font-mono text-[11px] font-bold text-ink-muted w-6 shrink-0 tabular-nums">
+                      <span className="font-mono text-[11px] font-semibold text-ink-muted w-6 shrink-0 tabular-nums">
                         #{String(idx + 1).padStart(2, '0')}
                       </span>
                       <span className={`min-w-0 flex-1 break-words ${checked ? 'font-semibold' : 'font-medium'}`}>
                         {frame.label}
                       </span>
-                      <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                      <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
                         {frame.techLabel}
                       </span>
                     </button>
@@ -437,7 +437,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
                   value={manualCount}
                   onChange={(e) => setManualCount(Math.max(1, Number(e.target.value) || 1))}
                   aria-label="Số khung cần căng lại"
-                  className="h-10 rounded-lg border border-ink-border bg-white px-3 font-mono text-sm font-bold text-ink-charcoal"
+                  className="h-10 rounded-lg border border-ink-border bg-white px-3 font-mono text-sm font-semibold text-ink-charcoal"
                 />
               </div>
             )}
@@ -445,7 +445,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
 
           {/* Step 3: Select Reason */}
           <div className="space-y-2">
-            <span className="block text-xs font-bold text-ink-charcoal">3. Lý do căng gấp *</span>
+            <span className="block text-xs font-semibold text-ink-charcoal">3. Lý do căng gấp *</span>
             <div className="flex flex-wrap gap-1.5">
               {AD_HOC_REASONS.map((r) => (
                 <button
@@ -482,7 +482,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
             <button
               type="submit"
               disabled={!canSubmit}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-red-600 px-5 py-2 text-xs font-bold text-white transition-colors hover:bg-red-700 disabled:opacity-45"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-red-600 px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-red-700 disabled:opacity-45"
             >
               <CheckCircle size={16} weight="bold" aria-hidden="true" />
               Gửi đề nghị căng gấp{effectiveCount > 0 ? ` (${effectiveCount} khung)` : ''}

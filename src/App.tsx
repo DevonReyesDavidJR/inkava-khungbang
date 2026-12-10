@@ -8,6 +8,9 @@ import { ViewStage } from './components/ViewStage';
 import { LoginView } from './components/LoginView';
 import { getPermissions, NAV_TABS } from './auth/permissions';
 
+const WeekWorkView = lazy(() =>
+  import('./components/WeekWorkView').then((m) => ({ default: m.WeekWorkView }))
+);
 const InspectionView = lazy(() =>
   import('./components/InspectionView').then((m) => ({ default: m.InspectionView }))
 );
@@ -126,6 +129,9 @@ const AppContent: React.FC = () => {
                   if (perms.canCreateAdHoc) setAdHocOpen(true);
                 }}
               />
+            )}
+            {activeTab === 'week' && perms.allowedTabs.includes('week') && (
+              <WeekWorkView onNavigate={(tab) => handleNavigate(tab)} />
             )}
             {activeTab === 'inspection' && perms.allowedTabs.includes('inspection') && <InspectionView />}
             {activeTab === 'schedule' && perms.allowedTabs.includes('schedule') && (

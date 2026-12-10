@@ -201,7 +201,15 @@ export function buildRollingDays(startIso: string, count = 6): DayCapacityConfig
   return result;
 }
 
-export const TODAY = getVietnamDate();
+// Live binding: refreshed at midnight by the store so screens left open overnight roll over to the new day.
+export let TODAY = getVietnamDate();
+
+export function refreshToday(): boolean {
+  const next = getVietnamDate();
+  if (next === TODAY) return false;
+  TODAY = next;
+  return true;
+}
 
 export const ROLES: Record<UserRole, RoleMeta> = {
   CANH_KHUNG_LEAD: {

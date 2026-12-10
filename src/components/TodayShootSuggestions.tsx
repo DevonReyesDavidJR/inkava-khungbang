@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   Lightning,
   ListChecks,
-  CalendarCheck,
   ArrowsClockwise,
   CaretDown,
   CaretUp,
@@ -10,8 +9,7 @@ import {
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { formatVnDateFull, getMachineTechnology, TODAY } from '../data/seedData';
-import { getPermissions } from '../auth/permissions';
-import { getPrepPriority, getPrepTierLabel, suggestPrepSchedule } from '../utils/prepSchedule';
+import { getPrepPriority, getPrepTierLabel } from '../utils/prepSchedule';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { findKehoachAssignmentsForStyle, type KehoachScheduledAssignment } from '../services/kehoachApi';
 
@@ -22,23 +20,19 @@ interface TodayShootSuggestionsProps {
 
 export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ onOpenSchedule, onInspectStyle }) => {
   const {
-    currentRole,
     requests,
     dayLoadSummaries,
     realtimeSync,
     kehoachAssignments,
     triggerRealtimeSync,
-    applySuggestedSchedule,
   } = useKhungBan();
-
-  const perms = getPermissions(currentRole);
-  const canSchedule = perms.canSchedulePrep;
 
   const [expanded, setExpanded] = useState(false);
   const [techFilter, setTechFilter] = useState<string>('ALL');
   const [machineFilter, setMachineFilter] = useState<string>('ALL');
-  const [feedback, setFeedback] = useState<string | null>(null);
 
+  // TODAY đổi khi qua nửa đêm; lấy ra biến để các useMemo tính lại.
+  const today = TODAY;
   const todaySummary = dayLoadSummaries.find((d) => d.date === TODAY) ?? dayLoadSummaries[0];
   const todayCap = todaySummary?.capacity ?? 50;
   const planByRequest = useMemo(() => {
@@ -55,20 +49,13 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
   // Frames scheduled for TODAY (full day, no shift split)
   const todayPlanned = useMemo(() => {
     return requests
-      .filter((r) => !r.orderCancelled && r.status !== 'CHO_XEP' && r.plannedDate === TODAY)
+      .filter((r) => !r.orderCancelled && r.status !== 'CHO_XEP' && r.plannedDate === today)
       .sort((a, b) => {
-        const pA = getPrepPriority(a, TODAY);
-        const pB = getPrepPriority(b, TODAY);
+        const pA = getPrepPriority(a, today);
+        const pB = getPrepPriority(b, today);
         return pA - pB || (a.machine || '').localeCompare(b.machine || '') || a.styleCode.localeCompare(b.styleCode);
       });
-  }, [requests]);
-
-  // Any remaining waiting requests that can still fit in the 5-day horizon
-  const nextAutoPlan = useMemo(
-    () => suggestPrepSchedule(requests.filter((request) =>
-      !request.id.startsWith('KCC-REQ:') || (!realtimeSync.error && planByRequest.has(request.id))), dayLoadSummaries, TODAY),
-    [requests, dayLoadSummaries, realtimeSync.error, planByRequest]
-  );
+  }, [requests, today]);
 
   const totalTodayFrames = todayPlanned.reduce((s, r) => s + r.framesCount, 0);
   const doneTodayFrames = todayPlanned.reduce(
@@ -166,23 +153,13 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
 
   const visibleRows = expanded ? groupedToday : groupedToday.slice(0, 6);
 
-  const handleAutoScheduleRemaining = () => {
-    if (!canSchedule || nextAutoPlan.assignments.length === 0) return;
-    const ok = applySuggestedSchedule(nextAutoPlan.assignments, 'CA_1');
-    if (ok) {
-      setFeedback(
-        `Hệ thống đã tự động xếp thêm ${nextAutoPlan.assignments.length} phiếu vào lịch 5 ngày.`
-      );
-    }
-  };
-
   return (
     <section className="ink-card-lift min-w-0 max-w-full overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
       <div className="flex flex-col gap-3 border-b border-ink-border bg-white px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <ListChecks size={18} weight="bold" className="shrink-0 text-ink-cobalt" aria-hidden="true" />
-            <h2 className="text-sm sm:text-base font-bold text-ink-charcoal">
+            <h2 className="text-sm sm:text-base font-semibold text-ink-charcoal">
               Lịch chụp khung tự động hôm nay ({formatVnDateFull(TODAY)})
             </h2>
             {realtimeSync.datasetVersion && (
@@ -207,7 +184,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                 style={{ width: `${todayProgressPct}%` }}
               />
             </div>
-            <span className="shrink-0 font-mono text-[11px] font-bold text-ink-charcoal tabular-nums">
+            <span className="shrink-0 font-mono text-[11px] font-semibold text-ink-charcoal tabular-nums">
               {todayProgressPct}%
             </span>
           </div>
@@ -225,16 +202,6 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
             Làm mới API
           </button>
 
-          {canSchedule && nextAutoPlan.assignments.length > 0 && (
-            <button
-              type="button"
-              onClick={handleAutoScheduleRemaining}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-ink-cobalt px-3 text-xs font-semibold text-white hover:bg-ink-cobalt-hover"
-            >
-              <CalendarCheck size={15} weight="bold" aria-hidden="true" />
-              Tự động xếp thêm ({nextAutoPlan.assignments.length} phiếu)
-            </button>
-          )}
         </div>
       </div>
 
@@ -247,21 +214,6 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
         totalCount={totalTodayFrames}
         className="border-b border-ink-border bg-ink-paper/60 px-4 py-2.5"
       />
-
-      {nextAutoPlan.unassigned.length > 0 && (
-        <div className="border-b border-ink-border bg-ink-paper/70 px-3 py-2 text-xs font-medium text-amber-900 sm:px-4">
-          Còn <strong className="font-mono">{nextAutoPlan.unassigned.length}</strong> khung chờ ngoài năng lực 5 ngày (cân nhắc tăng ca).
-        </div>
-      )}
-
-      {feedback && (
-        <div
-          role="status"
-          className="border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-900"
-        >
-          {feedback}
-        </div>
-      )}
 
       {todayPlanned.length === 0 ? (
         <div className="px-4 py-5 text-center text-xs text-ink-muted">
@@ -292,7 +244,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-1.5">
                       {g.minPriority === 0 && (
-                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-red-700 px-1.5 py-0.5 text-[11px] font-semibold text-white">
                           <Lightning size={10} weight="fill" aria-hidden="true" /> Khẩn
                         </span>
                       )}
@@ -302,31 +254,31 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                           aria-label={`Xem chi tiết khung mã ${g.styleCode}`}
                           aria-haspopup="dialog"
                           onClick={() => onInspectStyle(g.styleCode)}
-                          className="truncate text-left font-mono text-xs font-bold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt"
+                          className="truncate text-left font-mono text-xs font-semibold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt"
                         >
                           {g.styleCode}
                         </button>
                       ) : (
-                        <span className="truncate font-mono text-xs font-bold text-ink-charcoal">{g.styleCode}</span>
+                        <span className="truncate font-mono text-xs font-semibold text-ink-charcoal">{g.styleCode}</span>
                       )}
-                      <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                      <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">
                         {g.machineTech}
                       </span>
-                      <span className="shrink-0 rounded-lg bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink-cobalt tabular-nums">
+                      <span className="shrink-0 rounded-lg bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-cobalt tabular-nums">
                         {g.totalFrames} khung
                       </span>
                     </div>
                     {(styleTechMap.get(g.styleCode)?.size ?? 0) > 1 && (
-                      <div className="inline-flex rounded-full bg-purple-100 px-2 py-0.5 text-[10px] font-bold text-purple-900">
+                      <div className="inline-flex rounded-full bg-purple-100 px-2 py-0.5 text-[11px] font-semibold text-purple-900">
                         Đa công nghệ: {Array.from(styleTechMap.get(g.styleCode) ?? []).join(' + ')}
                       </div>
                     )}
                     {allDone ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-900">
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-100 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-900">
                         <CheckCircle size={11} weight="fill" aria-hidden="true" /> Xong
                       </span>
                     ) : (
-                      <span className="shrink-0 rounded-lg bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-900">
+                      <span className="shrink-0 rounded-lg bg-sky-100 px-1.5 py-0.5 text-[11px] font-semibold text-sky-900">
                         {tier}
                       </span>
                     )}
@@ -335,7 +287,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                     {g.items.slice(0, 4).map((item) => (
                       <span
                         key={item.id}
-                        className={`max-w-full truncate rounded-lg px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                        className={`max-w-full truncate rounded-lg px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
                           item.status === 'DA_XONG'
                             ? 'bg-emerald-100 text-emerald-900'
                             : 'bg-ink-well text-ink-cobalt'
@@ -346,7 +298,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                       </span>
                     ))}
                     {g.items.length > 4 && (
-                      <span className="rounded-lg border border-ink-border bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink-muted">
+                      <span className="rounded-lg border border-ink-border bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-muted">
                         +{g.items.length - 4} khung
                       </span>
                     )}
@@ -397,7 +349,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                       <td className="px-3 py-2.5 align-middle">
                         <div className="flex flex-wrap items-center gap-1.5">
                           {g.minPriority === 0 && (
-                            <span className="inline-flex items-center gap-0.5 rounded-lg bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                            <span className="inline-flex items-center gap-0.5 rounded-lg bg-red-700 px-1.5 py-0.5 text-[11px] font-semibold text-white">
                               <Lightning size={10} weight="fill" aria-hidden="true" /> Khẩn
                             </span>
                           )}
@@ -407,25 +359,25 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
                               aria-label={`Xem chi tiết khung mã ${g.styleCode}`}
                               aria-haspopup="dialog"
                               onClick={() => onInspectStyle(g.styleCode)}
-                              className="text-left font-mono font-bold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt"
+                              className="text-left font-mono font-semibold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt"
                             >
                               {g.styleCode}
                             </button>
                           ) : (
-                            <span className="font-mono font-bold text-ink-charcoal">{g.styleCode}</span>
+                            <span className="font-mono font-semibold text-ink-charcoal">{g.styleCode}</span>
                           )}
-                          <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                          <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">
                             {g.machineTech}
                           </span>
                           {(styleTechMap.get(g.styleCode)?.size ?? 0) > 1 && (
                             <span
                               title={`Mã ${g.styleCode} có ${styleTechMap.get(g.styleCode)?.size} công nghệ in: ${Array.from(styleTechMap.get(g.styleCode) ?? []).join(', ')}`}
-                              className="rounded-full bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-purple-900"
+                              className="rounded-full bg-purple-100 px-1.5 py-0.5 text-[11px] font-semibold text-purple-900"
                             >
                               Đa công nghệ: {Array.from(styleTechMap.get(g.styleCode) ?? []).join(' + ')}
                             </span>
                           )}
-                          <span className="rounded-lg bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt tabular-nums">
+                          <span className="rounded-lg bg-ink-cobalt-soft px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-cobalt tabular-nums">
                             {g.totalFrames} khung
                           </span>
                         </div>

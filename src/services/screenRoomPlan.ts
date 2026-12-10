@@ -9,6 +9,8 @@ const PLAN_STORAGE_STORE = 'snapshots';
 export interface ScreenRoomPlanLookup {
   sourceName: string | null;
   syncedAt: string | null;
+  attemptedAt?: string | null;
+  syncError?: string | null;
   rows: ScreenRoomPlanRow[];
 }
 
@@ -88,4 +90,27 @@ export async function lookupScreenRoomPlan(ref: string, signal?: AbortSignal): P
   if (!plan) return { sourceName: null, syncedAt: null, rows: [] };
   const key = refKey(ref);
   return { ...plan, rows: plan.rows.filter((row) => refKey(row.ref) === key) };
+}
+
+/** Tra nhiều mã một lần (màn Việc tuần này). */
+export async function lookupScreenRoomPlans(refs: string[], signal?: AbortSignal): Promise<ScreenRoomPlanLookup> {
+  const unique = Array.from(new Set(refs.map(refKey))).filter(Boolean);
+  if (isServerApiMode()) {
+    const merged: ScreenRoomPlanLookup = { sourceName: null, syncedAt: null, rows: [] };
+    for (let i = 0; i < unique.length || i === 0; i += 100) {
+      const query = new URLSearchParams();
+      for (const ref of unique.slice(i, i + 100)) query.append('ref', ref);
+      if (!unique.length) return merged;
+      const result = await serverApiRequest<ScreenRoomPlanLookup>(`${PLAN_ENDPOINT}?${query}`, { signal });
+      if (!result.ok || !result.data) throw new Error(result.error || 'Không đọc được kế hoạch Phòng Bảng.');
+      const { rows, ...info } = result.data;
+      Object.assign(merged, info);
+      merged.rows.push(...rows);
+    }
+    return merged;
+  }
+  const plan = await readLocalPlan();
+  if (!plan) return { sourceName: null, syncedAt: null, rows: [] };
+  const keys = new Set(unique);
+  return { ...plan, rows: plan.rows.filter((row) => keys.has(refKey(row.ref))) };
 }

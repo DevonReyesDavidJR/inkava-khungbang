@@ -20,7 +20,7 @@ export function KehoachMachineSchedule({ assignments, search, from, to, lastSync
 
   return (
     <details open={Boolean(query)} className="rounded-xl border border-ink-border bg-white">
-      <summary className="cursor-pointer rounded-xl bg-ink-paper px-4 py-3 text-sm font-bold text-ink-charcoal">
+      <summary className="cursor-pointer rounded-xl bg-ink-paper px-4 py-3 text-sm font-semibold text-ink-charcoal">
         Lịch máy từ API Kế hoạch{lastSyncAt && ` · ${refs} mã hàng`}
       </summary>
       <div className="space-y-2 px-4 py-3">

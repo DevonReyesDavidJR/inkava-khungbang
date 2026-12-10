@@ -82,14 +82,14 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
         className="ink-modal-in flex max-h-[90dvh] w-full max-w-6xl flex-col overflow-hidden rounded-t-2xl border border-ink-border bg-white shadow-2xl sm:rounded-2xl"
       >
         <header className="flex flex-wrap items-center gap-3 border-b border-ink-border px-4 py-3 sm:px-5">
-          <h2 id={titleId} className="min-w-0 flex-1 break-words text-base font-bold text-ink-charcoal">
+          <h2 id={titleId} className="min-w-0 flex-1 break-words text-base font-semibold text-ink-charcoal">
             Danh sách khung mã <span className="font-mono">{styleCode}</span>
           </h2>
           <button type="button" aria-label="Đóng danh sách khung" onClick={onClose} className="order-last rounded-lg p-2 text-ink-muted hover:bg-ink-well hover:text-ink-charcoal">
             <X size={18} aria-hidden="true" />
           </button>
           {planConfirmed && lists.length > 0 && (
-            <button type="button" disabled={exporting} onClick={() => void exportForApproval()} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-ink-border px-3 text-xs font-bold text-ink-cobalt hover:bg-ink-cobalt-soft disabled:opacity-50">
+            <button type="button" disabled={exporting} onClick={() => void exportForApproval()} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-ink-border px-3 text-xs font-semibold text-ink-cobalt hover:bg-ink-cobalt-soft disabled:opacity-50">
               <FileXls size={16} aria-hidden="true" /> {exporting ? 'Đang xuất…' : 'Xuất Excel duyệt khung'}
             </button>
           )}
@@ -98,7 +98,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
         <div className="min-h-24 space-y-5 overflow-y-auto p-4 sm:p-5">
           {currentAssignments.length > 0 && (
             <div className="rounded-lg bg-ink-cobalt-soft px-3 py-2 text-xs text-ink-charcoal">
-              <p className="font-bold">{planConfirmed ? 'Máy đã xếp theo API Kế hoạch' : 'Máy ở lần đồng bộ API gần nhất'}</p>
+              <p className="font-semibold">{planConfirmed ? 'Máy đã xếp theo API Kế hoạch' : 'Máy ở lần đồng bộ API gần nhất'}</p>
               <p>{[...new Set(currentAssignments.map((assignment) => [assignment.ref, assignment.technologyLabel, assignment.machine, formatVnDateFull(assignment.day)].filter(Boolean).join(' · ')))].join(' / ')}</p>
             </div>
           )}
@@ -108,7 +108,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
           {error && (
             <div className="space-y-2">
               <p role="alert" className="text-sm text-red-800">Tra cứu bổ sung danh sách khung. {error}</p>
-              <button type="button" onClick={() => { setError(''); setAttempt(attempt + 1); }} className="min-h-9 rounded-lg border border-ink-border px-3 text-xs font-bold text-ink-cobalt hover:bg-ink-cobalt-soft">
+              <button type="button" onClick={() => { setError(''); setAttempt(attempt + 1); }} className="min-h-9 rounded-lg border border-ink-border px-3 text-xs font-semibold text-ink-cobalt hover:bg-ink-cobalt-soft">
                 Thử lại
               </button>
             </div>
@@ -123,24 +123,24 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
             const sizeSummary = formatKehoachSizeSummary(nhomSize, sizes);
             return (
             <section key={`${ref}:${technology}`} className="overflow-hidden rounded-lg border border-ink-border">
-              <h3 className="bg-ink-well px-3 py-2 text-xs font-bold text-ink-charcoal">
+              <h3 className="bg-ink-well px-3 py-2 text-xs font-semibold text-ink-charcoal">
                 {ref} · {label}
                 <span className="ml-2 font-medium text-ink-muted">{machines.join(', ') || 'Kế hoạch ghi theo công nghệ'}</span>
                 <span className="ml-2 text-ink-cobalt">
                   {framesToShoot !== null ? `${framesToShoot} khung cần chụp` : total > 0 ? `${total} khung theo công nghệ · Chưa rõ trạng thái chụp` : 'Chưa xác định được số khung cần chụp'}
                 </span>
                 {sizeSummary && (
-                  <span className="ml-2 rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-bold text-sky-900">
+                  <span className="ml-2 rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-900">
                     Size: {sizeSummary}
                   </span>
                 )}
                 {theoNhomSize && (
-                  <span className="ml-1.5 rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-bold text-indigo-900">
+                  <span className="ml-1.5 rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-900">
                     Theo nhóm size
                   </span>
                 )}
                 {angledFrames > 0 && (
-                  <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-950">
+                  <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-950">
                     {angledFrames} khung xéo
                   </span>
                 )}

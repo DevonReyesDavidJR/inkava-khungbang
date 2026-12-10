@@ -120,7 +120,7 @@ export function SampleFileImport({
   return (
     <section className="space-y-3 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
       <div>
-        <h2 className="flex items-center gap-2 text-base font-bold text-ink-charcoal">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-ink-charcoal">
           <FeatureIcon name="samples" size="section" />
           {title}
         </h2>
@@ -198,7 +198,7 @@ export function SampleFileImport({
 
       {result && !result.valid && (
         <div role="alert" className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-900">
-          <p className="font-bold">Cần kiểm tra {result.errors.length} lỗi trong file</p>
+          <p className="font-semibold">Cần kiểm tra {result.errors.length} lỗi trong file</p>
           <ul className="list-disc space-y-1 pl-4">
             {result.errors.slice(0, 10).map((error, index) => (
               <li key={index}>Dòng {error.row} · {error.column} · {error.message}</li>

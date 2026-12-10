@@ -1,7 +1,7 @@
 import type { AccountPermissionOverrides, UserRole } from '../types/khungban';
 import type { NavTab } from '../components/Layout';
 
-export const NAV_TABS: NavTab[] = ['dashboard', 'inspection', 'schedule', 'disposal', 'reports', 'api', 'accounts'];
+export const NAV_TABS: NavTab[] = ['dashboard', 'week', 'inspection', 'schedule', 'disposal', 'reports', 'api', 'accounts'];
 
 export interface RolePermissions {
   defaultTab: NavTab;
@@ -26,8 +26,8 @@ export interface RolePermissions {
 
 export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
   CANH_KHUNG_LEAD: {
-    defaultTab: 'dashboard',
-    allowedTabs: ['dashboard', 'schedule', 'disposal'],
+    defaultTab: 'week',
+    allowedTabs: ['week', 'dashboard', 'schedule', 'disposal'],
     canCreateAdHoc: false,
     canInspectWarehouse: false,
     canEditKhsx: false,
@@ -46,8 +46,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canManageAccounts: false,
   },
   SX_LEAD: {
-    defaultTab: 'inspection',
-    allowedTabs: ['inspection', 'schedule', 'disposal', 'dashboard'],
+    defaultTab: 'dashboard',
+    allowedTabs: ['inspection', 'week', 'schedule', 'disposal', 'dashboard'],
     canCreateAdHoc: true,
     canInspectWarehouse: true,
     canEditKhsx: false,
@@ -67,13 +67,13 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
   },
   PLANNER: {
     defaultTab: 'dashboard',
-    allowedTabs: ['dashboard', 'schedule', 'disposal'],
+    allowedTabs: ['dashboard', 'week', 'schedule', 'disposal'],
     canCreateAdHoc: true,
     canInspectWarehouse: false,
     canEditKhsx: false,
-    canSchedulePrep: true,
+    canSchedulePrep: false,
     canConfirmPrep: false,
-    canReschedulePlan: true,
+    canReschedulePlan: false,
     canApproveOvertime: false,
     canCreateDisposal: false,
     canApproveNgDisposal: false,
@@ -107,7 +107,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
   },
   MANAGER: {
     defaultTab: 'reports',
-    allowedTabs: ['reports', 'dashboard', 'schedule', 'disposal'],
+    allowedTabs: ['reports', 'dashboard', 'week', 'schedule', 'disposal'],
     canCreateAdHoc: false,
     canInspectWarehouse: false,
     canEditKhsx: false,

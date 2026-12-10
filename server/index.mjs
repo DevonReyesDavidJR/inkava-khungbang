@@ -3,7 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { handleSharePointFile } from './sharepoint.mjs';
+import { getSharePointSourceFile, handleSharePointFile } from './sharepoint.mjs';
+import { parseScreenRoomWorkbookData } from './screenRoomWorkbook.mjs';
 
 const PORT = Number(process.env.PORT || 8000);
 const DATA_DIR = path.resolve(process.env.DATA_DIR || './server-data');
@@ -292,6 +293,12 @@ async function initDatabase() {
       file_name TEXT NOT NULL,
       synced_at TEXT NOT NULL,
       rows_by_ref_json TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS screen_room_sync (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      attempted_at TEXT NOT NULL,
+      error TEXT
     );
 
     CREATE TABLE IF NOT EXISTS demands_records (
@@ -780,31 +787,38 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { ok: false, error: 'Khoảng ngày xuất báo cáo không hợp lệ (YYYY-MM-DD).' });
       }
 
-      const toIsoDateFromVn = (val) => {
-        if (!val) return '';
+      // Ngày dạng ISO, dd/mm/yyyy, hoặc dd/mm hh:mm (app ghi giờ không kèm năm). Dạng thiếu năm thử cả năm của đầu và cuối khoảng.
+      const rangeYears = Array.from(new Set([fromIso.slice(0, 4), toIso.slice(0, 4)]));
+      const toIsoDatesFromVn = (val) => {
+        if (!val) return [];
         const str = String(val).trim();
-        if (isoRe.test(str.slice(0, 10))) return str.slice(0, 10);
-        const m = str.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
-        if (m) return `${m[3]}-${m[2]}-${m[1]}`;
-        return '';
+        if (isoRe.test(str.slice(0, 10))) return [str.slice(0, 10)];
+        const full = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+        if (full) return [`${full[3]}-${full[2].padStart(2, '0')}-${full[1].padStart(2, '0')}`];
+        const short = str.match(/^(\d{1,2})\/(\d{1,2})(?!\d|\/)/);
+        if (short) return rangeYears.map((y) => `${y}-${short[2].padStart(2, '0')}-${short[1].padStart(2, '0')}`);
+        return [];
       };
 
       const inRange = (...candidates) => {
-        const valid = candidates.map(toIsoDateFromVn).filter(Boolean);
+        const valid = candidates.flatMap(toIsoDatesFromVn);
         if (valid.length === 0) return false;
         return valid.some((d) => d >= fromIso && d <= toIso);
       };
+      // Bản ghi không có ngày nghiệp vụ nào (vd. lệnh nạp từ API) thì dùng ngày cập nhật gần nhất để không bị loại hết.
+      const inRangeOrUpdated = (row, ...candidates) =>
+        candidates.some((c) => toIsoDatesFromVn(c).length > 0) ? inRange(...candidates) : inRange(row.updated_at);
 
       const demands = db
         .prepare('SELECT payload_json, production_date, needed_date, updated_at FROM demands_records')
         .all()
-        .filter((row) => inRange(row.production_date, row.needed_date, row.updated_at))
+        .filter((row) => inRangeOrUpdated(row, row.production_date, row.needed_date))
         .map((row) => JSON.parse(row.payload_json));
 
       const requests = db
         .prepare('SELECT payload_json, planned_date, needed_date, updated_at FROM prep_requests_records')
         .all()
-        .filter((row) => inRange(row.planned_date, row.needed_date, row.updated_at))
+        .filter((row) => inRangeOrUpdated(row, row.planned_date, row.needed_date))
         .map((row) => JSON.parse(row.payload_json));
 
       const disposals = db
@@ -812,7 +826,7 @@ const server = http.createServer(async (req, res) => {
         .all()
         .filter((row) => {
           const obj = JSON.parse(row.payload_json);
-          return inRange(obj.requestedAt, obj.approvedAt, obj.executedAt, row.updated_at);
+          return inRangeOrUpdated(row, obj.requestedAt, obj.approvedAt, obj.executedAt);
         })
         .map((row) => JSON.parse(row.payload_json));
 
@@ -896,20 +910,36 @@ const server = http.createServer(async (req, res) => {
       return await handleSharePointFile(req, res);
     }
 
+    // Ép server đọc lại file Phòng Bảng ngay (nút "Đồng bộ ngay"); giãn tối thiểu 60 giây để tránh bị SharePoint chặn.
+    if (route === '/sharepoint/screen-room-sync' && method === 'POST') {
+      const caller = authenticateRequest(req);
+      if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
+      if (!['ADMIN', 'CANH_KHUNG_LEAD'].includes(caller.role)) {
+        return sendJson(res, 403, { ok: false, error: 'Chỉ Admin hoặc Phòng Bảng mới được đồng bộ ngay.' });
+      }
+      const last = db.prepare('SELECT attempted_at FROM screen_room_sync WHERE id = 1').get();
+      const waitMs = last ? 60_000 - (Date.now() - Date.parse(last.attempted_at)) : 0;
+      if (waitMs > 0) return sendJson(res, 429, { ok: false, error: `Vừa đồng bộ xong, thử lại sau ${Math.ceil(waitMs / 1000)} giây.` });
+      const error = await syncScreenRoomPlanFromSharePoint();
+      return error ? sendJson(res, 502, { ok: false, error }) : sendJson(res, 200, { ok: true });
+    }
+
     if (route === '/sharepoint/screen-room-plan' && (method === 'GET' || method === 'PUT')) {
       const caller = authenticateRequest(req);
       if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
-      const refKey = (ref) => ref.normalize('NFC').trim().replace(/\s+/g, ' ').toUpperCase();
-
       if (method === 'GET') {
-        const ref = refKey(url.searchParams.get('ref') ?? '');
-        if (!ref) return sendJson(res, 400, { ok: false, error: 'Vui lòng cung cấp mã hàng.' });
+        const refs = url.searchParams.getAll('ref').map(screenRoomRefKey).filter(Boolean).slice(0, 500);
+        if (!refs.length) return sendJson(res, 400, { ok: false, error: 'Vui lòng cung cấp mã hàng.' });
         const plan = db.prepare('SELECT file_name, synced_at, rows_by_ref_json FROM screen_room_plan WHERE id = 1').get();
+        const sync = db.prepare('SELECT attempted_at, error FROM screen_room_sync WHERE id = 1').get();
         const rowsByRef = plan ? JSON.parse(plan.rows_by_ref_json) : {};
+        const rows = refs.flatMap((ref) => (Object.hasOwn(rowsByRef, ref) ? rowsByRef[ref] : []));
         return sendJson(res, 200, {
           sourceName: plan?.file_name ?? null,
           syncedAt: plan?.synced_at ?? null,
-          rows: Object.hasOwn(rowsByRef, ref) ? rowsByRef[ref] : [],
+          attemptedAt: sync?.attempted_at ?? null,
+          syncError: sync?.error ?? null,
+          rows,
         });
       }
 
@@ -918,18 +948,11 @@ const server = http.createServer(async (req, res) => {
       if (typeof sourceName !== 'string' || !sourceName.trim() || !Array.isArray(rows) || !rows.length || rows.length > 30_000) {
         return sendJson(res, 400, { ok: false, error: 'Dữ liệu kế hoạch Phòng Bảng không hợp lệ.' });
       }
-      const rowsByRef = Object.create(null);
-      for (const row of rows) {
-        if (typeof row?.ref !== 'string' || !refKey(row.ref) || !Number.isInteger(row.row) || row.row < 2 ||
-            !['NANG-LUC-CHUP-BANG', 'CANG_THEO_MA_HANG'].includes(row.sheet)) {
-          return sendJson(res, 400, { ok: false, error: 'Một dòng trong kế hoạch Phòng Bảng thiếu mã hàng hoặc vị trí nguồn.' });
-        }
-        const key = refKey(row.ref);
-        (rowsByRef[key] ??= []).push(row);
+      try {
+        return sendJson(res, 200, storeScreenRoomPlan(sourceName, rows));
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
       }
-      db.prepare(`INSERT OR REPLACE INTO screen_room_plan (id, file_name, synced_at, rows_by_ref_json)
-                  VALUES (1, ?, ?, ?)`).run(sourceName.trim(), new Date().toISOString(), JSON.stringify(rowsByRef));
-      return sendJson(res, 200, { rows: rows.length, refs: Object.keys(rowsByRef).length });
     }
 
     // Admin-only API Key management (stored exclusively in SQLite server_secrets; raw key is NEVER sent back to browser)
@@ -1097,6 +1120,15 @@ const server = http.createServer(async (req, res) => {
       delete sanitizedState.importApiKeys;
 
       const prev = getAppState();
+      const baseVersion = Number.isInteger(body.baseVersion) ? body.baseVersion : null;
+      if (baseVersion !== null && baseVersion !== prev.version) {
+        return sendJson(res, 409, {
+          ok: false,
+          conflict: true,
+          version: prev.version,
+          error: "Dữ liệu đã được người khác cập nhật. Hệ thống sẽ gộp thay đổi và lưu lại.",
+        });
+      }
       const nextVersion = prev.version + 1;
       const nowIso = new Date().toISOString();
       const payloadJson = JSON.stringify(sanitizedState);
@@ -1143,8 +1175,57 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+const screenRoomRefKey = (ref) => ref.normalize('NFC').trim().replace(/\s+/g, ' ').toUpperCase();
+const SCREEN_ROOM_SHEET_NAMES = ['NANG-LUC-CHUP-BANG', 'CANG_THEO_MA_HANG'];
+
+function storeScreenRoomPlan(sourceName, rows) {
+  const rowsByRef = Object.create(null);
+  for (const row of rows) {
+    if (typeof row?.ref !== 'string' || !screenRoomRefKey(row.ref) || !Number.isInteger(row.row) || row.row < 2 ||
+        !SCREEN_ROOM_SHEET_NAMES.includes(row.sheet)) {
+      throw new Error('Một dòng trong kế hoạch Phòng Bảng thiếu mã hàng hoặc vị trí nguồn.');
+    }
+    (rowsByRef[screenRoomRefKey(row.ref)] ??= []).push(row);
+  }
+  db.prepare(`INSERT OR REPLACE INTO screen_room_plan (id, file_name, synced_at, rows_by_ref_json)
+              VALUES (1, ?, ?, ?)`).run(sourceName.trim(), new Date().toISOString(), JSON.stringify(rowsByRef));
+  return { rows: rows.length, refs: Object.keys(rowsByRef).length };
+}
+
+// Tự đọc file Phòng Bảng trên SharePoint theo chu kỳ. Lỗi thì giữ bản cũ và ghi lại lý do.
+let screenRoomSyncing = false;
+async function syncScreenRoomPlanFromSharePoint() {
+  const url = process.env.SHAREPOINT_PHONG_BANG_URL ?? '';
+  if (!url) return 'Server chưa cấu hình link SharePoint Phòng Bảng.';
+  if (screenRoomSyncing) return 'Server đang đọc file, vui lòng đợi.';
+  screenRoomSyncing = true;
+  let error = null;
+  try {
+    const file = await getSharePointSourceFile({ url, source: 'phong-bang' });
+    const XLSX = await import('xlsx');
+    const rows = parseScreenRoomWorkbookData(XLSX, file.buffer, 'buffer');
+    storeScreenRoomPlan(file.name, rows);
+  } catch (err) {
+    error = err instanceof Error ? err.message : String(err);
+    console.error('[screen-room-sync]', error);
+  } finally {
+    screenRoomSyncing = false;
+    db.prepare(`INSERT OR REPLACE INTO screen_room_sync (id, attempted_at, error) VALUES (1, ?, ?)`)
+      .run(new Date().toISOString(), error);
+  }
+  return error;
+}
+
+function startScreenRoomSync() {
+  if (!process.env.SHAREPOINT_PHONG_BANG_URL) return;
+  const minutes = Math.max(1, Number(process.env.SCREEN_ROOM_SYNC_MINUTES) || 60);
+  void syncScreenRoomPlanFromSharePoint();
+  setInterval(() => void syncScreenRoomPlanFromSharePoint(), minutes * 60_000).unref();
+}
+
 initDatabase()
   .then(() => {
+    startScreenRoomSync();
     server.listen(PORT, '0.0.0.0', () => {
       console.log(`[inkava-screen-ops-api] Listening on :${PORT} | SQLite DB: ${DB_FILE}`);
     });

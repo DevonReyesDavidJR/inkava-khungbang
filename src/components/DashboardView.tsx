@@ -1,3 +1,5 @@
+import { KehoachWeekByMachine } from './KehoachWeekByMachine';
+import { styleKey } from '../utils/demandScope';
 import React, { useCallback, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
@@ -13,7 +15,7 @@ import {
   PlugsConnected,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
-import { buildWeekDays, formatVnDateFull, ROLES, TODAY } from '../data/seedData';
+import { buildWeekDays, formatVnDateFull, getMachineTechnologies, ROLES, TODAY } from '../data/seedData';
 import { MOTION, useReducedMotion } from '../motion/motionTokens';
 import { LOAD_BAR_THRESHOLD_LABEL, TechLoadBar } from './TechLoadBar';
 import { getPermissions } from '../auth/permissions';
@@ -36,6 +38,8 @@ interface KpiCardItem {
   unit?: string;
   meta: React.ReactNode;
   accentClass: string;
+  /** Bấm vào thẻ để xem chi tiết từng mã. */
+  detailKey?: 'week' | 'unchecked';
 }
 
 const ROLE_DASHBOARD_COPY: Record<UserRole, { title: string; subtitle: string }> = {
@@ -94,6 +98,7 @@ function getDisposalStatusLabel(d: DisposalRequest): string {
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
+  const [openKpi, setOpenKpi] = useState<'week' | 'unchecked' | null>(null);
   const [inspectedStyleCode, setInspectedStyleCode] = useState<string | null>(null);
   const closeFrameList = useCallback(() => setInspectedStyleCode(null), []);
 
@@ -103,7 +108,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       aria-label={`Xem chi tiết khung mã ${styleCode}`}
       aria-haspopup="dialog"
       onClick={() => setInspectedStyleCode(styleCode)}
-      className={`max-w-full break-all text-left font-mono ${sizeClass} font-bold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt`}
+      className={`max-w-full break-all text-left font-mono ${sizeClass} font-semibold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt`}
     >
       {styleCode}
     </button>
@@ -120,6 +125,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     updateSettings,
     toggleDayOvertime,
     scheduleRequest,
+    kehoachAssignments,
+    realtimeSync,
   } = useKhungBan();
 
   const perms = getPermissions(currentRole);
@@ -167,11 +174,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const sxDisposals = [...awaitingStripDisposals, ...pendingNgDisposals.filter((d) => d.requestedRole === 'SX_LEAD')];
 
   // Demands & SX readiness (T2 - T7 weekly plan; CN only when scheduled overtime)
-  const activeDemands = demands.filter((d) => !d.orderCancelled);
-  const activeDemandDates = new Set(activeDemands.map((d) => d.productionDate || d.neededDate).filter(Boolean));
+  const allActiveDemands = demands.filter((d) => !d.orderCancelled);
+  const activeDemandDates = new Set(allActiveDemands.map((d) => d.productionDate || d.neededDate).filter(Boolean));
   const sxWeekDays = buildWeekDays(TODAY, activeDemandDates);
   const weekStartDate = sxWeekDays[0]?.date ?? TODAY;
   const weekEndDate = sxWeekDays[sxWeekDays.length - 1]?.date ?? TODAY;
+  // Thu thập từ tuần này: lệnh có lịch trước đầu tuần không tính vào các chỉ số kiểm khung (khớp trang Kiểm kho khung).
+  const activeDemands = allActiveDemands.filter((d) => {
+    const target = d.productionDate || d.neededDate;
+    return !target || target >= weekStartDate;
+  });
   const weeklyDemands = activeDemands
     .filter((d) => {
       const target = d.productionDate || d.neededDate;
@@ -190,6 +202,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       .filter((g) => g.awaitingFinalConfirm)
       .map((g) => ({ demand: d, groupSize: g }))
   );
+  const styleKeyOf = styleKey;
+  const weeklyStyleCount = new Set(weeklyDemands.map((d) => styleKeyOf(d.styleCode))).size;
+  const weeklyUncheckedStyleCount = new Set(weeklyUncheckedDemands.map((d) => styleKeyOf(d.styleCode))).size;
+  const weeklySetCount = weeklyDemands.reduce((sum, d) => sum + d.groupSizes.length, 0);
+  const weeklyUncheckedSetCount = weeklyUncheckedDemands.reduce(
+    (sum, d) => sum + d.groupSizes.filter((g) => g.inspectionStatus === 'CHUA_KIEM').length, 0);
+  const styleDetailRows = (source: typeof weeklyDemands, onlyUnchecked: boolean) => {
+    const map = new Map<string, { styleCode: string; customer: string; date: string; techs: Map<string, { sets: number; frames: number; unchecked: number }> }>();
+    for (const d of source) {
+      const key = styleKeyOf(d.styleCode);
+      const row = map.get(key) ?? { styleCode: d.styleCode, customer: d.customer, date: d.productionDate || d.neededDate || '', techs: new Map() };
+      const date = d.productionDate || d.neededDate || '';
+      if (date && (!row.date || date < row.date)) row.date = date;
+      const gs = onlyUnchecked ? d.groupSizes.filter((g) => g.inspectionStatus === 'CHUA_KIEM') : d.groupSizes;
+      if (gs.length === 0) continue;
+      const tech = getMachineTechnologies(d.machine)[0] ?? 'Chưa gán máy';
+      const t = row.techs.get(tech) ?? { sets: 0, frames: 0, unchecked: 0 };
+      t.sets += gs.length;
+      t.frames += gs.reduce((n, g) => n + g.framesRequired, 0);
+      t.unchecked += gs.filter((g) => g.inspectionStatus === 'CHUA_KIEM').length;
+      row.techs.set(tech, t);
+      map.set(key, row);
+    }
+    return Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date) || a.styleCode.localeCompare(b.styleCode));
+  };
   const sxActiveRequests = activeRequests
     .filter((r) => (r.type === 'SAN_XUAT' || r.type === 'AD_HOC') && r.status !== 'DA_XONG')
     .sort((a, b) => Number(b.urgent) - Number(a.urgent) || a.neededDate.localeCompare(b.neededDate));
@@ -334,8 +371,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         return [
           {
             label: 'Mã SX tuần này',
-            value: weeklyDemands.length,
-            unit: 'mã hàng',
+            value: weeklyStyleCount,
+            unit: `mã hàng · ${weeklySetCount} bộ khung`,
+            detailKey: 'week' as const,
             meta: (
               <span className="text-ink-muted">
                 T2 - T7 ({formatVnDateFull(weekStartDate)} - {formatVnDateFull(weekEndDate)})
@@ -345,15 +383,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           },
           {
             label: 'Chưa kiểm khung',
-            value: weeklyUncheckedDemands.length,
-            unit: 'mã tuần này',
+            value: weeklyUncheckedStyleCount,
+            unit: `mã · ${weeklyUncheckedSetCount} bộ khung`,
+            detailKey: 'unchecked' as const,
             meta:
-              weeklyUncheckedDemands.length > 0 ? (
+              weeklyUncheckedStyleCount > 0 ? (
                 <span className="font-semibold text-amber-900">Sắp xếp đi kiểm để báo phòng bảng</span>
               ) : (
                 <span className="text-emerald-800">Đã kiểm đủ mã tuần này</span>
               ),
-            accentClass: weeklyUncheckedDemands.length > 0 ? 'border-t-amber-500' : 'border-t-emerald-600',
+            accentClass: weeklyUncheckedStyleCount > 0 ? 'border-t-amber-500' : 'border-t-emerald-600',
           },
           {
             label: 'Đã báo phòng bảng',
@@ -609,7 +648,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         <div className="flex min-w-0 items-center gap-3">
           <FeatureIcon name="dashboard" />
           <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink-charcoal">
+            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-ink-charcoal">
               {headerCopy.title}
             </h1>
             <p className="mt-0.5 text-sm text-ink-muted">
@@ -667,35 +706,92 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         aria-label={`Chỉ số theo dõi - ${ROLES[currentRole].shortLabel}`}
         className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4"
       >
-        {kpiCards.map((card) => (
-          <div
-            key={card.label}
-            className={`ink-kpi-card flex min-w-0 min-h-[104px] flex-col justify-between rounded-xl border border-ink-border border-t-[3px] bg-white p-3.5 sm:p-4 shadow-2xs ${card.accentClass}`}
-          >
-            <div className="text-xs font-medium text-ink-muted">{card.label}</div>
-            <div className="my-1.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-              <span className="font-mono text-2xl sm:text-[26px] font-bold leading-none text-ink-charcoal tabular-nums">
-                {card.value}
-              </span>
-              {card.unit && <span className="text-xs text-ink-muted">{card.unit}</span>}
-            </div>
-            <div className="text-xs break-words">{card.meta}</div>
-          </div>
-        ))}
+        {kpiCards.map((card) => {
+          const body = (
+            <>
+              <div className="text-xs font-medium text-ink-muted">{card.label}</div>
+              <div className="my-1.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                <span className="font-mono text-2xl sm:text-[26px] font-semibold leading-none text-ink-charcoal tabular-nums">
+                  {card.value}
+                </span>
+                {card.unit && <span className="text-xs text-ink-muted">{card.unit}</span>}
+              </div>
+              <div className="text-xs break-words">{card.meta}</div>
+            </>
+          );
+          const cls = `ink-kpi-card flex min-w-0 min-h-[104px] flex-col justify-between rounded-xl border border-ink-border border-t-[3px] bg-white p-3.5 sm:p-4 shadow-2xs ${card.accentClass}`;
+          if (!card.detailKey) return <div key={card.label} className={cls}>{body}</div>;
+          const active = openKpi === card.detailKey;
+          return (
+            <button
+              key={card.label}
+              type="button"
+              aria-expanded={active}
+              onClick={() => setOpenKpi(active ? null : card.detailKey!)}
+              className={`${cls} text-left transition-colors hover:bg-ink-paper focus-visible:outline-2 focus-visible:outline-ink-cobalt ${active ? 'ring-2 ring-ink-cobalt' : ''}`}
+            >
+              {body}
+            </button>
+          );
+        })}
       </section>
+
+      {openKpi && (
+        <section aria-label="Chi tiết theo mã" className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
+          <div className="flex items-center justify-between border-b border-ink-border px-4 py-2.5">
+            <h2 className="text-sm font-semibold text-ink-charcoal">
+              {openKpi === 'week' ? 'Mã sản xuất tuần này' : 'Mã chưa kiểm khung tuần này'}
+            </h2>
+            <button type="button" onClick={() => setOpenKpi(null)} className="min-h-8 rounded-lg px-2 text-xs font-semibold text-ink-muted hover:bg-ink-well">Đóng</button>
+          </div>
+          <div className="max-h-96 overflow-auto">
+            <table className="w-full min-w-max text-left text-xs">
+              <thead className="sticky top-0 border-b border-ink-border bg-ink-paper">
+                <tr>
+                  <th scope="col" className="px-3 py-2">Mã hàng</th>
+                  <th scope="col" className="px-3 py-2">Khách hàng</th>
+                  <th scope="col" className="px-3 py-2">Ngày</th>
+                  <th scope="col" className="px-3 py-2">Công nghệ · bộ khung · số khung</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ink-border">
+                {styleDetailRows(openKpi === 'week' ? weeklyDemands : weeklyUncheckedDemands, openKpi === 'unchecked').map((row) => (
+                  <tr key={row.styleCode} className="align-top">
+                    <th scope="row" className="px-3 py-2 text-left font-mono font-semibold">
+                      <button type="button" onClick={() => setInspectedStyleCode(row.styleCode)} className="text-ink-cobalt underline underline-offset-2">{row.styleCode}</button>
+                    </th>
+                    <td className="px-3 py-2">{row.customer}</td>
+                    <td className="px-3 py-2 font-mono">{row.date ? formatVnDateFull(row.date) : '–'}</td>
+                    <td className="px-3 py-2">
+                      <ul className="space-y-0.5">
+                        {Array.from(row.techs.entries()).map(([tech, t]) => (
+                          <li key={tech}>
+                            <span className="font-semibold">{tech}</span> · {t.sets} bộ · {t.frames} khung
+                            {t.unchecked > 0 && <span className="ml-1 text-amber-900">({t.unchecked} chưa kiểm)</span>}
+                          </li>
+                        ))}
+                      </ul>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* PLANNER: Active Frame Shortage Alerts from Screen Room */}
       {currentRole === 'PLANNER' && openShortageAlerts.length > 0 && (
         <section className="overflow-hidden rounded-xl border border-red-300 bg-red-50/70 shadow-2xs">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-red-200 px-4 py-3">
-            <div className="flex items-center gap-2 text-sm font-bold text-red-900">
+            <div className="flex items-center gap-2 text-sm font-semibold text-red-900">
               <WarningOctagon size={18} weight="fill" className="text-red-600 shrink-0" aria-hidden="true" />
               Phòng bản báo thiếu khung ({openShortageAlerts.length}) - cần lọc kho &amp; đề xuất hủy khung
             </div>
             <button
               type="button"
               onClick={() => onNavigate('disposal')}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700"
             >
               Lọc kho &amp; đề xuất hủy <ArrowRight size={13} aria-hidden="true" />
             </button>
@@ -704,9 +800,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             {openShortageAlerts.map((a) => (
               <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono font-bold text-red-700">{a.id}</span>
-                  <span className="rounded-full bg-ink-cobalt-soft px-2 py-0.5 font-bold text-ink-cobalt">{a.machineTech}</span>
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono font-bold text-ink-charcoal">KT: {a.frameSize}</span>
+                  <span className="font-mono font-semibold text-red-700">{a.id}</span>
+                  <span className="rounded-full bg-ink-cobalt-soft px-2 py-0.5 font-semibold text-ink-cobalt">{a.machineTech}</span>
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono font-semibold text-ink-charcoal">KT: {a.frameSize}</span>
                   <span className="font-semibold text-red-800">
                     Thiếu {Math.max(0, a.quantityNeeded - a.approvedFrames)}/{a.quantityNeeded} khung
                   </span>
@@ -730,7 +826,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               openUrgentRequests.length > 0 ? 'border-red-200 bg-red-50/70' : 'border-ink-border bg-ink-paper/60'
             }`}
           >
-            <h2 className={`flex items-center gap-2 text-sm font-bold ${openUrgentRequests.length > 0 ? 'text-red-900' : 'text-ink-charcoal'}`}>
+            <h2 className={`flex items-center gap-2 text-sm font-semibold ${openUrgentRequests.length > 0 ? 'text-red-900' : 'text-ink-charcoal'}`}>
               <Lightning size={16} weight="fill" className={openUrgentRequests.length > 0 ? 'text-red-600' : 'text-slate-400'} aria-hidden="true" />
               Thông báo khung gấp từ Sản xuất ({openUrgentRequests.length})
             </h2>
@@ -752,9 +848,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 border-l-2 border-l-red-600 bg-red-50/20 px-4 py-2.5 text-xs">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold text-white">Khẩn</span>
+                      <span className="rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white">Khẩn</span>
                       {renderStyleCode(r.styleCode)}
-                      <span className="rounded-full bg-ink-cobalt-soft px-2 py-0.5 font-mono text-[11px] font-bold text-ink-cobalt">
+                      <span className="rounded-full bg-ink-cobalt-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-cobalt">
                         {r.framesCount} khung
                       </span>
                     </div>
@@ -766,7 +862,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   <button
                     type="button"
                     onClick={() => onNavigate('schedule')}
-                    className="shrink-0 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700"
+                    className="shrink-0 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700"
                   >
                     Xử lý ngay
                   </button>
@@ -790,7 +886,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         <section ref={capacitySectionRef} className="ink-card-lift overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
           <div className="flex flex-col gap-2 border-b border-ink-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="flex items-center gap-2 text-sm sm:text-base font-bold text-ink-charcoal">
+              <h2 className="flex items-center gap-2 text-sm sm:text-base font-semibold text-ink-charcoal">
                 <FeatureIcon name="dashboard" size="section" />
                 Cân đối năng lực 5 ngày tới
               </h2>
@@ -848,10 +944,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 >
                   <div className="flex items-baseline justify-between gap-2">
                     <div>
-                      <span className="text-sm font-bold text-ink-charcoal">{d.label}</span>
+                      <span className="text-sm font-semibold text-ink-charcoal">{d.label}</span>
                       <span className="ml-2 font-mono text-xs text-ink-muted">{formatVnDateFull(d.date)}</span>
                     </div>
-                    <div className="font-mono text-sm font-bold tabular-nums">
+                    <div className="font-mono text-sm font-semibold tabular-nums">
                       <span className={isOver ? 'text-red-700' : 'text-ink-charcoal'}>{d.total}</span>
                       <span className="font-normal text-ink-muted">/{d.capacity}</span>
                     </div>
@@ -922,11 +1018,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       <div className="flex flex-1 items-center gap-1">
                         <div className="flex flex-[10] items-center justify-between pr-1">
                           <span>Biểu đồ tải</span>
-                          <span className="font-mono text-[10px] font-bold text-slate-900">
+                          <span className="font-mono text-[11px] font-semibold text-slate-900">
                             {LOAD_BAR_THRESHOLD_LABEL}
                           </span>
                         </div>
-                        <span className="flex-[4] text-right font-mono text-[10px] font-semibold text-red-700">
+                        <span className="flex-[4] text-right font-mono text-[11px] font-semibold text-red-700">
                           Vượt
                         </span>
                       </div>
@@ -950,7 +1046,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                         {d.sanXuat}
                       </td>
                       <td className="px-3 py-3 text-right font-mono tabular-nums">
-                        <span className={d.sampleExceeded ? 'bg-amber-100 px-1.5 py-0.5 font-bold text-amber-900' : 'text-slate-800'}>
+                        <span className={d.sampleExceeded ? 'bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-900' : 'text-slate-800'}>
                           {d.mau}
                         </span>
                         <span className="ml-1 text-[11px] text-ink-muted">/{d.sampleCap}</span>
@@ -958,7 +1054,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       <td className="px-3 py-3 text-right font-mono font-medium text-red-700 tabular-nums">
                         {d.adHoc}
                       </td>
-                      <td className="px-3 py-3 text-right font-mono font-bold tabular-nums">
+                      <td className="px-3 py-3 text-right font-mono font-semibold tabular-nums">
                         <span className={isOver ? 'text-red-700' : 'text-ink-charcoal'}>{d.total}</span>
                         <span className="font-normal text-ink-muted">/{d.capacity}</span>
                       </td>
@@ -1033,7 +1129,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         <section className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
           <div className="flex items-center justify-between gap-2 border-b border-ink-border px-4 py-3">
             <div>
-              <h2 className="text-sm font-bold text-ink-charcoal">
+              <h2 className="text-sm font-semibold text-ink-charcoal">
                 Tiến trình xác nhận hủy khung ({canhKhungDisposals.length} đang xử lý)
               </h2>
               <p className="text-[11px] text-ink-muted">
@@ -1059,7 +1155,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                           d.condition === 'NG' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-950'
                         }`}
                       >
@@ -1090,12 +1186,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
       {/* 2. SX_LEAD: Warehouse Inspection & Final Confirm + SX Prep Progress + Strip Queue */}
       {currentRole === 'SX_LEAD' && (
+        <KehoachWeekByMachine
+          assignments={kehoachAssignments}
+          lastSyncAt={realtimeSync.lastSyncAt}
+          stale={Boolean(realtimeSync.error)}
+          onOpen={(ref) => setInspectedStyleCode(ref)}
+        />
+      )}
+
+      {currentRole === 'SX_LEAD' && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <div className="space-y-5">
             <section className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
               <div className="flex items-center justify-between gap-2 border-b border-ink-border bg-ink-paper/60 px-4 py-3">
                 <div>
-                  <h2 className="text-sm font-bold text-ink-charcoal">
+                  <h2 className="text-sm font-semibold text-ink-charcoal">
                     Kế hoạch SX tuần này ({weeklyDemands.length} mã)
                   </h2>
                   <p className="text-[11px] text-ink-muted">
@@ -1155,7 +1260,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
             <section className="rounded-lg border border-ink-border bg-white">
               <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
-                <h2 className="text-sm font-bold text-ink-charcoal">
+                <h2 className="text-sm font-semibold text-ink-charcoal">
                   Chờ Tổ SX kiểm lại &amp; xác nhận đủ khung ({awaitingFinalConfirmItems.length})
                 </h2>
                 <button
@@ -1192,7 +1297,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           <div className="space-y-5">
             <section className="rounded-lg border border-ink-border bg-white">
               <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
-                <h2 className="text-sm font-bold text-ink-charcoal">
+                <h2 className="text-sm font-semibold text-ink-charcoal">
                   Tiến độ khung sản xuất &amp; đột xuất ({sxActiveRequests.length})
                 </h2>
                 <button
@@ -1221,13 +1326,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             {r.urgent && (
-                              <span className="inline-flex items-center gap-1 rounded-lg bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-red-700 px-1.5 py-0.5 text-[11px] font-semibold text-white">
                                 <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
                               </span>
                             )}
                             {renderStyleCode(r.styleCode)}
                             <span className="text-xs text-slate-700">{r.groupSize}</span>
-                            <span className="font-mono text-xs font-bold text-ink-cobalt tabular-nums">
+                            <span className="font-mono text-xs font-semibold text-ink-cobalt tabular-nums">
                               {r.framesCount} khung
                             </span>
                           </div>
@@ -1247,7 +1352,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
             <section className="rounded-lg border border-ink-border bg-white">
               <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
-                <h2 className="text-sm font-bold text-ink-charcoal">
+                <h2 className="text-sm font-semibold text-ink-charcoal">
                   Gỡ bản thu hồi khung ({sxDisposals.length})
                 </h2>
                 <button
@@ -1287,7 +1392,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       {currentRole === 'PLANNER' && (
         <section className="rounded-lg border border-ink-border bg-white">
           <div className="flex items-center justify-between gap-2 border-b border-ink-border px-4 py-3">
-            <h2 className="text-sm font-bold text-ink-charcoal">
+            <h2 className="text-sm font-semibold text-ink-charcoal">
               Đề nghị hủy khung OK chờ duyệt - xét reorder 3T ({pendingOkDisposals.length})
             </h2>
             <button
@@ -1308,7 +1413,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-lg bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-950">
+                      <span className="rounded-lg bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-950">
                         Khung OK
                       </span>
                       {renderStyleCode(d.styleCode)}
@@ -1345,7 +1450,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           <div className="space-y-5">
             <section className="rounded-xl border border-ink-border bg-white shadow-2xs overflow-hidden">
               <div className="border-b border-ink-border px-4 py-3">
-                <h2 className="text-sm font-bold text-ink-charcoal">
+                <h2 className="text-sm font-semibold text-ink-charcoal">
                   Mẫu đang chờ (Pending) đợi Phòng bản xác nhận ({pendingSamples.length} mã)
                 </h2>
                 <p className="text-xs text-ink-muted">
@@ -1376,19 +1481,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       >
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-950">
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-950">
                               Pending
                             </span>
                             {r.urgent && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white">
                                 <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
                               </span>
                             )}
                             {renderStyleCode(r.styleCode)}
-                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
                               {r.machine}
                             </span>
-                            <span className="font-mono text-xs font-bold text-ink-cobalt tabular-nums">
+                            <span className="font-mono text-xs font-semibold text-ink-cobalt tabular-nums">
                               {doneCount}/{r.framesCount} khung
                             </span>
                           </div>
@@ -1401,7 +1506,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                           </div>
                         </div>
                         <span
-                          className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                          className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
                             isPartial ? 'bg-amber-100 text-amber-950' : 'bg-slate-100 text-slate-700'
                           }`}
                         >
@@ -1419,7 +1524,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             {sampleDone.length > 0 && (
               <section className="rounded-xl border border-ink-border bg-white shadow-2xs overflow-hidden">
                 <div className="border-b border-ink-border px-4 py-3">
-                  <h2 className="text-sm font-bold text-emerald-900">
+                  <h2 className="text-sm font-semibold text-emerald-900">
                     Phòng bản đã xác nhận xong ({sampleDone.length} mã)
                   </h2>
                 </div>
@@ -1432,10 +1537,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           {renderStyleCode(r.styleCode)}
-                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
                             {r.machine}
                           </span>
-                          <span className="font-mono text-xs font-bold text-emerald-800">
+                          <span className="font-mono text-xs font-semibold text-emerald-800">
                             {r.framesCount}/{r.framesCount} khung
                           </span>
                         </div>
@@ -1443,7 +1548,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                           {r.customer} · Cần ngày {formatVnDateFull(r.neededDate)}
                         </div>
                       </div>
-                      <span className="shrink-0 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-900">
+                      <span className="shrink-0 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-900">
                         Đã xác nhận xong
                       </span>
                     </div>
@@ -1460,7 +1565,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <section className="rounded-lg border border-ink-border bg-white">
             <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
-              <h2 className="text-sm font-bold text-ink-charcoal">
+              <h2 className="text-sm font-semibold text-ink-charcoal">
                 Điểm nghẽn cần chú ý ({openUrgentRequests.length + overdueOkDisposals.length})
               </h2>
               <button
@@ -1484,11 +1589,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       <div key={r.id} className="flex items-center justify-between gap-3 border-l-2 border-l-red-700 bg-red-50/25 px-4 py-2.5">
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="inline-flex items-center gap-1 rounded-lg bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-red-700 px-1.5 py-0.5 text-[11px] font-semibold text-white">
                               <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
                             </span>
                             {renderStyleCode(r.styleCode)}
-                            <span className="font-mono text-xs font-bold text-ink-cobalt">{r.framesCount} khung</span>
+                            <span className="font-mono text-xs font-semibold text-ink-cobalt">{r.framesCount} khung</span>
                           </div>
                           <div className="mt-0.5 truncate text-xs text-ink-muted">
                             {r.customer}, {r.machine} - Cần trước {formatVnDateFull(r.neededDate)}
@@ -1504,7 +1609,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                     <div key={d.id} className="flex items-center justify-between gap-3 border-l-2 border-l-amber-600 bg-amber-50/40 px-4 py-2.5">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="rounded-lg bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-950">
+                          <span className="rounded-lg bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-950">
                             Hủy OK quá 24h
                           </span>
                           {renderStyleCode(d.styleCode)}
@@ -1527,7 +1632,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
           <section className="rounded-lg border border-ink-border bg-white">
             <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
-              <h2 className="text-sm font-bold text-ink-charcoal">
+              <h2 className="text-sm font-semibold text-ink-charcoal">
                 Cơ cấu tiến độ theo loại đơn
               </h2>
               <button
@@ -1569,7 +1674,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <section className="rounded-lg border border-ink-border bg-white">
             <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
-              <h2 className="text-sm font-bold text-ink-charcoal">
+              <h2 className="text-sm font-semibold text-ink-charcoal">
                 Yêu cầu chờ xếp ({waitingRequests.length})
               </h2>
               <button
@@ -1597,13 +1702,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         {r.urgent && (
-                          <span className="inline-flex items-center gap-1 rounded-lg bg-red-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-red-700 px-1.5 py-0.5 text-[11px] font-semibold text-white">
                             <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
                           </span>
                         )}
                         {renderStyleCode(r.styleCode)}
                         <span className="text-xs font-medium text-slate-700">{r.groupSize}</span>
-                        <span className="font-mono text-xs font-bold text-ink-cobalt tabular-nums">
+                        <span className="font-mono text-xs font-semibold text-ink-cobalt tabular-nums">
                           {r.framesCount} khung
                         </span>
                       </div>
@@ -1630,7 +1735,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           <div className="space-y-5">
             <section className="rounded-lg border border-ink-border bg-white">
               <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
-                <h2 className="text-sm font-bold text-ink-charcoal">
+                <h2 className="text-sm font-semibold text-ink-charcoal">
                   Đề nghị hủy khung mở ({pendingDisposals.length})
                 </h2>
                 <button
@@ -1652,7 +1757,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span
-                            className={`rounded-lg px-1.5 py-0.5 text-[11px] font-bold ${
+                            className={`rounded-lg px-1.5 py-0.5 text-[11px] font-semibold ${
                               d.condition === 'OK' ? 'bg-amber-100 text-amber-950' : 'bg-red-100 text-red-800'
                             }`}
                           >
@@ -1676,7 +1781,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
             <section className="rounded-lg border border-amber-300 border-l-2 border-l-amber-600 bg-amber-50/60 p-4">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-amber-950">
+                <h2 className="text-sm font-semibold text-amber-950">
                   Mã sắp lên máy chưa kiểm kho ({uncheckedDemands.length})
                 </h2>
                 <button

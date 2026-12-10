@@ -7,6 +7,7 @@ import {
   DisposalRequest,
   FrameCondition,
   FrameShortageAlert,
+  GroupSizeDemand,
   ImportSource,
   OkReorderDecision,
   PrepRequest,
@@ -27,7 +28,11 @@ import {
   INITIAL_REQUESTS,
   INITIAL_SETTINGS,
   ROLES,
+  refreshToday,
+  TODAY,
+  addIsoDays,
 } from '../data/seedData';
+import { mergeStates, newRecordId, MAX_AUDIT_LOGS, MAX_NOTIFICATIONS } from '../utils/stateMerge';
 import { SCREEN_ROOM_SHOT_MIN_DATE, type SampleExcelRow, type SampleParseMeta } from '../utils/excelUtils';
 import {
   fetchKhungCanChup,
@@ -50,7 +55,7 @@ import { getPermissions } from '../auth/permissions';
 import { useAuth } from '../auth/authStore';
 import { getDataSourceInfo } from '../services/dataAdapter';
 import { isServerApiMode, serverApiRequest } from '../services/serverSync';
-import { getVietnamDate, suggestPrepSchedule, type PrepAssignment } from '../utils/prepSchedule';
+import { getVietnamDate } from '../utils/prepSchedule';
 
 const STORAGE_KEY = 'ink_p2_khung_ban_v08_live_data';
 
@@ -128,6 +133,7 @@ interface DayLoadSummary {
 interface KhungBanContextValue extends KhungBanState {
   setCurrentRole: (role: UserRole) => void;
   resetDemoData: () => void;
+  syncError: string | null;
   dayLoadSummaries: DayLoadSummary[];
   // F-KB-02: Warehouse inspection
   markGroupSizeReady: (demandId: string, gsId: string, note?: string) => void;
@@ -146,7 +152,6 @@ interface KhungBanContextValue extends KhungBanState {
   confirmFinalReadyAfterPrep: (demandId: string, gsId: string) => void;
   // F-KB-03 & F-KB-04: Scheduling & Capacity
   scheduleRequest: (requestId: string, plannedDate: string, plannedShift: ShiftType) => { ok: boolean; error?: string; warning?: string };
-  applySuggestedSchedule: (assignments: PrepAssignment[], plannedShift: ShiftType) => boolean;
   unscheduleRequest: (requestId: string) => void;
   savePartialProgress: (requestId: string, completedFrameIndices: number[], partialNote: string, expectedVersion: string) => void;
   markRequestDone: (requestId: string, expectedVersion: string) => void;
@@ -227,7 +232,6 @@ interface KhungBanContextValue extends KhungBanState {
   triggerRealtimeSync: (from?: string, to?: string) => Promise<void>;
   kehoachAssignments: KehoachScheduledAssignment[];
   // KHSX exception simulators (EC-KB-01, EC-KB-02, EC-KB-03, EC-KB-09)
-  simulateKhsxChange: (demandId: string, action: 'SHIFT_DATE' | 'CHANGE_ARTWORK' | 'TOGGLE_PARALLEL' | 'CANCEL_ORDER' | 'LOCK_ARTWORK') => void;
   // Notifications
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
@@ -386,6 +390,11 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const hydratedRef = useRef<boolean>(!apiMode);
   const applyingRemoteRef = useRef<boolean>(false);
   const lastSavedJsonRef = useRef<string>('');
+  const stateRef = useRef<KhungBanState | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
+  const retryTimerRef = useRef<number | undefined>(undefined);
+  const retryFailsRef = useRef(0);
   const lastKccKeyRef = useRef<string>('');
   const kccInFlightRef = useRef<boolean>(false);
   const [kehoachAssignments, setKehoachAssignments] = useState<KehoachScheduledAssignment[]>([]);
@@ -555,25 +564,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             return r;
           });
 
-          // Automatically schedule remaining non-API waiting requests (Mẫu / kiểm kho / đột xuất)
-          const loadsBeforeAuto = getDayLoadSummaries(prev.days, apiPlacedReqs, prev.settings.sampleMaxPercent);
-          const availableForAutoPlan = apiPlacedReqs.filter((request) => !request.id.startsWith('KCC-REQ:'));
-          const autoPlan = suggestPrepSchedule(availableForAutoPlan, loadsBeforeAuto, getVietnamDate());
-          const autoById = new Map(autoPlan.assignments.map((a) => [a.requestId, a]));
-
-          const finalReqs: PrepRequest[] = apiPlacedReqs.map((r) => {
-            if (r.status !== 'CHO_XEP') return r;
-            const assigned = autoById.get(r.id);
-            if (assigned) {
-              return {
-                ...r,
-                status: 'DA_XEP',
-                plannedDate: assigned.date,
-                plannedShift: assigned.shift,
-              };
-            }
-            return r;
-          });
+          const finalReqs = apiPlacedReqs;
 
           return {
             ...prev,
@@ -641,6 +632,22 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser?.id]);
 
+  // Roll over to the new day when the app stays open past midnight (factory screens)
+  const [, setDayTick] = useState(0);
+  useEffect(() => {
+    const check = () => {
+      if (!refreshToday()) return;
+      setState((prev) => ({ ...prev, days: refreshRollingDays(prev.days) }));
+      setDayTick((n) => n + 1);
+    };
+    const timer = window.setInterval(check, 60_000);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, []);
+
   // Persist locally as cache / offline fallback (never store API secrets in localStorage)
   useEffect(() => {
     try {
@@ -673,6 +680,47 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
+  stateRef.current = state;
+
+  // Apply a server snapshot. Unsaved local edits are merged in (per record) instead of being overwritten.
+  const applyRemoteState = (version: number, remoteState: Omit<KhungBanState, 'currentRole'>, exactVersion = false) => {
+    const current = stateRef.current;
+    const remoteJson = JSON.stringify(remoteState);
+    // Khi server báo phiên bản (409 hoặc đã bị khôi phục/tạo lại) thì theo đúng phiên bản của server, kể cả khi thấp hơn.
+    serverVersionRef.current = exactVersion ? version : Math.max(serverVersionRef.current, version);
+
+    let localDirty = false;
+    let local: Omit<KhungBanState, 'currentRole'> | null = null;
+    if (current && lastSavedJsonRef.current) {
+      const { currentRole: _omit, ...rest } = current;
+      local = rest;
+      localDirty = JSON.stringify(rest) !== lastSavedJsonRef.current;
+    }
+
+    if (localDirty && local) {
+      const base = JSON.parse(lastSavedJsonRef.current) as Omit<KhungBanState, 'currentRole'>;
+      const merged = mergeStates(base, local, remoteState);
+      lastSavedJsonRef.current = remoteJson;
+      // applyingRemoteRef stays false on purpose: the merged result still has to be saved.
+      setState((prev) => ({
+        ...prev,
+        ...merged,
+        days: refreshRollingDays(merged.days ?? prev.days),
+        currentRole: prev.currentRole,
+      }));
+      return;
+    }
+
+    applyingRemoteRef.current = true;
+    lastSavedJsonRef.current = remoteJson;
+    setState((prev) => ({
+      ...prev,
+      ...remoteState,
+      days: refreshRollingDays(remoteState.days ?? prev.days),
+      currentRole: prev.currentRole,
+    }));
+  };
+
   // Online Server Sync: initial hydrate + periodic polling (when VITE_DATA_MODE=api)
   useEffect(() => {
     if (!apiMode || !currentUser) return;
@@ -689,16 +737,13 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (cancelled || !res.ok || !res.data) return;
 
       const { version, state: remoteState } = res.data;
-      if (remoteState && version > serverVersionRef.current) {
-        serverVersionRef.current = version;
-        applyingRemoteRef.current = true;
-        lastSavedJsonRef.current = JSON.stringify(remoteState);
-        setState((prev) => ({
-          ...prev,
-          ...remoteState,
-          days: refreshRollingDays(remoteState.days ?? prev.days),
-          currentRole: prev.currentRole,
-        }));
+      if (remoteState && version !== serverVersionRef.current) {
+        // version thấp hơn bản đang nhớ nghĩa là server đã bị khôi phục hoặc tạo lại: theo server.
+        applyRemoteState(version, remoteState, version < serverVersionRef.current);
+      } else if (!remoteState && !lastSavedJsonRef.current && stateRef.current) {
+        // Server chưa có dữ liệu: lấy trạng thái hiện tại làm mốc, để lần xung đột đầu tiên vẫn gộp được sửa đổi cục bộ.
+        const { currentRole: _role, ...baseline } = stateRef.current;
+        lastSavedJsonRef.current = JSON.stringify(baseline);
       }
       hydratedRef.current = true;
     };
@@ -710,6 +755,9 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       window.clearInterval(timer);
     };
   }, [apiMode, currentUser]);
+
+  // Đăng xuất hoặc rời màn hình thì hủy hẹn giờ thử lại.
+  useEffect(() => () => window.clearTimeout(retryTimerRef.current), [apiMode, currentUser]);
 
   // Online Server Sync: debounced PUT on local operational edits
   useEffect(() => {
@@ -726,16 +774,41 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const timer = window.setTimeout(async () => {
       const res = await serverApiRequest<{ version: number }>('/state', {
         method: 'PUT',
-        body: { state: persistable },
+        body: { state: persistable, baseVersion: serverVersionRef.current },
       });
       if (res.ok && res.data) {
         serverVersionRef.current = Math.max(serverVersionRef.current, res.data.version);
         lastSavedJsonRef.current = serialized;
+        retryFailsRef.current = 0;
+        window.clearTimeout(retryTimerRef.current);
+        setSyncError(null);
+        return;
+      }
+      if (res.status === 409) {
+        // Someone else saved first: pull their version and merge our edits on top, then save again.
+        const latest = await serverApiRequest<{
+          version: number;
+          state: Omit<KhungBanState, 'currentRole'> | null;
+        }>('/state');
+        if (latest.ok && latest.data?.state) {
+          applyRemoteState(latest.data.version, latest.data.state, true);
+          setSyncError(null);
+          return;
+        }
+      }
+      setSyncError(res.error || 'Không lưu được dữ liệu lên máy chủ. Thay đổi mới nhất chưa được đồng bộ.');
+      // Network or server errors are worth retrying; 401/413 are not.
+      // Chỉ giữ một bộ hẹn giờ, giãn dần tới 2 phút, để không chồng nhiều chuỗi khi server ngừng.
+      if (res.status === 0 || res.status >= 500 || res.status === 409) {
+        window.clearTimeout(retryTimerRef.current);
+        const delay = Math.min(120_000, 8000 * 2 ** Math.min(retryFailsRef.current, 4));
+        retryFailsRef.current += 1;
+        retryTimerRef.current = window.setTimeout(() => setRetryTick((n) => n + 1), delay);
       }
     }, 450);
 
     return () => window.clearTimeout(timer);
-  }, [apiMode, currentUser, state]);
+  }, [apiMode, currentUser, state, retryTick]);
 
   const pushLogAndNotif = (
     prev: KhungBanState,
@@ -761,8 +834,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         ]
       : prev.notifications;
     return {
-      auditLogs: [newLog, ...prev.auditLogs],
-      notifications: nextNotifs,
+      auditLogs: [newLog, ...prev.auditLogs].slice(0, MAX_AUDIT_LOGS),
+      notifications: nextNotifs.slice(0, MAX_NOTIFICATIONS),
     };
   };
 
@@ -830,7 +903,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const submitInspectionNeedPrep: KhungBanContextValue['submitInspectionNeedPrep'] = (params) => {
     const demand = state.demands.find((d) => d.id === params.demandId);
     const gs = demand?.groupSizes.find((g) => g.id === params.gsId);
-    const requestId = `REQ-${Math.floor(300 + Math.random() * 699)}`;
+    const requestId = newRecordId('REQ');
 
     // Check duplicate open request within the same machine technology (warn, don't auto-merge)
     const duplicate = state.requests.find(
@@ -1050,49 +1123,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return { ok: true, warning };
   };
 
-  const applySuggestedSchedule: KhungBanContextValue['applySuggestedSchedule'] = (assignments, fallbackShift) => {
-    if (!getPermissions(state.currentRole).canSchedulePrep || assignments.length === 0) return false;
-
-    const assignById = new Map(assignments.map((assignment) => [assignment.requestId, assignment]));
-
-    setState((prev) => {
-      if (!getPermissions(prev.currentRole).canSchedulePrep) return prev;
-
-      let appliedCount = 0;
-      const daysTouched = new Set<string>();
-      const requests = prev.requests.map((request): PrepRequest => {
-        const assigned = assignById.get(request.id);
-        if (!assigned || request.status !== 'CHO_XEP' || request.orderCancelled ||
-            isKehoachFrameOutOfPlan(request, kehoachAssignments, Boolean(realtimeSync.error))) return request;
-        appliedCount += 1;
-        daysTouched.add(assigned.date);
-        return {
-          ...request,
-          status: 'DA_XEP',
-          plannedDate: assigned.date,
-          plannedShift: assigned.shift ?? fallbackShift,
-        };
-      });
-
-      if (appliedCount === 0) return prev;
-
-      const extra = pushLogAndNotif(prev, {
-        action: 'Áp dụng lịch căng khung đề xuất',
-        entity: `${appliedCount} phiếu`,
-        detail: `Tự động xếp ${appliedCount} phiếu vào ${daysTouched.size} ngày.`,
-      }, {
-        title: `Đã xếp lịch căng cho ${appliedCount} phiếu`,
-        message: 'Xem ngày và ca đã xếp trong Bảng kế hoạch căng khung.',
-        severity: 'INFO',
-        targetRoles: ['SX_LEAD', 'SAMPLE_TEAM'],
-        category: 'PROGRESS',
-      });
-
-      return { ...prev, requests, ...extra };
-    });
-    return true;
-  };
-
   const unscheduleRequest = (requestId: string) => {
     setState((prev) => {
       const req = prev.requests.find((r) => r.id === requestId);
@@ -1274,7 +1304,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const createAdHocRequest: KhungBanContextValue['createAdHocRequest'] = (params) => {
     setState((prev) => {
-      const id = `ADH-${Math.floor(100 + Math.random() * 899)}`;
+      const id = newRecordId('ADH');
       const newReq: PrepRequest = {
         id,
         styleCode: params.styleCode,
@@ -1371,7 +1401,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const createDisposalRequest: KhungBanContextValue['createDisposalRequest'] = (params) => {
     setState((prev) => {
-      const id = `HUY-${Math.floor(100 + Math.random() * 899)}`;
+      const id = newRecordId('HUY');
       const isOk = params.condition === 'OK';
       const newDisp: DisposalRequest = {
         id,
@@ -1657,7 +1687,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     );
     if (recentGreenRows.length === 0) return 0;
 
-    const shotEntries: Array<{ tokens: string[]; tech: string; date: string }> = [];
+    const shotEntries: Array<{ tokens: string[]; tech: string; date: string; groupText: string }> = [];
     for (const row of recentGreenRows) {
       const tokens = row.ref
         .split(/[+,/]|\s+_\s+/)
@@ -1667,13 +1697,15 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         tokens,
         tech: row.technology ? getMachineTechnology(row.technology) : '',
         date: row.date,
+        groupText: normalizeStyleKey(`${row.groupSize} ${row.detail}`),
       });
     }
 
-    let matchedCount = 0;
     const completedAtTs = nowStr();
-    setState((prev) => {
-      const requests = prev.requests.map((req) => {
+    // Pure: returns the updated requests and how many were completed, so the count never depends on setState timing.
+    const applyMatches = (source: PrepRequest[]) => {
+      let count = 0;
+      const next = source.map((req) => {
         if (req.status === 'DA_XONG' || req.orderCancelled || isDamagedOrReplacementRequest(req)) return req;
         const reqStyle = normalizeStyleKey(req.styleCode);
         const reqBase = reqStyle.split('-')[0];
@@ -1694,7 +1726,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         });
 
         if (!match) return req;
-        matchedCount += 1;
+        count += 1;
         return {
           ...req,
           status: 'DA_XONG' as const,
@@ -1704,14 +1736,71 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           completedBy: 'Phòng Bảng (Tích xanh NANG-LUC-CHUP-BANG)',
         };
       });
+      return { next, count };
+    };
 
-      if (matchedCount === 0) return prev;
+    // Khung mới chụp (tích xanh trong Phòng Bảng) thì tự xác nhận đã kiểm. Cùng mã hàng, cùng công nghệ,
+    // chụp trong 30 ngày trước ngày lên máy và không sau hôm nay.
+    const applyDemandChecks = (source: DemandOrder[]) => {
+      let count = 0;
+      const stamp = nowStr();
+      const next = source.map((demand) => {
+        const unchecked = demand.groupSizes.filter((g) => g.inspectionStatus === 'CHUA_KIEM');
+        if (demand.orderCancelled || unchecked.length === 0) return demand;
+        const target = demand.productionDate || demand.neededDate || '';
+        const tech = getMachineTechnology(demand.machine);
+        // Phải có ngày lên máy và công nghệ rõ ràng ở cả hai phía mới đối chiếu, tránh xác nhận nhầm.
+        if (!target || tech === 'Chưa gán máy') return demand;
+        const style = normalizeStyleKey(demand.styleCode);
+        const base = style.split('-')[0];
+        const lower = addIsoDays(target, -30);
+        const matches = shotEntries.filter((entry) =>
+          entry.tech && entry.tech !== 'Chưa gán máy' && entry.tech === tech &&
+          entry.date <= TODAY && entry.date >= lower &&
+          entry.tokens.some((tok) => tok === style || tok === base || (tok.length >= 4 && style.endsWith(tok))));
+        if (matches.length === 0) return demand;
+        // Chỉ xác nhận bộ khung mà dòng đã chụp thực sự nói tới: lệnh chỉ còn một bộ chưa kiểm,
+        // hoặc nhóm size / size của bộ đó xuất hiện trong cột nhóm size của dòng xanh.
+        const covers = (g: GroupSizeDemand) => unchecked.length === 1 ||
+          [...(g.nhomSize ?? []), ...(g.sizes ?? [])].some((label) => {
+            const key = normalizeStyleKey(label);
+            return key.length >= 2 && matches.some((m) => m.groupText.includes(key));
+          });
+        const hit = matches[0];
+        let changed = false;
+        const groupSizes = demand.groupSizes.map((g) => {
+          if (g.inspectionStatus !== 'CHUA_KIEM' || !covers(g)) return g;
+          changed = true;
+          return {
+            ...g,
+            inspectionStatus: 'DU_KHUNG' as const,
+            inspectedAt: stamp,
+            inspectedBy: 'Phòng Bảng (tích xanh, tự xác nhận)',
+            inspectionNote: `Đã chụp ngày ${formatVnDateFull(hit.date)} theo file Phòng Bảng`,
+          };
+        });
+        if (!changed) return demand;
+        count += 1;
+        return { ...demand, groupSizes };
+      });
+      return { next, count };
+    };
+
+    const baseState = stateRef.current ?? state;
+    const matchedCount = applyMatches(baseState.requests).count;
+    const checkedPreview = applyDemandChecks(baseState.demands).count;
+    if (matchedCount === 0 && checkedPreview === 0) return 0;
+
+    setState((prev) => {
+      const { next: requests, count } = applyMatches(prev.requests);
+      const { next: demands, count: checked } = applyDemandChecks(prev.demands);
+      if (count === 0 && checked === 0) return prev;
       const extra = pushLogAndNotif(prev, {
         action: 'Đối chiếu tích xanh Phòng Bảng',
         entity: 'NANG-LUC-CHUP-BANG',
-        detail: `Tự động chuyển Đã xong cho ${matchedCount} lệnh khớp các ô tích xanh đã chụp trong file Phòng Bảng.`,
+        detail: `Chuyển Đã xong cho ${count} lệnh và tự xác nhận đã kiểm cho ${checked} mã khớp các ô tích xanh đã chụp trong file Phòng Bảng.`,
       });
-      return { ...prev, requests, ...extra };
+      return { ...prev, requests, demands, ...extra };
     });
 
     return matchedCount;
@@ -1734,115 +1823,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         };
       }),
     }));
-  };
-
-  const simulateKhsxChange: KhungBanContextValue['simulateKhsxChange'] = (demandId, action) => {
-    setState((prev) => {
-      const target = prev.demands.find((d) => d.id === demandId);
-      if (!target) return prev;
-
-      let demands = prev.demands;
-      let requests = prev.requests;
-      let logAction = '';
-      let logDetail = '';
-      let notifTitle = '';
-      let notifMsg = '';
-
-      if (action === 'SHIFT_DATE') {
-        if (!target.productionDate) return prev;
-        // EC-KB-01: Dời ngày lên máy +2 ngày
-        const shiftDateStr = (d: string) => {
-          const dt = new Date(`${d}T00:00:00`);
-          dt.setDate(dt.getDate() + 2);
-          return dt.toISOString().slice(0, 10);
-        };
-        const nextProd = shiftDateStr(target.productionDate);
-        const nextNeed = target.neededDate ? shiftDateStr(target.neededDate) : '';
-        demands = prev.demands.map((d) =>
-          d.id !== demandId ? d : { ...d, productionDate: nextProd, neededDate: nextNeed }
-        );
-        requests = prev.requests.map((r) =>
-          r.demandOrderId !== demandId ? r : { ...r, productionDate: nextProd, neededDate: nextNeed }
-        );
-        logAction = 'KHSX dời lịch lên máy';
-        logDetail = `${target.styleCode} dời từ ${target.productionDate} sang ${nextProd}. Khung đã căng được giữ nguyên, không tính lại tải đã xong.`;
-        notifTitle = `KHSX đổi ngày: ${target.styleCode}`;
-        notifMsg = `Ngày lên máy dời sang ${nextProd} (ngày cần ${nextNeed}). Tổ căng khung kiểm tra lại lịch xếp.`;
-      } else if (action === 'CHANGE_ARTWORK') {
-        // EC-KB-02: Rập/artwork đổi phiên bản sau khi đã canh
-        demands = prev.demands.map((d) =>
-          d.id !== demandId
-            ? d
-            : { ...d, artworkVersion: `${d.artworkVersion}.1 (Mới)`, artworkChangedWarning: true }
-        );
-        requests = prev.requests.map((r) =>
-          r.demandOrderId !== demandId ? r : { ...r, artworkChangedWarning: true }
-        );
-        logAction = 'Đổi phiên bản Rập/Artwork';
-        logDetail = `${target.styleCode} cập nhật phiên bản rập/artwork mới. Đã bật cảnh báo kiểm tra lại khung cũ.`;
-        notifTitle = `Cảnh báo đổi Artwork: ${target.styleCode}`;
-        notifMsg = `Phiên bản rập/artwork vừa thay đổi. Cần kiểm tra lại khung cũ và đề nghị hủy nếu không phù hợp.`;
-      } else if (action === 'TOGGLE_PARALLEL') {
-        // EC-KB-03: Chạy song song 2 máy -> nhân đôi bộ khung
-        const nextParallel = !target.parallelMachines;
-        demands = prev.demands.map((d) =>
-          d.id !== demandId
-            ? d
-            : {
-                ...d,
-                parallelMachines: nextParallel,
-                machine: nextParallel ? `${d.machine} + Máy 07` : d.machine.replace(' + Máy 07', ''),
-                groupSizes: d.groupSizes.map((g) => ({
-                  ...g,
-                  framesRequired: nextParallel ? g.framesRequired * 2 : Math.max(1, Math.round(g.framesRequired / 2)),
-                })),
-              }
-        );
-        logAction = nextParallel ? 'Bật chạy song song 2 máy' : 'Tắt chạy song song 2 máy';
-        logDetail = `${target.styleCode} ${nextParallel ? 'nhân đôi số bộ khung cần trong khoảng thời gian chạy song song' : 'khôi phục 1 bộ khung'}.`;
-        notifTitle = `KHSX cập nhật chạy song song: ${target.styleCode}`;
-        notifMsg = logDetail;
-      } else if (action === 'LOCK_ARTWORK') {
-        demands = prev.demands.map((d) =>
-          d.id !== demandId ? d : { ...d, artworkLocked: true, artworkLockDate: getVietnamDate() }
-        );
-        requests = prev.requests.map((r) =>
-          r.demandOrderId !== demandId ? r : { ...r, artworkLocked: true }
-        );
-        logAction = 'Chốt Rập/Artwork';
-        logDetail = `${target.styleCode} đã chốt rập/artwork, cho phép xếp lịch căng khung.`;
-        notifTitle = `Đã chốt rập/artwork: ${target.styleCode}`;
-        notifMsg = `Đã có thể xếp lịch căng khung cho ${target.styleCode}.`;
-      } else if (action === 'CANCEL_ORDER') {
-        // EC-KB-09: Hủy đơn hàng -> gỡ nhu cầu chưa canh, giữ khung đã canh chờ quyết định hủy
-        demands = prev.demands.map((d) => (d.id !== demandId ? d : { ...d, orderCancelled: true }));
-        requests = prev.requests
-          .filter((r) => !(r.demandOrderId === demandId && r.status !== 'DA_XONG'))
-          .map((r) => (r.demandOrderId === demandId ? { ...r, orderCancelled: true } : r));
-        logAction = 'Hủy đơn hàng KHSX';
-        logDetail = `Đã gỡ các nhu cầu chưa căng của ${target.styleCode}; khung đã căng xong được giữ lại chờ quyết định hủy.`;
-        notifTitle = `Đơn hàng bị hủy: ${target.styleCode}`;
-        notifMsg = logDetail;
-      }
-
-      const extra = pushLogAndNotif(
-        prev,
-        {
-          action: logAction,
-          entity: `${target.styleCode} (${target.poNumber})`,
-          detail: logDetail,
-        },
-        {
-          title: notifTitle,
-          message: notifMsg,
-          severity: action === 'CANCEL_ORDER' || action === 'CHANGE_ARTWORK' ? 'WARNING' : 'INFO',
-          targetRoles: ['CANH_KHUNG_LEAD', 'SX_LEAD', 'PLANNER'],
-          category: 'KHSX_CHANGE',
-        }
-      );
-
-      return { ...prev, demands, requests, ...extra };
-    });
   };
 
   const markNotificationRead = (id: string) => {
@@ -2012,12 +1992,12 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     shortageAlerts: state.shortageAlerts ?? [],
     setCurrentRole,
     resetDemoData,
+    syncError,
     dayLoadSummaries,
     markGroupSizeReady,
     submitInspectionNeedPrep,
     confirmFinalReadyAfterPrep,
     scheduleRequest,
-    applySuggestedSchedule,
     unscheduleRequest,
     savePartialProgress,
     markRequestDone,
@@ -2039,7 +2019,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     realtimeSync,
     kehoachAssignments,
     triggerRealtimeSync,
-    simulateKhsxChange,
     markNotificationRead,
     markAllNotificationsRead,
   };

@@ -52,6 +52,10 @@ export interface KehoachScheduledAssignment {
   scheduledTotals: number[];
   pendingTotals: number[];
   shootStates: string[];
+  /** Số khung của mã khung này theo API; null nếu API chưa có. */
+  soKhung?: number | null;
+  /** Ngày cần (firstNeeded) theo API, dạng YYYY-MM-DD. */
+  needDate?: string | null;
 }
 
 const ALPHA_SIZE_RANK: Record<string, number> = {
@@ -395,6 +399,8 @@ export function getKehoachScheduledAssignments(response: KhungCanChupResponse): 
         nhomSize: itemNhom,
         sizes: itemSizes,
         theoNhomSize: Boolean(item.theoNhomSize),
+        soKhung: positiveFrameCount(item.soKhung) ?? null,
+        needDate: kehoachPlanDay(item.firstNeeded) || null,
       };
       entry.frames.set(requestId, assignment);
     }
@@ -443,6 +449,9 @@ export function matchKehoachDemandAssignments(demand: DemandOrder, assignments: 
   const sameTech = matched.filter((assignment) => technologies.some((tech) => tech === assignment.technology));
   // If Planning API moved this style to a different machine/technology (e.g. Bàn -> Oval),
   // return the live Planning API assignments instead of dropping or keeping stale technology.
+  // Bộ khung theo API (KCC-V1) thuộc đúng một công nghệ: không kéo khung Bàn, K3, BTĐ, MTĐ sang máy Oval
+  // chỉ vì cùng mã hàng. Công nghệ này không có lệnh chạy trong lịch thì không có lịch.
+  if (demand.id.startsWith('KCC-V1:') && technologies.some(Boolean)) return sameTech;
   return sameTech.length ? sameTech : matched;
 }
 

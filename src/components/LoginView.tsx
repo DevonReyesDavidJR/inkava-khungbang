@@ -37,7 +37,7 @@ export const LoginView: React.FC = () => {
               className="h-12 w-12 rounded-xl shadow-xs"
             />
             <div>
-              <h1 className="text-lg font-bold tracking-tight text-ink-charcoal">Inkava - Khung bảng</h1>
+              <h1 className="text-lg font-semibold tracking-tight text-ink-charcoal">Inkava - Khung bảng</h1>
               <p className="mt-0.5 text-xs text-ink-muted">
                 Đăng nhập bằng mã nhân viên để bắt đầu
               </p>

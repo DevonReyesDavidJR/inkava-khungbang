@@ -1,3 +1,4 @@
+import { countStyles, getInspectionWeekStart, inInspectionScope, isUnchecked } from '../utils/demandScope';
 import React, { useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
@@ -21,7 +22,7 @@ import { FeatureIcon } from './FeatureIcon';
 
 gsap.registerPlugin(useGSAP);
 
-export type NavTab = 'dashboard' | 'inspection' | 'schedule' | 'disposal' | 'reports' | 'api' | 'accounts';
+export type NavTab = 'dashboard' | 'week' | 'inspection' | 'schedule' | 'disposal' | 'reports' | 'api' | 'accounts';
 
 interface LayoutProps {
   activeTab: NavTab;
@@ -47,6 +48,7 @@ export const Layout: React.FC<LayoutProps> = ({
     notifications,
     markNotificationRead,
     markAllNotificationsRead,
+    syncError,
   } = useKhungBan();
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -122,9 +124,10 @@ export const Layout: React.FC<LayoutProps> = ({
     disposals.filter(
       (d) => d.status === 'CHO_DUYET_NG' || d.status === 'CHO_DUYET_OK' || d.status === 'DA_DUYET_CHO_HUY'
     ).length + openShortageCount;
-  const uncheckedCount = demands.filter(
-    (d) => !d.orderCancelled && d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM' || g.awaitingFinalConfirm)
-  ).length;
+  const inspectionWeekStart = getInspectionWeekStart(demands);
+  const uncheckedCount = countStyles(
+    demands.filter((d) => inInspectionScope(d, inspectionWeekStart) && isUnchecked(d))
+  );
 
   const perms = getPermissions(currentRole);
   const roleNotifications = perms.canViewAllNotifications
@@ -144,6 +147,12 @@ export const Layout: React.FC<LayoutProps> = ({
       id: 'dashboard',
       label: 'Tổng quan',
       mobileLabel: 'Tổng quan',
+      group: 'core',
+    },
+    {
+      id: 'week',
+      label: 'Việc tuần này',
+      mobileLabel: 'Tuần này',
       group: 'core',
     },
     {
@@ -221,7 +230,7 @@ export const Layout: React.FC<LayoutProps> = ({
               className="h-8 w-8 shrink-0 rounded-lg"
             />
             <div className="min-w-0 leading-tight">
-              <div className="text-sm font-bold tracking-tight text-ink-charcoal">Inkava</div>
+              <div className="text-sm font-semibold tracking-tight text-ink-charcoal">Inkava</div>
               <div className="hidden text-[11px] font-medium text-ink-muted sm:block">
                 Khung bảng · {formatVnDateFull(TODAY)}
               </div>
@@ -284,7 +293,7 @@ export const Layout: React.FC<LayoutProps> = ({
               >
                 <Bell size={18} weight={unreadCount > 0 ? 'fill' : 'regular'} aria-hidden="true" />
                 {unreadCount > 0 && (
-                  <span className="ml-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-bold text-white">
+                  <span className="ml-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[11px] font-semibold text-white">
                     {unreadCount}
                   </span>
                 )}
@@ -298,7 +307,7 @@ export const Layout: React.FC<LayoutProps> = ({
                   className="ink-panel-in absolute right-0 mt-2 w-[calc(100vw-1.5rem)] max-w-sm overflow-hidden rounded-xl border border-ink-border bg-white text-ink-charcoal shadow-xl z-50"
                 >
                   <div className="flex items-center justify-between border-b border-ink-border bg-ink-paper px-4 py-2.5">
-                    <span className="text-xs font-bold text-ink-charcoal">
+                    <span className="text-xs font-semibold text-ink-charcoal">
                       Thông báo ({roleNotifications.length})
                     </span>
                     <button
@@ -324,7 +333,7 @@ export const Layout: React.FC<LayoutProps> = ({
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span
-                              className={`text-xs font-bold ${
+                              className={`text-xs font-semibold ${
                                 n.severity === 'CRITICAL'
                                   ? 'text-red-700'
                                   : n.severity === 'WARNING'
@@ -370,6 +379,15 @@ export const Layout: React.FC<LayoutProps> = ({
         </div>
       )}
 
+      {syncError && !isOffline && (
+        <div
+          role="alert"
+          className="fixed top-14 inset-x-0 z-30 border-b border-red-200 bg-red-50 px-4 py-2 text-center text-xs font-semibold text-red-900"
+        >
+          {syncError}
+        </div>
+      )}
+
       {/* Clean Spacious Main Shell */}
       <div className="mx-auto flex w-full min-w-0 max-w-[1440px] flex-1 overflow-x-hidden px-3 sm:px-6 lg:px-8 pt-[70px] lg:pt-[78px] pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-10 lg:gap-7">
         {/* Clean Light Desktop Sidebar */}
@@ -389,7 +407,7 @@ export const Layout: React.FC<LayoutProps> = ({
                     onClick={(e) => handleNavClick(e, item.id)}
                     className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-[13px] transition-colors ${
                       active
-                        ? 'bg-ink-cobalt-soft font-bold text-ink-cobalt'
+                        ? 'bg-ink-cobalt-soft font-semibold text-ink-cobalt'
                         : 'font-medium text-slate-600 hover:bg-white hover:text-ink-charcoal'
                     }`}
                   >
@@ -399,7 +417,7 @@ export const Layout: React.FC<LayoutProps> = ({
                     </span>
                     {item.badge !== undefined && (
                       <span
-                        className={`ml-2 shrink-0 rounded-full px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                        className={`ml-2 shrink-0 rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${
                           item.badgeAlert
                             ? 'bg-red-600 text-white'
                             : active
@@ -430,7 +448,7 @@ export const Layout: React.FC<LayoutProps> = ({
                       onClick={(e) => handleNavClick(e, item.id)}
                       className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-[13px] transition-colors ${
                         active
-                          ? 'bg-ink-cobalt-soft font-bold text-ink-cobalt'
+                          ? 'bg-ink-cobalt-soft font-semibold text-ink-cobalt'
                           : 'font-medium text-slate-600 hover:bg-white hover:text-ink-charcoal'
                       }`}
                     >
@@ -453,7 +471,7 @@ export const Layout: React.FC<LayoutProps> = ({
               type="button"
               aria-label="Đóng menu"
               onClick={() => setMobileNavOpen(false)}
-              className="fixed inset-0 bg-slate-900/35 backdrop-blur-[1px]"
+              className="fixed inset-0 bg-slate-900/35"
             />
             <nav
               ref={mobileDrawerRef}
@@ -468,7 +486,7 @@ export const Layout: React.FC<LayoutProps> = ({
                     className="h-8 w-8 rounded-lg"
                   />
                   <div>
-                    <div className="text-sm font-bold text-ink-charcoal">Inkava</div>
+                    <div className="text-sm font-semibold text-ink-charcoal">Inkava</div>
                     <div className="text-[11px] text-ink-muted">{roleMeta.shortLabel}</div>
                   </div>
                 </div>
@@ -501,7 +519,7 @@ export const Layout: React.FC<LayoutProps> = ({
                       <span>{item.label}</span>
                     </span>
                     {item.badge !== undefined && (
-                      <span className="rounded-full bg-slate-200 px-2 py-0.5 font-mono text-xs font-bold text-slate-800">
+                      <span className="rounded-full bg-slate-200 px-2 py-0.5 font-mono text-xs font-semibold text-slate-800">
                         {item.badge}
                       </span>
                     )}
@@ -516,7 +534,7 @@ export const Layout: React.FC<LayoutProps> = ({
                     setMobileNavOpen(false);
                     onOpenAdHoc();
                   }}
-                  className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-3 py-2 text-sm font-bold text-white"
+                  className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-3 py-2 text-sm font-semibold text-white"
                 >
                   <Siren size={18} weight="fill" aria-hidden="true" />
                   <span>Báo in khẩn</span>
@@ -576,7 +594,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 <FeatureIcon name={item.id} size="navigation" />
                 {item.badge !== undefined && (
                   <span
-                    className={`absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 font-mono text-[9px] font-bold text-white ${
+                    className={`absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 font-mono text-[11px] font-semibold text-white ${
                       item.badgeAlert ? 'bg-red-600' : 'bg-ink-cobalt'
                     }`}
                   >
