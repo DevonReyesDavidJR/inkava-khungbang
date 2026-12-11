@@ -237,37 +237,44 @@ export const Layout: React.FC<LayoutProps> = ({
             </div>
           </a>
 
-          {/* Right: Role Switcher + Urgent CTA + Notif + Logout */}
+          {/* Right: Role Switcher (chỉ local) + Urgent CTA + Notif + Logout */}
           <div className="flex min-w-0 items-center justify-end gap-1.5 sm:gap-2">
-            <div className="relative flex h-9 w-[132px] min-w-0 items-center sm:w-[205px]">
-              <UserCircle
-                size={16}
-                weight="fill"
-                className="pointer-events-none absolute left-2.5 hidden text-ink-cobalt sm:block"
-                aria-hidden="true"
-              />
-              <label htmlFor="role-switcher" className="sr-only">
-                Chuyển chức vụ hiển thị
-              </label>
-              <select
-                id="role-switcher"
-                value={currentRole}
-                onChange={(e) => setCurrentRole(e.target.value as UserRole)}
-                className="h-9 w-full min-w-0 max-w-full appearance-none truncate rounded-lg border border-ink-border bg-ink-paper pl-2.5 pr-7 text-xs font-semibold text-ink-charcoal transition-colors hover:border-slate-300 sm:pl-8 sm:pr-8 sm:text-[13px]"
-              >
-                {(Object.keys(ROLES) as UserRole[]).map((roleKey) => (
-                  <option key={roleKey} value={roleKey}>
-                    {ROLES[roleKey].label}
-                  </option>
-                ))}
-              </select>
-              <CaretDown
-                size={13}
-                weight="bold"
-                className="pointer-events-none absolute right-2.5 text-ink-muted"
-                aria-hidden="true"
-              />
-            </div>
+            {import.meta.env.DEV ? (
+              <div className="relative flex h-9 w-[132px] min-w-0 items-center sm:w-[205px]">
+                <UserCircle
+                  size={16}
+                  weight="fill"
+                  className="pointer-events-none absolute left-2.5 hidden text-ink-cobalt sm:block"
+                  aria-hidden="true"
+                />
+                <label htmlFor="role-switcher" className="sr-only">
+                  Chuyển chức vụ hiển thị
+                </label>
+                <select
+                  id="role-switcher"
+                  value={currentRole}
+                  onChange={(e) => setCurrentRole(e.target.value as UserRole)}
+                  className="h-9 w-full min-w-0 max-w-full appearance-none truncate rounded-lg border border-ink-border bg-ink-paper pl-2.5 pr-7 text-xs font-semibold text-ink-charcoal transition-colors hover:border-slate-300 sm:pl-8 sm:pr-8 sm:text-[13px]"
+                >
+                  {(Object.keys(ROLES) as UserRole[]).map((roleKey) => (
+                    <option key={roleKey} value={roleKey}>
+                      {ROLES[roleKey].label}
+                    </option>
+                  ))}
+                </select>
+                <CaretDown
+                  size={13}
+                  weight="bold"
+                  className="pointer-events-none absolute right-2.5 text-ink-muted"
+                  aria-hidden="true"
+                />
+              </div>
+            ) : (
+              <div className="flex h-9 min-w-0 max-w-[132px] items-center gap-1.5 rounded-lg border border-ink-border bg-ink-paper px-2.5 text-xs font-semibold text-ink-charcoal sm:max-w-[205px] sm:text-[13px]">
+                <UserCircle size={16} weight="fill" className="hidden shrink-0 text-ink-cobalt sm:block" aria-hidden="true" />
+                <span className="truncate">{roleMeta.label}</span>
+              </div>
+            )}
 
             {perms.canCreateAdHoc && (
               <button

@@ -36,8 +36,9 @@ import { mergeStates, newRecordId, MAX_AUDIT_LOGS, MAX_NOTIFICATIONS } from '../
 import { SCREEN_ROOM_SHOT_MIN_DATE, type SampleExcelRow, type SampleParseMeta } from '../utils/excelUtils';
 import {
   fetchKhungCanChup,
+  fetchKhungByRef,
+  extractChecklistFromKhungResponse,
   getNewKehoachDemandOrders,
-  KEHOACH_CAN_CHUP_URL,
   mapKhungCanChupToDemandOrders,
   mapKhungCanChupToPrepRequests,
   mergeKehoachRequestProgress,
@@ -50,10 +51,13 @@ import {
   syncDemandMachineWithKehoach,
   type KehoachDemandImport,
   type KehoachScheduledAssignment,
+  kehoachPendingDate,
 } from '../services/kehoachApi';
+import { refKey as screenRefKey } from '../utils/screenRoomStatus';
+import { tickRequestByScreenColors } from '../utils/screenRoomTick';
 import { getPermissions } from '../auth/permissions';
 import { useAuth } from '../auth/authStore';
-import { getDataSourceInfo } from '../services/dataAdapter';
+import { getDataSourceInfo, withDefaultImportSourceUrls } from '../services/dataAdapter';
 import { isServerApiMode, serverApiRequest } from '../services/serverSync';
 import { getVietnamDate } from '../utils/prepSchedule';
 
@@ -76,6 +80,20 @@ function isDamagedOrReplacementRequest(r: PrepRequest): boolean {
     isDamagedFrameText(r.adHocReason) ||
     isDamagedFrameText(r.note)
   );
+}
+
+/**
+ * Đặt ngày phiếu khung API theo màu chưa chụp sớm nhất (màu đã tích đủ khung thì bỏ qua).
+ * Ví dụ mã khung chung GH0 (11/12, đã chụp) và F9W (12/12): phiếu nằm ở 12/12. Không còn khẩn nếu ngày sau hôm nay.
+ */
+function placeByPendingColor(r: PrepRequest, live: KehoachScheduledAssignment[] = []): PrepRequest {
+  // Khớp 1-1 với lịch API: ngày = ngày lên máy của màu chưa chụp sớm nhất, máy = máy chạy mã khung này đúng ngày đó.
+  const apiDate = kehoachPendingDate(r) || r.productionDate || getVietnamDate();
+  const urgent = r.urgent && apiDate <= getVietnamDate();
+  const sameDay = live.filter((a) => a.day === apiDate);
+  const machine = getKehoachPlannedMachineLabel(sameDay.length ? sameDay : live) || r.machine;
+  if (r.status === 'DA_XEP' && r.plannedDate === apiDate && r.urgent === urgent && r.machine === machine) return r;
+  return { ...r, status: 'DA_XEP', plannedDate: apiDate, plannedShift: r.plannedShift ?? 'CA_1', urgent, machine };
 }
 
 function normalizeStyleKey(styleCode: string): string {
@@ -157,6 +175,8 @@ interface KhungBanContextValue extends KhungBanState {
   unscheduleRequest: (requestId: string) => void;
   savePartialProgress: (requestId: string, completedFrameIndices: number[], partialNote: string, expectedVersion: string) => void;
   markRequestDone: (requestId: string, expectedVersion: string) => void;
+  /** Sửa duyệt phiếu đã xong: mở lại, giữ các khung còn tích; không tự tích theo file Phòng Bảng nữa. */
+  reopenRequest: (requestId: string, keepIndices: number[]) => void;
   toggleDayOvertime: (date: string) => void;
   updateSettings: (patch: Partial<SystemSettings>) => void;
   // F-KB-05: Ad-hoc
@@ -217,7 +237,7 @@ interface KhungBanContextValue extends KhungBanState {
   reconcileScreenRoomShotRows: (rows: ScreenRoomPlanRow[]) => number;
   enrichRequestChecklist: (
     requestIds: string[],
-    patch: { framesCount: number; selectedLayers: string[]; frameApprovalKeys: string[]; artworkCode?: string }
+    patch: { framesCount: number; selectedLayers: string[]; frameApprovalKeys: string[]; artworkCode?: string; kehoachChecklistFrom?: string }
   ) => void;
   realtimeSync: {
     loading: boolean;
@@ -292,10 +312,7 @@ function loadInitialState(): KhungBanState {
       return {
         ...savedState,
         days: refreshRollingDays(savedState.days),
-        importSourceUrls: {
-          'ke-hoach': KEHOACH_CAN_CHUP_URL,
-          ...(savedState.importSourceUrls ?? {}),
-        },
+        importSourceUrls: withDefaultImportSourceUrls(savedState.importSourceUrls),
       };
     }
   } catch {
@@ -311,9 +328,7 @@ function loadInitialState(): KhungBanState {
     shortageAlerts: [],
     notifications: INITIAL_NOTIFICATIONS,
     auditLogs: INITIAL_AUDIT_LOGS,
-    importSourceUrls: {
-      'ke-hoach': KEHOACH_CAN_CHUP_URL,
-    },
+    importSourceUrls: withDefaultImportSourceUrls(),
   };
 }
 
@@ -387,12 +402,14 @@ function stableHash(text: string): string {
   return h.toString(36).toUpperCase();
 }
 
+const sampleGroupKey = (ref: string, customer: string, date: string, machine: string) =>
+  JSON.stringify([ref, customer, date, machine].map((value) => String(value ?? '').trim().toUpperCase()));
+
 function getNewSampleRows(requests: PrepRequest[], rows: SampleExcelRow[], format: SampleParseMeta['format']) {
   if (format !== 'INKAVA_MAU') return rows;
 
   // Match the groups produced by the PTM workbook, even if a local request already has a schedule.
-  const groupKey = (ref: string, customer: string, date: string, machine: string) =>
-    JSON.stringify([ref, customer, date, machine].map((value) => value.trim().toUpperCase()));
+  const groupKey = sampleGroupKey;
   const known = new Set(requests
     .filter((request) => request.type === 'MAU' && !request.orderCancelled)
     .map((request) => groupKey(request.styleCode, request.customer, request.neededDate, request.machine)));
@@ -402,6 +419,109 @@ function getNewSampleRows(requests: PrepRequest[], rows: SampleExcelRow[], forma
     known.add(key);
     return true;
   });
+}
+
+/**
+ * Nạp dòng file mẫu: nhóm mới thì tạo phiếu; nhóm đã có (file Phòng Mẫu) thì cập nhật số khung và khung đã hoàn thành.
+ * Khung file ghi "đã hoàn thành" (X) tính là đã xong. Khung Phòng Bảng đã duyệt tay giữ nguyên (khớp theo nhãn khung).
+ * Phiếu đã sửa duyệt tay (screenTickManual) thì không tự tích theo file nữa.
+ */
+function applySampleRows(
+  prev: KhungBanState,
+  rows: SampleExcelRow[],
+  format: SampleParseMeta['format'],
+  auto: boolean,
+  stamp: string
+): { requests: PrepRequest[]; added: PrepRequest[]; updated: number } {
+  const newRows = getNewSampleRows(prev.requests, rows, format);
+  const importId = Date.now().toString(36);
+  const layersOf = (row: SampleExcelRow) => (row.frameDetails && row.frameDetails.length > 0 ? row.frameDetails : [`${row.soMau} màu theo file mẫu`]);
+  const fileDone = (row: SampleExcelRow) => Array.from(new Set(row.doneFrameIndices ?? [])).filter((i) => i >= 0 && i < row.soMau).sort((a, b) => a - b);
+  const doneBy = 'Phòng Mẫu (đã hoàn thành trong file)';
+  // Khung file ghi đã hoàn thành: lấy ngày cần làm ngày xong nếu đã qua (không hiện nhầm vào "Đã chụp hôm nay").
+  const doneStamp = (row: SampleExcelRow) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(row.ngayCanMau) && row.ngayCanMau < getVietnamDate()
+      ? `${row.ngayCanMau.slice(8, 10)}/${row.ngayCanMau.slice(5, 7)}`
+      : stamp;
+
+  const builtReqs: PrepRequest[] = newRows.map((row, i) => {
+    const done = fileDone(row);
+    const allDone = done.length >= row.soMau;
+    return {
+      id: auto
+        ? `MAU-AUTO-${stableHash(JSON.stringify([row.maMau, row.khachHang, row.ngayCanMau, row.congNghe || 'Bàn mẫu'].map((v) => String(v).trim().toUpperCase())))}`
+        : `MAU-${importId}-${i + 1}`,
+      styleCode: row.maMau,
+      poNumber: `MẪU-${row.khachHang.slice(0, 3).toUpperCase()}`,
+      customer: row.khachHang,
+      artworkCode: row.hinhIn,
+      machine: row.congNghe || 'Bàn mẫu',
+      type: 'MAU',
+      groupSize: row.groupSize,
+      selectedLayers: layersOf(row),
+      framesCount: row.soMau,
+      productionDate: row.ngayCanMau,
+      neededDate: row.ngayCanMau,
+      neededTime: row.khungGio,
+      urgent: row.mucUuTien === 'CAO',
+      note: row.note || `Đề nghị: ${row.nguoiPhuTrach} | Ưu tiên: ${row.mucUuTien}`,
+      status: allDone ? 'DA_XONG' : 'DA_XEP',
+      plannedDate: row.ngayCanMau || prev.days[0]?.date,
+      plannedShift: 'CA_1',
+      completedFrameIndices: done.length ? done : undefined,
+      completedAt: allDone ? doneStamp(row) : undefined,
+      completedBy: allDone ? doneBy : undefined,
+      createdBy: ROLES[prev.currentRole].userName,
+      createdAt: stamp,
+      artworkLocked: true,
+    };
+  });
+  // Tự nạp: id theo nội dung, nên bỏ dòng đã có (kể cả do máy khác nạp) và dòng lặp ngay trong file.
+  const seenIds = new Set(prev.requests.map((r) => r.id));
+  const added = auto ? builtReqs.filter((r) => !seenIds.has(r.id) && seenIds.add(r.id)) : builtReqs;
+
+  // Nhóm đã có: cập nhật theo file (chỉ định dạng file Phòng Mẫu).
+  let updated = 0;
+  const newKeys = new Set(newRows.map((row) => sampleGroupKey(row.maMau, row.khachHang, row.ngayCanMau, row.congNghe || 'Bàn mẫu')));
+  const byKey = new Map<string, SampleExcelRow>();
+  if (format === 'INKAVA_MAU') {
+    for (const row of rows) {
+      const k = sampleGroupKey(row.maMau, row.khachHang, row.ngayCanMau, row.congNghe || 'Bàn mẫu');
+      if (!newKeys.has(k) && !byKey.has(k)) byKey.set(k, row);
+    }
+  }
+  const requests = prev.requests.map((req) => {
+    if (req.type !== 'MAU' || req.orderCancelled || byKey.size === 0) return req;
+    const row = byKey.get(sampleGroupKey(req.styleCode, req.customer, req.neededDate, req.machine));
+    if (!row) return req;
+    const layers = layersOf(row);
+    // Khung đã tích trước đó (tay hoặc file) giữ lại theo nhãn.
+    const prevDone = req.status === 'DA_XONG' ? req.selectedLayers.map((_, i) => i) : req.completedFrameIndices ?? [];
+    const pool = new Map<string, number>();
+    for (const i of prevDone) { const l = req.selectedLayers[i]; if (l !== undefined) pool.set(l, (pool.get(l) ?? 0) + 1); }
+    const keep = new Set<number>(req.screenTickManual ? [] : fileDone(row));
+    layers.forEach((l, i) => {
+      const n = pool.get(l) ?? 0;
+      if (n > 0) { keep.add(i); pool.set(l, n - 1); }
+    });
+    const indices = Array.from(keep).filter((i) => i < row.soMau).sort((a, b) => a - b);
+    const allDone = indices.length >= row.soMau;
+    const sameLayers = JSON.stringify(layers) === JSON.stringify(req.selectedLayers);
+    const sameDone = req.status === 'DA_XONG' ? allDone : JSON.stringify(indices) === JSON.stringify(req.completedFrameIndices ?? []) && !allDone;
+    if (sameLayers && row.soMau === req.framesCount && sameDone) return req;
+    updated += 1;
+    return {
+      ...req,
+      selectedLayers: layers,
+      framesCount: row.soMau,
+      completedFrameIndices: indices,
+      status: allDone ? ('DA_XONG' as const) : req.status === 'DA_XONG' ? ('DA_XEP' as const) : req.status,
+      plannedDate: req.plannedDate || row.ngayCanMau,
+      completedAt: allDone ? (req.status === 'DA_XONG' ? req.completedAt : doneStamp(row)) : undefined,
+      completedBy: allDone ? (req.status === 'DA_XONG' ? req.completedBy : doneBy) : undefined,
+    };
+  });
+  return { requests: [...added, ...requests], added, updated };
 }
 
 export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -555,7 +675,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           );
 
           const combinedReqs = [...mergedKccReqs, ...preservedReqs].map((r) => {
-            if (r.status === 'DA_XONG' || r.orderCancelled || isDamagedOrReplacementRequest(r)) return r;
+            // Phiếu Phòng Bảng vừa sửa duyệt tay thì không tự đóng lại theo phiếu cùng bộ khung.
+            if (r.status === 'DA_XONG' || r.orderCancelled || r.screenTickManual || isDamagedOrReplacementRequest(r)) return r;
             // If the same style/frame set was already confirmed DA_XONG (and SX has NOT reported a damaged frame),
             // reuse that confirmation instead of requiring a duplicate confirmation.
             const hasActiveDamage = activeDamagedReqs.some((d) => sharesFrameSet(d, r));
@@ -575,17 +696,15 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           // Keep 1-to-1 sync with Planning API: any KCC-REQ actively scheduled by Planning API
           // goes straight onto its exact API date.
           const assignedFrameIds = new Set(assignments.flatMap((assignment) => assignment.requestId ? [assignment.requestId] : []));
+          const liveById = new Map<string, KehoachScheduledAssignment[]>();
+          for (const a of assignments) if (a.requestId) liveById.set(a.requestId, [...(liveById.get(a.requestId) ?? []), a]);
           const apiPlacedReqs: PrepRequest[] = combinedReqs.map((r) => {
-            if (!r.id.startsWith('KCC-REQ:') || !assignedFrameIds.has(r.id) || r.status === 'DA_XONG') return r;
-            const apiDate = r.neededDate || r.productionDate || getVietnamDate();
-            // If previously auto-pushed past the actual API production date (or still waiting), snap back to exact API date
-            if (r.status === 'CHO_XEP' || !r.plannedDate || r.plannedDate > apiDate) {
-              return {
-                ...r,
-                status: 'DA_XEP',
-                plannedDate: apiDate,
-                plannedShift: 'CA_1',
-              };
+            if (!r.id.startsWith('KCC-REQ:') || r.status === 'DA_XONG') return r;
+            const live = liveById.get(r.id);
+            if (live) return placeByPendingColor(r, live);
+            // API chưa xếp máy (chỉ có lệnh book) hoặc đã gỡ khỏi lịch: không giữ ngày cũ, để không bị đếm vào tải ngày.
+            if (isFullSync && (r.status === 'DA_XEP' || r.plannedDate)) {
+              return { ...r, status: 'CHO_XEP', plannedDate: undefined, plannedShift: undefined };
             }
             return r;
           });
@@ -738,6 +857,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         ...prev,
         ...merged,
         days: refreshRollingDays(merged.days ?? prev.days),
+        importSourceUrls: withDefaultImportSourceUrls(merged.importSourceUrls),
         currentRole: prev.currentRole,
       }));
       return;
@@ -749,6 +869,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ...prev,
       ...remoteState,
       days: refreshRollingDays(remoteState.days ?? prev.days),
+      importSourceUrls: withDefaultImportSourceUrls(remoteState.importSourceUrls),
       currentRole: prev.currentRole,
     }));
   };
@@ -1211,6 +1332,10 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               completedFrameIndices: cleanIndices,
               partialNote: trimmedNote,
               partialUpdatedAt: ts,
+              // Bỏ tích khung đã tích trước đó (vd. tự tích theo file Phòng Bảng) thì không tự tích lại nữa.
+              ...((r.completedFrameIndices ?? []).some((i) => !cleanIndices.includes(i))
+                ? { screenTickManual: true, screenEditedBy: ROLES[prev.currentRole].userName, screenEditedAt: ts }
+                : {}),
             }
       );
 
@@ -1234,6 +1359,35 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           : undefined
       );
 
+      return { ...prev, requests, ...extra };
+    });
+  };
+
+  const reopenRequest: KhungBanContextValue['reopenRequest'] = (requestId, keepIndices) => {
+    setState((prev) => {
+      const req = prev.requests.find((r) => r.id === requestId);
+      if (!req || req.status !== 'DA_XONG' || req.orderCancelled || !getPermissions(prev.currentRole).canConfirmPrep) return prev;
+      const indices = Array.from(new Set(keepIndices.filter((i) => Number.isInteger(i) && i >= 0 && i < req.framesCount))).sort((a, b) => a - b);
+      if (indices.length >= req.framesCount) return prev;
+      const ts = nowStr();
+      const actor = ROLES[prev.currentRole].userName;
+      const requests = prev.requests.map((r) => r.id !== requestId ? r : {
+        ...r,
+        status: r.plannedDate ? ('DA_XEP' as const) : ('CHO_XEP' as const),
+        completedFrameIndices: indices,
+        completedAt: undefined,
+        completedBy: undefined,
+        partialNote: `Đã chỉnh sửa: bỏ tích ${req.framesCount - indices.length} khung, tính lại là chưa chụp`,
+        partialUpdatedAt: ts,
+        screenTickManual: true,
+        screenEditedBy: actor,
+        screenEditedAt: ts,
+      });
+      const extra = pushLogAndNotif(prev, {
+        action: 'Sửa duyệt khung đã xong',
+        entity: `${req.id} / ${req.styleCode} (${req.groupSize})`,
+        detail: `Mở lại: còn tích ${indices.length}/${req.framesCount} khung (trước đó ${req.completedBy ?? 'đã xong'}).`,
+      });
       return { ...prev, requests, ...extra };
     });
   };
@@ -1623,72 +1777,36 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const importSampleRows: KhungBanContextValue['importSampleRows'] = (rows, format, viaApi, auto = false) => {
     // auto = hệ thống tự nạp từ file Phòng Mẫu trên server: không cần quyền nạp tay, id theo nội dung để nhiều máy nạp cùng lúc không bị trùng.
     if (!auto && !getPermissions(state.currentRole).canUploadSample) return { count: 0, frames: 0 };
-    const additions = getNewSampleRows(state.requests, rows, format);
-    if (additions.length === 0) return { count: 0, frames: 0 };
+    const preview = applySampleRows(state, rows, format, auto, 'preview');
+    if (preview.added.length === 0 && preview.updated === 0) return { count: 0, frames: 0 };
 
     setState((prev) => {
       if (!auto && !getPermissions(prev.currentRole).canUploadSample) return prev;
-      const newRows = getNewSampleRows(prev.requests, rows, format);
-      if (newRows.length === 0) return prev;
-      const importId = Date.now().toString(36);
-      const builtReqs: PrepRequest[] = newRows.map((row, i) => ({
-        id: auto
-          ? `MAU-AUTO-${stableHash(JSON.stringify([row.maMau, row.khachHang, row.ngayCanMau, row.congNghe || 'Bàn mẫu'].map((v) => String(v).trim().toUpperCase())))}`
-          : `MAU-${importId}-${i + 1}`,
-        styleCode: row.maMau,
-        poNumber: `MẪU-${row.khachHang.slice(0, 3).toUpperCase()}`,
-        customer: row.khachHang,
-        artworkCode: row.hinhIn,
-        machine: row.congNghe || 'Bàn mẫu',
-        type: 'MAU',
-        groupSize: row.groupSize,
-        selectedLayers:
-          row.frameDetails && row.frameDetails.length > 0
-            ? row.frameDetails
-            : [`${row.soMau} màu theo file mẫu`],
-        framesCount: row.soMau,
-        productionDate: row.ngayCanMau,
-        neededDate: row.ngayCanMau,
-        neededTime: row.khungGio,
-        urgent: row.mucUuTien === 'CAO',
-        note: row.note || `Đề nghị: ${row.nguoiPhuTrach} | Ưu tiên: ${row.mucUuTien}`,
-        status: 'DA_XEP',
-        plannedDate: row.ngayCanMau || prev.days[0]?.date,
-        plannedShift: 'CA_1',
-        createdBy: ROLES[prev.currentRole].userName,
-        createdAt: nowStr(),
-        artworkLocked: true,
-      }));
-      // Tự nạp: id theo nội dung, nên bỏ dòng đã có (kể cả do máy khác nạp) và dòng lặp ngay trong file.
-      const seenIds = new Set(prev.requests.map((r) => r.id));
-      const newReqs = auto ? builtReqs.filter((r) => !seenIds.has(r.id) && seenIds.add(r.id)) : builtReqs;
-      if (newReqs.length === 0) return prev;
+      const { requests, added, updated } = applySampleRows(prev, rows, format, auto, nowStr());
+      if (added.length === 0 && updated === 0) return prev;
 
-      const totalFrames = newReqs.reduce((s, r) => s + r.framesCount, 0);
+      const totalFrames = added.reduce((s, r) => s + r.framesCount, 0);
       const source = viaApi ? 'API Phát Triển Mẫu' : 'file Phát Triển Mẫu';
       const extra = pushLogAndNotif(
         prev,
         {
           action: 'Nhập Kế hoạch Mẫu',
-          entity: `${newReqs.length} nhóm mẫu (${totalFrames} khung)`,
-          detail: `Nạp ${newReqs.length} nhóm mẫu từ ${source} vào danh sách chờ xếp.`,
+          entity: `${added.length} nhóm mẫu mới (${totalFrames} khung)${updated ? `, cập nhật ${updated} nhóm` : ''}`,
+          detail: `Nạp ${added.length} nhóm mẫu từ ${source}${updated ? `; cập nhật số khung/khung đã hoàn thành cho ${updated} nhóm đã có` : ''}.`,
         },
-        {
-          title: `Kế hoạch mẫu mới: +${newReqs.length} nhóm (${totalFrames} khung)`,
-          message: `${ROLES[prev.currentRole].userName} vừa nhập dữ liệu từ ${source}.`,
-          severity: 'INFO',
-          targetRoles: ['CANH_KHUNG_LEAD', 'PLANNER'],
-          category: 'PROGRESS',
-        }
+        added.length > 0
+          ? {
+              title: `Kế hoạch mẫu mới: +${added.length} nhóm (${totalFrames} khung)`,
+              message: `${ROLES[prev.currentRole].userName} vừa nhập dữ liệu từ ${source}.`,
+              severity: 'INFO',
+              targetRoles: ['CANH_KHUNG_LEAD', 'PLANNER'],
+              category: 'PROGRESS',
+            }
+          : undefined
       );
-
-      return {
-        ...prev,
-        requests: [...newReqs, ...prev.requests],
-        ...extra,
-      };
+      return { ...prev, requests, ...extra };
     });
-    return { count: additions.length, frames: additions.reduce((sum, row) => sum + row.soMau, 0) };
+    return { count: preview.added.length, frames: preview.added.reduce((sum, r) => sum + r.framesCount, 0) };
   };
 
   const importDemandOrdersFromApi: KhungBanContextValue['importDemandOrdersFromApi'] = (
@@ -1761,16 +1879,38 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     const completedAtTs = nowStr();
+    const rowsByRef = new Map<string, ScreenRoomPlanRow[]>();
+    for (const row of rows) {
+      const k = screenRefKey(row.ref);
+      rowsByRef.set(k, [...(rowsByRef.get(k) ?? []), row]);
+    }
+
+    const tickByColor = (req: PrepRequest) => {
+      const res = tickRequestByScreenColors(req, rowsByRef, cutoffIso, completedAtTs);
+      if (!res || !res.changed || res.req.status === 'DA_XONG') return res;
+      const live = kehoachAssignments.filter((a) => a.requestId === res.req.id);
+      return live.length ? { ...res, req: placeByPendingColor(res.req, live) } : res;
+    };
+
     // Pure: returns the updated requests and how many were completed, so the count never depends on setState timing.
     const applyMatches = (source: PrepRequest[]) => {
       let count = 0;
       const next = source.map((req) => {
         if (req.status === 'DA_XONG' || req.orderCancelled || isDamagedOrReplacementRequest(req)) return req;
+        if (req.screenTickManual) return req;
+        const byColor = tickByColor(req);
+        if (byColor) {
+          if (byColor.changed) count += 1;
+          return byColor.req;
+        }
         const reqStyle = normalizeStyleKey(req.styleCode);
         const reqBase = reqStyle.split('-')[0];
         const reqTech = getMachineTechnology(req.machine);
 
+        const lowerDate = /^\d{4}-\d{2}-\d{2}$/.test(req.neededDate) ? addIsoDays(req.neededDate, -30) : cutoffIso;
         const match = shotEntries.find((entry) => {
+          // Tự chạy định kỳ nên chỉ nhận lần chụp gần ngày cần (bản cũ có thể đã hủy).
+          if (entry.date < lowerDate || entry.date > TODAY) return false;
           const refMatches = entry.tokens.some(
             (tok) =>
               tok === reqStyle ||
@@ -1872,17 +2012,78 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ...prev,
       requests: prev.requests.map((req) => {
         if (!idSet.has(req.id) || req.status === 'DA_XONG') return req;
+        // Giữ khung đã tích theo khóa (danh sách mới có thể đổi thứ tự/số khung).
+        const doneKeys = new Set((req.completedFrameIndices ?? []).map((idx) => req.frameApprovalKeys?.[idx]).filter(Boolean));
         return {
           ...req,
           framesCount: patch.framesCount,
           selectedLayers: patch.selectedLayers,
           frameApprovalKeys: patch.frameApprovalKeys,
           artworkCode: patch.artworkCode || req.artworkCode,
-          completedFrameIndices: (req.completedFrameIndices ?? []).filter((idx) => idx < patch.framesCount),
+          kehoachChecklistFrom: patch.kehoachChecklistFrom,
+          completedFrameIndices: patch.frameApprovalKeys.flatMap((key, idx) => (doneKeys.has(key) ? [idx] : [])),
         };
       }),
     }));
   };
+
+  // Bộ khung API đã xếp máy mà khung-can-chup chưa có số khung (khung tạm): tự tra /khung?ref= ngay sau đồng bộ
+  // (đúng mã khung, hoặc hình in gộp theo thân, đúng màu) để bộ đếm và hộp duyệt có số khung thật,
+  // không phải đợi mở hộp duyệt. Mỗi phiếu tra một lần cho mỗi phiên bản dữ liệu API.
+  const enrichTriedRef = useRef(new Map<string, string>());
+  const enrichRunningRef = useRef(false);
+  useEffect(() => {
+    if (enrichRunningRef.current || !kehoachAssignments.length || realtimeSync.error) return;
+    const version = String(realtimeSync.datasetVersion ?? '');
+    const assigned = new Set(kehoachAssignments.flatMap((a) => (a.requestId ? [a.requestId] : [])));
+    const targets = state.requests.filter((r) => {
+      if (!r.id.startsWith('KCC-REQ:') || r.status === 'DA_XONG' || r.orderCancelled || !assigned.has(r.id)) return false;
+      if (enrichTriedRef.current.get(r.id) === version) return false;
+      const keys = r.frameApprovalKeys ?? [];
+      return (keys.length > 0 && keys.every((k) => k.startsWith('KCC-FALLBACK:'))) || Boolean(r.kehoachChecklistFrom?.startsWith('khung-ref:v2:'));
+    });
+    if (!targets.length) return;
+    targets.forEach((r) => enrichTriedRef.current.set(r.id, version));
+    const groups = new Map<string, PrepRequest[]>();
+    for (const r of targets) {
+      const k = `${r.styleCode}|${r.kehoachSeason ?? ''}`;
+      groups.set(k, [...(groups.get(k) ?? []), r]);
+    }
+    enrichRunningRef.current = true;
+    void (async () => {
+      try {
+        for (const reqs of groups.values()) {
+          try {
+            const resp = await fetchKhungByRef(reqs[0].styleCode, reqs[0].kehoachSeason);
+            for (const r of reqs) {
+              const tech = getKehoachTechnology(r.machine);
+              if (!tech) continue;
+              const cd = r.kehoachColorDays ?? {};
+              const colors = Object.keys(cd).sort((a, b) => cd[a].localeCompare(cd[b]));
+              const e = extractChecklistFromKhungResponse(resp, tech, r.kehoachSeason, r.groupSize, colors);
+              if (!e) continue;
+              const from = `khung-ref:v2:${e.printId}`;
+              if (from === r.kehoachChecklistFrom && JSON.stringify(e.keys) === JSON.stringify(r.frameApprovalKeys) &&
+                  JSON.stringify(e.labels) === JSON.stringify(r.selectedLayers)) continue;
+              enrichRequestChecklist([r.id], {
+                framesCount: e.keys.length,
+                selectedLayers: e.labels,
+                frameApprovalKeys: e.keys,
+                artworkCode: e.printName,
+                kehoachChecklistFrom: from,
+              });
+            }
+          } catch {
+            // Tra /khung lỗi thì giữ khung tạm, lần dữ liệu API sau thử lại.
+          }
+          await new Promise((resolve) => window.setTimeout(resolve, 3000));
+        }
+      } finally {
+        enrichRunningRef.current = false;
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kehoachAssignments, state.requests, realtimeSync.datasetVersion, realtimeSync.error]);
 
   const markNotificationRead = (id: string) => {
     setState((prev) => ({
@@ -2060,6 +2261,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     unscheduleRequest,
     savePartialProgress,
     markRequestDone,
+    reopenRequest,
     toggleDayOvertime,
     updateSettings,
     createAdHocRequest,

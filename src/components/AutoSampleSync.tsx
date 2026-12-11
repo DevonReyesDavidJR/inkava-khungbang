@@ -4,7 +4,8 @@ import { getAuthToken, isServerApiMode, serverApiRequest } from '../services/ser
 import { useKhungBan } from '../store/useKhungBanStore';
 import { parseSampleExcelFile } from '../utils/excelUtils';
 
-const MARKER_KEY = 'ink_sample_file_synced_at';
+// v2: nạp lại một lần để dòng đã hoàn thành được tính là khung đã xong.
+const MARKER_KEY = 'ink_sample_file_synced_at_v2';
 const POLL_MS = 10 * 60_000;
 
 /**

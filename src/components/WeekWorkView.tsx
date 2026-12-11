@@ -2,12 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { addIsoDays, TODAY } from '../data/seedData';
 import { sortSizesNaturally } from '../services/kehoachApi';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
-import { WeekItemDialog, type WeekGroup, type WeekItem } from './WeekItemDialog';
+import { WeekItemDialog, type WeekColorSet, type WeekGroup, type WeekItem } from './WeekItemDialog';
 import { lookupScreenRoomPlans } from '../services/screenRoomPlan';
 import { isServerApiMode, serverApiRequest } from '../services/serverSync';
 import { useKhungBan } from '../store/useKhungBanStore';
 import type { ScreenRoomPlanRow } from '../types/khungban';
-import { refKey, shotStatusFromPlan, type ShotStatus } from '../utils/screenRoomStatus';
+import { colorShotFromPlan, refKey, screenRowsForRef, shortRefKey, shotStatusFromPlan, type ShotStatus } from '../utils/screenRoomStatus';
 
 const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const WEEKDAYS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -25,7 +25,7 @@ interface Props {
  * đã chụp hay chưa lấy từ file Phòng Bảng (tô xanh lá = đã chụp, màu khác = chưa).
  */
 export function WeekWorkView({ onNavigate }: Props) {
-  const { kehoachAssignments, requests, disposals, shortageAlerts, currentRole } = useKhungBan();
+  const { kehoachAssignments, requests, disposals, currentRole } = useKhungBan();
   const [reload, setReload] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState<{ error: boolean; text: string } | null>(null);
@@ -53,8 +53,14 @@ export function WeekWorkView({ onNavigate }: Props) {
   );
 
   const items = useMemo(() => {
-    type FrameAcc = { soKhung: number; groups: Map<string, { sizes: Set<string>; frames: number; unknown: number; prints: Set<string> }> };
-    type Acc = Omit<WeekItem, 'frameList' | 'groupTotals' | 'groupSizes' | 'machines'> & { codes: Map<string, FrameAcc>; mach: Set<string> };
+    type FrameAcc = { soKhung: number; groups: Map<string, { sizes: Set<string>; frames: number; unknown: number; prints: Set<string> }>; seen: Set<string>; fallback: boolean };
+    type SetAcc = { printId: number | null; print: string; colors: Set<string>; codes: Map<string, { nhom: string; soKhung: number | null }>; days: Set<string>; mach: Set<string> };
+    type Acc = Omit<WeekItem, 'frameList' | 'groupTotals' | 'groupSizes' | 'machines' | 'models' | 'colorSets'> & {
+      codes: Map<string, FrameAcc>; mach: Set<string>; mods: Map<string, { note?: string | null; name: string | null }>;
+      sets: Map<string, SetAcc>; looseFrames: number;
+    };
+    // Một màu một bộ khung (TLKT): hình in khác số nhưng cùng màu tính là một bộ.
+    const setId = (pg: { printId: number; colors?: string[] }) => (pg.colors?.length ? `c:${[...pg.colors].sort().join(',')}` : `p:${pg.printId}`);
     const map = new Map<string, Acc>();
     for (const a of kehoachAssignments) {
       if (!dates.includes(a.day)) continue;
@@ -62,26 +68,45 @@ export function WeekWorkView({ onNavigate }: Props) {
       const key = `${refKey(a.ref)}|${refKey(tech)}`;
       const cur = map.get(key) ?? {
         key, ref: a.ref, customer: a.customer, tech, frames: 0,
-        need: null, firstDay: a.day, codes: new Map<string, FrameAcc>(), mach: new Set<string>(),
+        need: null, firstDay: a.day, codes: new Map<string, FrameAcc>(), mach: new Set<string>(), mods: new Map<string, { note?: string | null; name: string | null }>(),
+        sets: new Map<string, SetAcc>(), looseFrames: 0,
       };
+      for (const m of a.models ?? []) {
+        const prev = cur.mods.get(m.model);
+        cur.mods.set(m.model, { name: prev?.name || m.name, note: prev?.note || m.note });
+      }
       const code = a.frameCode ?? '';
-      // Cùng mã và cùng công nghệ dùng chung một bộ khung: mỗi mã khung chỉ tính một lần.
+      // Mỗi màu một TLKT (hình in): bộ khung = mã khung × hình in. Cùng bộ chạy nhiều máy, nhiều ngày chỉ tính một lần.
+      // Chỉ lấy hình in có lệnh chạy trong assignment này; bản lưu cũ chưa có jobPrintIds thì lấy mọi hình in.
+      const running = (a.printGroups ?? []).filter((pg) => !a.jobPrintIds?.length || a.jobPrintIds.includes(pg.printId));
       if (code) {
-        if (!cur.codes.has(code)) {
-          cur.frames += a.soKhung ?? 0;
-          const f: FrameAcc = { soKhung: a.soKhung ?? 0, groups: new Map() };
-          for (const pg of a.printGroups ?? []) {
-            const nhom = pg.nhomSize.length > 0 ? pg.nhomSize.join(' + ') : 'Chưa rõ nhóm size';
-            const g = f.groups.get(nhom) ?? { sizes: new Set<string>(), frames: 0, unknown: 0, prints: new Set<string>() };
-            pg.sizes.forEach((z) => g.sizes.add(z));
-            if (pg.soKhung) g.frames += pg.soKhung; else g.unknown += 1;
-            if (pg.print) g.prints.add(pg.print);
-            f.groups.set(nhom, g);
-          }
-          cur.codes.set(code, f);
+        const f = cur.codes.get(code) ?? { soKhung: 0, groups: new Map(), seen: new Set<string>(), fallback: false };
+        // Không có hình in: tạm lấy số khung cấp mã khung, bỏ đi khi gặp hình in.
+        if (running.length === 0 && f.seen.size === 0) { f.soKhung = a.soKhung ?? 0; f.fallback = true; }
+        for (const pg of running) {
+          if (f.seen.has(setId(pg))) continue;
+          if (f.fallback) { f.soKhung = 0; f.fallback = false; }
+          f.seen.add(setId(pg));
+          f.soKhung += pg.soKhung ?? 0;
+          const nhom = pg.nhomSize.length > 0 ? pg.nhomSize.join(' + ') : 'Chưa rõ nhóm size';
+          const g = f.groups.get(nhom) ?? { sizes: new Set<string>(), frames: 0, unknown: 0, prints: new Set<string>() };
+          pg.sizes.forEach((z) => g.sizes.add(z));
+          if (pg.soKhung) g.frames += pg.soKhung; else g.unknown += 1;
+          if (pg.print) g.prints.add(pg.print);
+          f.groups.set(nhom, g);
+        }
+        cur.codes.set(code, f);
+        for (const pg of running) {
+          const sk = setId(pg);
+          const s = cur.sets.get(sk) ?? { printId: pg.printId, print: pg.print, colors: new Set<string>(), codes: new Map(), days: new Set<string>(), mach: new Set<string>() };
+          (pg.colors ?? []).forEach((c) => s.colors.add(c));
+          if (!s.codes.has(code)) s.codes.set(code, { nhom: pg.nhomSize.length > 0 ? pg.nhomSize.join(' + ') : 'Chưa rõ nhóm size', soKhung: pg.soKhung });
+          s.days.add(a.day);
+          if (a.machine) s.mach.add(a.machine);
+          cur.sets.set(sk, s);
         }
       } else {
-        cur.frames += a.soKhung ?? 0;
+        cur.looseFrames += a.soKhung ?? 0;
       }
       if (a.machine) cur.mach.add(a.machine);
       if (a.needDate && (!cur.need || a.needDate < cur.need)) cur.need = a.needDate;
@@ -91,7 +116,21 @@ export function WeekWorkView({ onNavigate }: Props) {
     const toGroup = (nhom: string, g: { sizes: Set<string>; frames: number; unknown: number; prints: Set<string> }): WeekGroup => ({
       nhom, sizes: sortSizesNaturally(Array.from(g.sizes)), frames: g.frames, unknownPrints: g.unknown, prints: Array.from(g.prints),
     });
-    return Array.from(map.values()).map(({ codes, mach, ...rest }) => {
+    return Array.from(map.values()).map(({ codes, mach, mods, sets, looseFrames, ...rest }) => {
+      const colorSets: WeekColorSet[] = Array.from(sets.values()).map((s) => {
+        const codeList = Array.from(s.codes.entries()).sort(([x], [y]) => x.localeCompare(y)).map(([code, v]) => ({ code, ...v }));
+        return {
+          printId: s.printId, print: s.print,
+          colors: Array.from(s.colors).sort((x, y) => x.localeCompare(y)),
+          codes: codeList,
+          frames: codeList.reduce((sum, c) => sum + (c.soKhung ?? 0), 0),
+          unknownCodes: codeList.filter((c) => !c.soKhung).length,
+          days: Array.from(s.days).sort(),
+          machines: Array.from(s.mach).sort((x, y) => x.localeCompare(y, 'vi', { numeric: true })),
+          shots: [],
+        };
+      }).sort((x, y) => (x.days[0] ?? '').localeCompare(y.days[0] ?? '') || (x.colors[0] ?? '').localeCompare(y.colors[0] ?? ''));
+      rest.frames = looseFrames + Array.from(codes.values()).reduce((sum, f) => sum + f.soKhung, 0);
       const totals = new Map<string, { sizes: Set<string>; frames: number; unknown: number; prints: Set<string> }>();
       const frameList = Array.from(codes.entries()).sort(([x], [y]) => x.localeCompare(y)).map(([code, f]) => {
         for (const [nhom, g] of f.groups) {
@@ -108,11 +147,17 @@ export function WeekWorkView({ onNavigate }: Props) {
         ...rest, frameList, groupTotals,
         groupSizes: groupTotals.map((g) => g.nhom).filter((n) => n !== 'Chưa rõ nhóm size'),
         machines: Array.from(mach).sort((x, y) => x.localeCompare(y, 'vi', { numeric: true })),
+        models: Array.from(mods.entries()).sort(([x], [y]) => x.localeCompare(y)).map(([model, v]) => ({ model, ...v })),
+        colorSets,
       } as WeekItem;
     });
   }, [kehoachAssignments, dates]);
 
-  const refs = useMemo(() => Array.from(new Set(items.map((i) => refKey(i.ref)))).sort(), [items]);
+  // Tra cả mã rút gọn ("LCB-TE8106" -> "8106") vì file Phòng Bảng hay ghi kiểu này.
+  const refs = useMemo(
+    () => Array.from(new Set(items.flatMap((i) => [refKey(i.ref), shortRefKey(i.ref)]).filter((v): v is string => Boolean(v)))).sort(),
+    [items]
+  );
   const refsKey = refs.join('|');
   useEffect(() => {
     if (refs.length === 0) return;
@@ -138,8 +183,16 @@ export function WeekWorkView({ onNavigate }: Props) {
     () =>
       items
         .map((i) => {
-          const status = planReady ? shotStatusFromPlan(plan?.get(refKey(i.ref)) ?? [], i) : ('unknown' as ShotStatus);
-          return { ...i, status };
+          if (!planReady) return { ...i, status: 'unknown' as ShotStatus };
+          const refRows = screenRowsForRef(plan, i.ref, i.customer) ?? [];
+          // Trạng thái theo từng màu (dòng file Phòng Bảng có cột Màu). Màu nào chưa xanh là mã còn việc.
+          const colorSets = i.colorSets.map((s) => ({ ...s, shots: s.colors.map((color) => ({ color, ...colorShotFromPlan(refRows, i.tech, color, s.codes.map((c) => c.nhom)) })) }));
+          const shots = colorSets.flatMap((s) => s.shots);
+          const known = shots.filter((x) => x.status !== 'unknown');
+          const status: ShotStatus = known.some((x) => x.status === 'missing') ? 'missing'
+            : known.length > 0 && known.length === shots.length ? 'done'
+            : shotStatusFromPlan(refRows, i);
+          return { ...i, colorSets, status };
         })
         .sort((a, b) => (a.need ?? a.firstDay).localeCompare(b.need ?? b.firstDay) || a.ref.localeCompare(b.ref)),
     [items, plan, planReady]
@@ -152,13 +205,11 @@ export function WeekWorkView({ onNavigate }: Props) {
   const urgent = requests.filter((r) => r.status !== 'DA_XONG' && (r.urgent || r.type === 'AD_HOC'));
   const samples = requests.filter((r) => r.status !== 'DA_XONG' && r.type === 'MAU');
   const pendingDisposals = disposals.filter((d) => d.status === 'CHO_DUYET_NG' || d.status === 'CHO_DUYET_OK' || d.status === 'DA_DUYET_CHO_HUY');
-  const openShortage = shortageAlerts.filter((a) => a.status === 'OPEN');
 
   const blocks = [
     { id: 'urgent', title: 'Báo gấp / sự cố', tab: 'schedule' as const, list: urgent.map((r) => `${r.styleCode} · ${r.framesCount} khung${r.adHocReason ? ` · ${r.adHocReason}` : ''}`) },
     { id: 'sample', title: 'Mẫu chờ chụp', tab: 'schedule' as const, list: samples.map((r) => `${r.styleCode} · ${r.framesCount} khung · cần ${ddmm(r.neededDate)}`) },
     { id: 'dispose', title: 'Đề nghị hủy khung', tab: 'disposal' as const, list: pendingDisposals.map((d) => `${d.styleCode} · ${d.framesCount ?? 1} khung`) },
-    { id: 'short', title: 'Báo thiếu khung nhôm', tab: 'disposal' as const, list: openShortage.map((a) => `${a.machineTech} · ${a.frameSize} · cần ${a.quantityNeeded}`) },
   ];
   const openInfo = blocks.find((b) => b.id === openBlock);
 
@@ -306,6 +357,19 @@ export function WeekWorkView({ onNavigate }: Props) {
                         <span className="block truncate text-xs text-ink-muted">
                           {r.tech} · {r.frames > 0 ? `${r.frames} khung` : 'chưa rõ số khung'}{sizeSummary ? ` · ${sizeSummary}` : ''}
                         </span>
+                        {r.colorSets.some((s) => s.colors.length > 0) && (
+                          <span className="mt-0.5 flex flex-wrap gap-1">
+                            {r.colorSets.flatMap((s) => s.colors.map((color) => {
+                              const st = s.shots.find((x) => x.color === color)?.status ?? 'unknown';
+                              const tone = st === 'done' ? 'bg-emerald-50 text-emerald-900' : st === 'missing' ? 'bg-amber-50 text-amber-950' : 'bg-ink-well text-ink-charcoal';
+                              return (
+                                <span key={`${s.printId}-${color}`} className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold ${tone}`}>
+                                  {color} · {s.frames > 0 ? `${s.frames} khung` : '? khung'}{st === 'done' ? ' · đã chụp' : st === 'missing' ? ' · chưa' : ''}
+                                </span>
+                              );
+                            }))}
+                          </span>
+                        )}
                       </span>
                       {r.status === 'done' ? (
                         <span className="shrink-0 rounded-md bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-900">Đã chụp</span>

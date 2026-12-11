@@ -125,6 +125,15 @@ export interface PrepRequest {
   artworkLocked: boolean;
   artworkChangedWarning?: boolean;
   orderCancelled?: boolean; // EC-KB-09: giữ dòng đã canh để xem xét
+  /** Ngày lên máy sớm nhất của từng màu (mã model) theo API, để xếp ngày theo màu chưa chụp. */
+  kehoachColorDays?: Record<string, string>;
+  /** Phòng Bảng đã sửa duyệt tay: không tự tích theo file Phòng Bảng nữa. */
+  screenTickManual?: boolean;
+  /** Người và lúc bỏ tích khung đã duyệt (khung bỏ tích tính lại là chưa chụp). */
+  screenEditedBy?: string;
+  screenEditedAt?: string;
+  /** Danh sách khung lấy bổ sung từ /khung?ref= (đúng mã khung + màu), dạng "khung-ref:v2:<printId>". */
+  kehoachChecklistFrom?: string;
   kehoachLate?: boolean;    // API Kế hoạch đánh dấu lệnh trễ (tồn từ trước, API dồn sang hôm nay): không tính vào tải trong ngày
 }
 

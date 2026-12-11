@@ -54,3 +54,24 @@ export function getDataSourceInfo(): DataSourceInfo {
     statusLabel: mode === 'api' ? 'Trực tuyến · Đồng bộ server' : 'Hệ thống sẵn sàng',
   };
 }
+
+/** Link mặc định của 3 nguồn; dùng khi dữ liệu app chưa có link (hoặc bị ghi đè bằng giá trị trống). */
+export function getDefaultImportSourceUrls(): Record<'ke-hoach' | 'phong-bang' | 'phat-trien-mau', string> {
+  return {
+    'ke-hoach': 'https://kehoach.inkava.com.vn/api/public/khung-can-chup',
+    'phong-bang': ((import.meta.env.VITE_DEFAULT_PHONG_BANG_URL as string | undefined) ?? '').trim(),
+    'phat-trien-mau': (
+      ((import.meta.env.VITE_DEFAULT_MAU_URL as string | undefined) || (import.meta.env.VITE_SHAREPOINT_SAMPLE_URL as string | undefined)) ?? ''
+    ).trim(),
+  };
+}
+
+/** Giữ link đã lưu; nguồn nào trống thì điền link mặc định. */
+export function withDefaultImportSourceUrls(
+  saved?: Partial<Record<'ke-hoach' | 'phong-bang' | 'phat-trien-mau', string>>
+) {
+  const defaults = getDefaultImportSourceUrls();
+  return Object.fromEntries(
+    (Object.keys(defaults) as (keyof typeof defaults)[]).map((key) => [key, saved?.[key]?.trim() ? saved[key] : defaults[key]])
+  ) as Record<keyof typeof defaults, string>;
+}

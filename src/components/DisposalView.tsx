@@ -18,6 +18,7 @@ import {
   FACTORY_MACHINE_GROUPS,
   FACTORY_TECH_LABELS,
   formatVnDateFull,
+  getFrameSizesForTech,
   getMachineTechnologies,
 } from '../data/seedData';
 import { FeatureIcon } from './FeatureIcon';
@@ -74,18 +75,21 @@ export const DisposalView: React.FC = () => {
     return group ? `${group.label} (${group.machines.join(', ')})` : tech;
   };
 
-  const frameSizeOptions = ['40x60 cm', '50x70 cm', '60x80 cm', '70x90 cm', '80x100 cm', '100x120 cm'];
+  const defaultSize = (tech: string) => {
+    const list = getFrameSizesForTech(tech);
+    return list.includes('60x80 cm') ? '60x80 cm' : list[0] ?? '';
+  };
 
   const [reqRows, setReqRows] = useState<
     Array<{ id: string; machineTech: string; frameSize: string; quantityNeeded: number }>
-  >([{ id: 'row-1', machineTech: '', frameSize: '60x80 cm', quantityNeeded: 10 }]);
+  >(() => [{ id: 'row-1', machineTech: '', frameSize: defaultSize(techOptions[0] || 'MTĐ'), quantityNeeded: 10 }]);
 
   const addReqRow = () => {
     const usedTechs = new Set(reqRows.map((r) => r.machineTech || techOptions[0] || 'MTĐ'));
     const nextTech = techOptions.find((t) => !usedTechs.has(t)) || techOptions[0] || 'MTĐ';
     setReqRows((prev) => [
       ...prev,
-      { id: `row-${Date.now()}-${prev.length + 1}`, machineTech: nextTech, frameSize: '60x80 cm', quantityNeeded: 5 },
+      { id: `row-${Date.now()}-${prev.length + 1}`, machineTech: nextTech, frameSize: defaultSize(nextTech), quantityNeeded: 5 },
     ]);
   };
 
@@ -232,7 +236,7 @@ export const DisposalView: React.FC = () => {
     setProposalFeedback(
       `Đã gửi đề nghị hủy ${totalFrames} khung (${summaryParts.join(', ')}) sang Phòng Kế hoạch để chọn khung trong kho.`
     );
-    setReqRows([{ id: `row-${Date.now()}`, machineTech: techOptions[0] || 'MTĐ', frameSize: '60x80 cm', quantityNeeded: 10 }]);
+    setReqRows([{ id: `row-${Date.now()}`, machineTech: techOptions[0] || 'MTĐ', frameSize: defaultSize(techOptions[0] || 'MTĐ'), quantityNeeded: 10 }]);
     setShowCreate(false);
   };
 
@@ -531,7 +535,13 @@ export const DisposalView: React.FC = () => {
                   <select
                     id={`disp-tech-${row.id}`}
                     value={row.machineTech || techOptions[0] || 'MTĐ'}
-                    onChange={(e) => updateReqRow(row.id, { machineTech: e.target.value })}
+                    onChange={(e) => {
+                      const tech = e.target.value;
+                      // Đổi công nghệ thì kích thước phải thuộc danh sách của công nghệ đó.
+                      updateReqRow(row.id, getFrameSizesForTech(tech).includes(row.frameSize)
+                        ? { machineTech: tech }
+                        : { machineTech: tech, frameSize: defaultSize(tech) });
+                    }}
                     className="h-10 w-full rounded-lg border border-ink-border bg-white px-3 text-sm font-semibold text-ink-charcoal"
                   >
                     {techOptions.map((tech) => (
@@ -551,7 +561,7 @@ export const DisposalView: React.FC = () => {
                     onChange={(e) => updateReqRow(row.id, { frameSize: e.target.value })}
                     className="h-10 w-full rounded-lg border border-ink-border bg-white px-3 font-mono text-sm font-semibold text-ink-charcoal"
                   >
-                    {frameSizeOptions.map((sz) => (
+                    {getFrameSizesForTech(row.machineTech || techOptions[0] || 'MTĐ').map((sz) => (
                       <option key={sz} value={sz}>
                         {sz}
                       </option>

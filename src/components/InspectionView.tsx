@@ -732,7 +732,7 @@ export const InspectionView: React.FC = () => {
                     <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px]">
                       {allNhom.length > 0 && (
                         <span className="rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-mono font-semibold text-sky-900">
-                          Nhóm size: {allNhom.join(', ')}
+                          Nhóm size lệnh: {allNhom.join(', ')}
                         </span>
                       )}
                       {allSizes.length > 0 && (

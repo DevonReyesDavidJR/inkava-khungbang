@@ -1,12 +1,57 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { FileXls, X } from '@phosphor-icons/react';
 import { useFocusTrap } from '../motion/motionTokens';
-import { fetchKhungByRef, findKehoachAssignmentsForStyle, formatKehoachSizeSummary, getKehoachAssignedTechnologies, getPlannedKehoachFrameLists, KEHOACH_FRAME_COLUMNS, type KehoachKhungResponse } from '../services/kehoachApi';
+import { fetchKhungByRef, findKehoachAssignmentsForStyle, type KehoachFrameDetail, formatKehoachSizeSummary, getKehoachAssignedTechnologies, getPlannedKehoachFrameLists, KEHOACH_FRAME_COLUMNS, type KehoachKhungResponse } from '../services/kehoachApi';
 import { lookupScreenRoomPlan, type ScreenRoomPlanLookup, type ScreenRoomSampleContext } from '../services/screenRoomPlan';
 import { exportKehoachFrameApproval } from '../utils/excelUtils';
 import { formatVnDateFull } from '../data/seedData';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { ScreenRoomPlanByRef } from './ScreenRoomPlanByRef';
+import { refKey, shortRefKey } from '../utils/screenRoomStatus';
+import { isServerApiMode, serverApiRequest } from '../services/serverSync';
+
+const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
+interface ColorBlock {
+  printId: number;
+  print: string;
+  colors: string[];
+  codes: { code: string; nhom: string; soKhung: number | null }[];
+  days: string[];
+  machines: string[];
+  rows: KehoachFrameDetail[];
+  soKhungXeo?: number;
+}
+
+/** Gom theo hình in (mỗi màu một TLKT): chỉ hình in có lệnh chạy, kèm màu, mã khung, ngày máy và chi tiết khung. */
+function colorBlocksFor(assignments: ReturnType<typeof findKehoachAssignmentsForStyle>, technology: string): ColorBlock[] {
+  const map = new Map<string, { b: ColorBlock; colors: Set<string>; codes: Map<string, { nhom: string; soKhung: number | null }>; days: Set<string>; mach: Set<string> }>();
+  for (const a of assignments) {
+    if (a.technology !== technology) continue;
+    const running = (a.printGroups ?? []).filter((pg) => !a.jobPrintIds?.length || a.jobPrintIds.includes(pg.printId));
+    for (const pg of running) {
+      const id = pg.colors?.length ? `c:${[...pg.colors].sort().join(',')}` : `p:${pg.printId}`;
+      const e = map.get(id) ?? {
+        b: { printId: pg.printId, print: pg.print, colors: [], codes: [], days: [], machines: [], rows: [] } as ColorBlock,
+        colors: new Set<string>(), codes: new Map(), days: new Set<string>(), mach: new Set<string>(),
+      };
+      (pg.colors ?? []).forEach((c) => e.colors.add(c));
+      if (a.frameCode && !e.codes.has(a.frameCode)) e.codes.set(a.frameCode, { nhom: pg.nhomSize.join(' + ') || 'Chưa rõ nhóm size', soKhung: pg.soKhung });
+      e.days.add(a.day);
+      if (a.machine) e.mach.add(a.machine);
+      const detail = a.details.find((d) => d.printId === pg.printId);
+      if (detail && !e.b.rows.length) { e.b.rows = detail.rows; e.b.soKhungXeo = detail.soKhungXeo; }
+      map.set(id, e);
+    }
+  }
+  return Array.from(map.values()).map(({ b, colors, codes, days, mach }) => ({
+    ...b,
+    colors: Array.from(colors).sort(),
+    codes: Array.from(codes.entries()).sort(([x], [y]) => x.localeCompare(y)).map(([code, v]) => ({ code, ...v })),
+    days: Array.from(days).sort(),
+    machines: Array.from(mach).sort(),
+  })).sort((x, y) => (x.days[0] ?? '').localeCompare(y.days[0] ?? ''));
+}
 
 export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
   styleCode: string;
@@ -22,9 +67,19 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
   const [planError, setPlanError] = useState('');
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
-  const { kehoachAssignments, realtimeSync } = useKhungBan();
+  const { kehoachAssignments, realtimeSync, requests } = useKhungBan();
+  const customerRef = useRef('');
 
   useFocusTrap(true, dialogRef, onClose);
+  const [sampleFile, setSampleFile] = useState<{ name: string; syncedAt: string } | null>(null);
+  useEffect(() => {
+    if (!isServerApiMode()) return;
+    let alive = true;
+    void serverApiRequest<{ name: string; syncedAt: string }>('/sharepoint/sample-file?meta=1').then((res) => {
+      if (alive && res.ok && res.data) setSampleFile(res.data);
+    });
+    return () => { alive = false; };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -44,7 +99,18 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
 
   useEffect(() => {
     const controller = new AbortController();
-    lookupScreenRoomPlan(styleCode, AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]))
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
+    lookupScreenRoomPlan(styleCode, signal)
+      .then(async (data) => {
+        // File Phòng Bảng hay ghi mã rút gọn ("LCB-TE8106" -> "8106"): không thấy đúng mã thì tra mã rút gọn cùng khách.
+        const short = shortRefKey(styleCode);
+        if (data.rows.length === 0 && short) {
+          const alt = await lookupScreenRoomPlan(short, signal);
+          const cust = refKey(customerRef.current);
+          return { ...alt, rows: alt.rows.filter((row) => !row.customer || !cust || refKey(row.customer) === cust) };
+        }
+        return data;
+      })
       .then((data) => {
         if (!controller.signal.aborted) setPlan(data);
       })
@@ -55,10 +121,41 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
   }, [styleCode]);
 
   const currentAssignments = findKehoachAssignmentsForStyle(kehoachAssignments, styleCode);
+  customerRef.current = currentAssignments[0]?.customer ?? '';
+  // Mã mẫu: dữ liệu nằm trong file Phát triển mẫu (Phòng Mẫu), không nằm trong sheet Phòng Bảng hay API Kế hoạch.
+  const sampleRequests = requests
+    .filter((r) => r.type === 'MAU' && !r.orderCancelled && refKey(r.styleCode) === refKey(styleCode))
+    .filter((r) => !samples.length || samples.some((smp) => refKey(smp.customer) === refKey(r.customer) && (!smp.neededDate || smp.neededDate === r.neededDate)))
+    .sort((a, b) => b.neededDate.localeCompare(a.neededDate));
+  const sampleMode = samples.length > 0 || (sampleRequests.length > 0 && currentAssignments.length === 0);
   const planningLoaded = Boolean(realtimeSync.lastSyncAt || realtimeSync.error);
   const planConfirmed = Boolean(realtimeSync.lastSyncAt && !realtimeSync.error);
   const plannedTechnologies = getKehoachAssignedTechnologies(currentAssignments);
   const lists = getPlannedKehoachFrameLists(result, plannedTechnologies);
+
+  const renderRows = (rows: KehoachFrameDetail[], aria: string) => rows.length > 0 ? (
+    <div tabIndex={0} role="region" aria-label={`Bảng khung ${aria}`} className="overflow-x-auto">
+      <table className="w-full min-w-max border-collapse text-left text-xs text-ink-charcoal">
+        <thead className="border-y border-ink-border bg-ink-paper">
+          <tr>
+            {KEHOACH_FRAME_COLUMNS.map(([heading]) => <th key={heading} scope="col" className="whitespace-nowrap px-3 py-2">{heading}</th>)}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-ink-border">
+          {rows.map((row, rowIndex) => (
+            <tr key={rowIndex} className="align-top even:bg-ink-paper/60">
+              {KEHOACH_FRAME_COLUMNS.map(([heading, getValue]) => {
+                const value = getValue(row);
+                return <td key={heading} className="max-w-52 break-words px-3 py-2">{value === '' || value == null ? '-' : value}</td>;
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ) : (
+    <p className="border-t border-ink-border px-3 py-2 text-xs text-ink-muted">API chưa có chi tiết khung theo mã hàng và công nghệ này.</p>
+  );
 
   const exportForApproval = async () => {
     setExporting(true);
@@ -102,6 +199,49 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
               <p>{[...new Set(currentAssignments.map((assignment) => [assignment.ref, assignment.technologyLabel, assignment.machine, formatVnDateFull(assignment.day)].filter(Boolean).join(' · ')))].join(' / ')}</p>
             </div>
           )}
+          {sampleMode ? (
+            <section aria-labelledby={`${titleId}-sample`} className="space-y-3">
+              <div className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                <p id={`${titleId}-sample`} className="font-semibold">Lịch chụp mẫu theo file Phát triển mẫu</p>
+                <p>
+                  {sampleFile ? `${sampleFile.name} · server đọc lúc ${sampleFile.syncedAt.slice(0, 16).replace('T', ' ')} (UTC)` : 'File Phòng Mẫu (sheet MẪU)'}.
+                  {' '}Dòng có X ở cột "đã hoàn thành" tính là khung đã xong.
+                </p>
+              </div>
+              {sampleRequests.length === 0 ? (
+                <p role="status" className="text-sm text-ink-muted">Mã này chưa được nạp từ file Phát triển mẫu vào hệ thống.</p>
+              ) : sampleRequests.map((r) => {
+                const done = new Set(r.status === 'DA_XONG' ? r.selectedLayers.map((_, i) => i) : r.completedFrameIndices ?? []);
+                return (
+                  <section key={r.id} className="overflow-hidden rounded-lg border border-ink-border">
+                    <h3 className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 bg-ink-well px-3 py-2 text-xs font-semibold text-ink-charcoal">
+                      <span>Cần ngày {formatVnDateFull(r.neededDate)}{r.neededTime ? ` · ${r.neededTime}` : ''}</span>
+                      <span className="font-medium text-ink-muted">{r.customer} · {r.machine}</span>
+                      <span className={r.status === 'DA_XONG' ? 'text-emerald-800' : 'text-ink-cobalt'}>
+                        {done.size}/{r.framesCount} khung đã xong{r.status === 'DA_XONG' ? ' · Đã xong' : ''}
+                      </span>
+                    </h3>
+                    {(r.note || r.completedBy) && (
+                      <p className="border-t border-ink-border px-3 py-1.5 text-xs text-ink-muted">
+                        {[r.note, r.completedBy ? `Xác nhận: ${r.completedBy}${r.completedAt ? ` (${r.completedAt})` : ''}` : ''].filter(Boolean).join(' · ')}
+                      </p>
+                    )}
+                    <ol className="divide-y divide-ink-border border-t border-ink-border text-xs">
+                      {r.selectedLayers.map((label, i) => (
+                        <li key={i} className="flex items-start justify-between gap-3 px-3 py-1.5">
+                          <span className="min-w-0 break-words"><span className="mr-2 font-mono text-ink-muted tabular-nums">#{String(i + 1).padStart(2, '0')}</span>{label}</span>
+                          <span className={`shrink-0 rounded px-1.5 py-0.5 font-semibold ${done.has(i) ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}`}>
+                            {done.has(i) ? 'Đã xong' : 'Chưa chụp'}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  </section>
+                );
+              })}
+            </section>
+          ) : (
+          <>
           <ScreenRoomPlanByRef plan={plan} error={planError} samples={samples} historical />
           {realtimeSync.error && <p role="status" className="text-xs text-amber-950">Chưa xác minh lại được lịch máy từ API Kế hoạch.</p>}
           {exportError && <p role="alert" className="text-sm text-red-800">{exportError}</p>}
@@ -121,6 +261,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
               : 'API Kế hoạch chưa có lệnh đã xếp cho đúng mã này trong đợt đồng bộ.'}</p>
           ) : lists.map(({ ref, technology, label, machines, seasons, nhomSize, sizes, theoNhomSize, total, angledFrames, framesToShoot, conflictingTotals, rows, detailCount, print }) => {
             const sizeSummary = formatKehoachSizeSummary(nhomSize, sizes);
+            const blocks = colorBlocksFor(currentAssignments, technology);
             return (
             <section key={`${ref}:${technology}`} className="overflow-hidden rounded-lg border border-ink-border">
               <h3 className="bg-ink-well px-3 py-2 text-xs font-semibold text-ink-charcoal">
@@ -151,6 +292,26 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
                   Kế hoạch có các số khung khác nhau cho công nghệ này ({conflictingTotals.join(', ')}). Cần đối chiếu trước khi duyệt.
                 </p>
               )}
+                {blocks.length > 0 ? blocks.map((b) => {
+                  const detailTotal = b.rows.reduce((sum, row) => sum + (row.soKhung ?? 0), 0);
+                  const perCode = b.codes.find((c) => c.soKhung)?.soKhung ?? null;
+                  return (
+                    <div key={b.printId} className="border-t-4 border-violet-100">
+                      <div className="bg-violet-50 px-3 py-2 text-xs text-violet-950">
+                        <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                          <span className="font-mono text-sm font-semibold">Màu {b.colors.join(', ') || 'chưa rõ'}</span>
+                          <span className="font-semibold">Hình in {b.print} #{b.printId}</span>
+                          <span>{perCode ? `${perCode} khung/mã khung theo API` : 'API chưa có số khung'}{detailTotal ? ` · chi tiết ${detailTotal} khung` : ''}{b.soKhungXeo ? ` · ${b.soKhungXeo} khung xéo` : ''}</span>
+                        </p>
+                        <p className="mt-0.5">Lên máy {b.days.map(ddmm).join(', ')}{b.machines.length ? ` · ${b.machines.join(', ')}` : ''}</p>
+                        <p className="mt-0.5 break-words">
+                          {b.codes.map((c) => `${c.code} (${c.nhom}${c.soKhung ? ` · ${c.soKhung} khung` : ''})`).join(' · ')}
+                        </p>
+                      </div>
+                      {renderRows(b.rows, `${ref} ${label} màu ${b.colors.join(', ')}`)}
+                    </div>
+                  );
+                }) : (
                 <div className="border-t border-ink-border">
                   {print && <p className="break-words px-3 py-2 text-xs text-ink-muted">Hình in tham chiếu {print}</p>}
                   {!conflictingTotals.length && total > 0 && detailCount > 0 && detailCount !== total && (
@@ -158,33 +319,14 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
                       Chi tiết hiện có {detailCount} khung. Phòng Bảng cần đối chiếu với tổng {total} khung của công nghệ.
                     </p>
                   )}
-                  {rows.length > 0 ? (
-                    <div tabIndex={0} role="region" aria-label={`Bảng khung ${ref} ${label}`} className="overflow-x-auto">
-                      <table className="w-full min-w-max border-collapse text-left text-xs text-ink-charcoal">
-                        <thead className="border-y border-ink-border bg-ink-paper">
-                          <tr>
-                            {KEHOACH_FRAME_COLUMNS.map(([heading]) => <th key={heading} scope="col" className="whitespace-nowrap px-3 py-2">{heading}</th>)}
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-ink-border">
-                          {rows.map((row, rowIndex) => (
-                            <tr key={rowIndex} className="align-top even:bg-ink-paper/60">
-                              {KEHOACH_FRAME_COLUMNS.map(([heading, getValue]) => {
-                                const value = getValue(row);
-                                return <td key={heading} className="max-w-52 break-words px-3 py-2">{value === '' || value == null ? '-' : value}</td>;
-                              })}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : (
-                    <p className="border-t border-ink-border px-3 py-2 text-xs text-ink-muted">API chưa có chi tiết khung theo mã hàng và công nghệ này.</p>
-                  )}
+                  {renderRows(rows, `${ref} ${label}`)}
                 </div>
+                )}
             </section>
             );
           })}
+          </>
+          )}
         </div>
       </div>
     </div>

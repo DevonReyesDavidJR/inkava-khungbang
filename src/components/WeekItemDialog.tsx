@@ -1,7 +1,7 @@
 import { useId, useMemo, useRef } from 'react';
 import { CaretRight, X } from '@phosphor-icons/react';
 import { useFocusTrap } from '../motion/motionTokens';
-import type { ShotStatus } from '../utils/screenRoomStatus';
+import type { ColorShot, ShotStatus } from '../utils/screenRoomStatus';
 
 export interface WeekGroup {
   nhom: string;           // nhóm size, ví dụ "36->48"
@@ -17,6 +17,20 @@ export interface WeekFrame {
   groups: WeekGroup[];
 }
 
+/** Một bộ khung theo màu: mỗi màu một TLKT (hình in) nên số khung khác nhau. */
+export interface WeekColorSet {
+  printId: number | null;
+  print: string;
+  colors: string[];
+  codes: { code: string; nhom: string; soKhung: number | null }[];
+  frames: number;
+  unknownCodes: number;
+  days: string[];
+  machines: string[];
+  /** Trạng thái theo file Phòng Bảng cho từng màu (điền khi đã đọc file). */
+  shots: ({ color: string } & ColorShot)[];
+}
+
 export interface WeekItem {
   key: string;
   ref: string;
@@ -29,6 +43,9 @@ export interface WeekItem {
   machines: string[];
   need: string | null;
   firstDay: string;
+  /** Model và tên đơn (có màu) từ API, mỗi model một dòng. */
+  models: { model: string; note?: string | null; name: string | null }[];
+  colorSets: WeekColorSet[];
 }
 
 const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
@@ -79,6 +96,57 @@ export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
         </header>
 
         <div className="space-y-4 overflow-y-auto px-4 py-3 text-sm text-ink-charcoal">
+          {item.colorSets.length > 0 && (
+            <section aria-labelledby={`${titleId}-colors`}>
+              <h3 id={`${titleId}-colors`} className="text-xs font-semibold text-ink-muted">Theo màu (mỗi màu một TLKT, số khung riêng)</h3>
+              <ul className="mt-1.5 space-y-2">
+                {item.colorSets.map((s) => (
+                  <li key={s.printId ?? s.print} className="rounded-xl border border-ink-border px-3 py-2">
+                    <p className="flex items-baseline justify-between gap-2">
+                      <span className="min-w-0 break-words font-mono text-sm font-semibold">{s.colors.join(', ') || 'Chưa có màu'}</span>
+                      <span className="shrink-0 text-xs font-semibold tabular-nums">
+                        {s.frames > 0 ? `${s.frames} khung${s.unknownCodes > 0 ? ' +?' : ''}` : 'chưa rõ'} <span className="font-normal text-ink-muted">theo API</span>
+                      </span>
+                    </p>
+                    <p className="text-xs text-ink-muted">
+                      Hình in {s.print}{s.printId != null ? ` (#${s.printId})` : ''} · lên máy {s.days.map(ddmm).join(', ')}{s.machines.length > 0 ? ` · ${s.machines.join(', ')}` : ''}
+                    </p>
+                    <ul className="mt-1 space-y-0.5 text-xs">
+                      {s.codes.map((c) => (
+                        <li key={c.code} className="flex justify-between gap-2">
+                          <span className="min-w-0 break-words"><span className="font-mono">{c.code}</span> · {c.nhom}</span>
+                          <span className="shrink-0 tabular-nums">{c.soKhung ? `${c.soKhung} khung` : 'chưa rõ'}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    {s.shots.map((sh) => (
+                      <div key={sh.color} className="mt-1.5 rounded-lg bg-ink-well px-2.5 py-1.5 text-xs">
+                        <p className="font-semibold">
+                          Phòng Bảng · <span className="font-mono">{sh.color}</span>:{' '}
+                          {sh.status === 'done' ? <span className="text-emerald-800">đã chụp</span>
+                            : sh.status === 'missing' ? <span className="text-amber-900">chưa chụp đủ</span>
+                            : <span className="font-normal text-ink-muted">file không có dòng ghi màu này</span>}
+                        </p>
+                        {sh.rows.length > 0 && (
+                          <ul className="mt-0.5 space-y-0.5">
+                            {sh.rows.map((row, idx) => (
+                              <li key={idx} className="flex justify-between gap-2">
+                                <span className="min-w-0 break-words">{row.groupSize || 'Chưa ghi nhóm size'}{row.frames ? ` · ${row.frames} khung` : ''}</span>
+                                <span className={`shrink-0 ${row.done ? 'text-emerald-800' : 'text-amber-900'}`}>
+                                  {row.done ? `Đã chụp${row.shotDate ? ` ${ddmm(row.shotDate)}` : ''}` : 'Chưa'}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    ))}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           <section aria-labelledby={`${titleId}-total`}>
             <h3 id={`${titleId}-total`} className="flex items-baseline justify-between text-xs font-semibold text-ink-muted">
               <span>Khung cần chụp theo nhóm size</span>
@@ -107,7 +175,7 @@ export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
                 Các nhóm size dùng chung khung nên không cộng dồn: số khung thực chụp cho mã này là {item.frames} (cộng từng nhóm ra {knownTotal}).
               </p>
             )}
-            <p className="mt-1.5 text-xs text-ink-muted">Cùng mã và công nghệ chạy nhiều máy hoặc nhiều ngày chỉ chụp một bộ. Mã này cần thêm 1 khung rập đi kèm.</p>
+            <p className="mt-1.5 text-xs text-ink-muted">Mỗi màu (TLKT) một bộ khung; cùng màu chạy nhiều máy hoặc nhiều ngày chỉ chụp một bộ. Mỗi bộ cần thêm 1 khung rập đi kèm.</p>
           </section>
 
           {item.frameList.length > 0 && (
@@ -129,6 +197,22 @@ export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
                           </li>
                         ))}
                       </ul>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {item.models.length > 0 && (
+            <section>
+              <h3 className="text-xs font-semibold text-ink-muted">Màu/Model</h3>
+              <ul className="mt-0.5 space-y-0.5">
+                {item.models.map((m) => (
+                  <li key={m.model} className="flex gap-2">
+                    <span className="shrink-0 font-mono font-semibold tabular-nums">{m.model}</span>
+                    {(m.name || m.note) && (
+                      <span className="min-w-0 text-ink-charcoal">{[m.name, m.note].filter(Boolean).join(' · ')}</span>
                     )}
                   </li>
                 ))}

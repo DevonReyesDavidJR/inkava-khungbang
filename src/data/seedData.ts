@@ -142,6 +142,22 @@ export const FACTORY_MACHINE_GROUPS: FactoryMachineGroup[] = [
 
 export const FACTORY_TECH_LABELS: string[] = FACTORY_MACHINE_GROUPS.map((g) => g.label);
 
+/** Kích thước khung nhôm theo công nghệ (Phòng Bảng báo), dùng khi chọn khung hủy. */
+export const FRAME_SIZES_BY_TECH: Record<string, string[]> = {
+  'Bàn in tay': ['40x50 cm', '45x65 cm', '60x80 cm', '67x87 cm', '80x100 cm'],
+  Oval: ['60x80 cm', '67x87 cm', '70x100 cm', '90x110 cm'],
+  'MTĐ': ['60x80 cm', '67x87 cm', '70x100 cm', '90x110 cm'],
+  K3: ['70x1250 cm', '90x1250 cm'],
+  'BTĐ': ['50x70 cm', '60x80 cm'],
+};
+
+/** Kích thước khung của một công nghệ; công nghệ chưa có danh sách (vd. Digital) thì trả mọi kích thước. */
+export function getFrameSizesForTech(tech: string): string[] {
+  const list = FRAME_SIZES_BY_TECH[normalizeMachineTechLabel(tech)] ?? FRAME_SIZES_BY_TECH[tech];
+  if (list) return list;
+  return Array.from(new Set(Object.values(FRAME_SIZES_BY_TECH).flat())).sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }));
+}
+
 export function normalizeMachineTechLabel(segment: string): string {
   const clean = segment.trim();
   if (!clean) return 'Chưa gán máy';

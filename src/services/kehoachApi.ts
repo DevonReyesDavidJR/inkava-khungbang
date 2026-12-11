@@ -42,6 +42,8 @@ export interface KehoachPrintGroup {
   nhomSize: string[];
   sizes: string[];
   soKhung: number | null;
+  /** Màu (model) của các lệnh in dùng hình in này. Mỗi màu một TLKT nên số khung tính theo hình in. */
+  colors?: string[];
 }
 
 export interface KehoachScheduledAssignment {
@@ -69,6 +71,75 @@ export interface KehoachScheduledAssignment {
   soKhung?: number | null;
   /** Ngày cần (firstNeeded) theo API, dạng YYYY-MM-DD. */
   needDate?: string | null;
+  /** Model của khách và tên đơn (có màu) cắt từ orderKey; API chưa có trường màu riêng. */
+  models?: KehoachModel[];
+  /** printId của các lệnh in trong assignment này (hình in thực chạy ngày đó). */
+  jobPrintIds?: number[];
+}
+
+export interface KehoachModel {
+  /** Mã model/màu trước dấu " · " (vd. Decathlon "8357551", khách KK "F9W"). */
+  model: string;
+  /** Phần sau " · " trong trường model, thường là khoảng size (vd. "8A-16A"). */
+  note?: string | null;
+  /** Tên trong orderKey dạng KHSX (vd. "PUSH UP ELENA BLACK"), gồm tên kiểu và màu; null nếu orderKey không có tên. */
+  name: string | null;
+}
+
+/** "KHSX:DEC:scavi:115427|8357551|SS27/PUSH UP ELENA BLACK#1ihktil" -> "PUSH UP ELENA BLACK". */
+/** Màu của một khung theo nhãn duyệt "Màu GH0 · CA SAU #5582 · …"; null nếu nhãn không ghi màu. */
+export function kehoachFrameColors(label: string): string[] | null {
+  const m = label.match(/^Màu ([^·]+?) · /);
+  if (!m || m[1] === 'chưa rõ') return null;
+  return m[1].split(',').map((c) => c.trim()).filter(Boolean);
+}
+
+/**
+ * Ngày cần của phiếu khung theo màu chưa chụp: lấy ngày sớm nhất trong các màu còn khung chưa tích.
+ * Không có thông tin màu thì dùng ngày cần cũ (lệnh sớm nhất của mã khung).
+ */
+export function kehoachPendingDate(req: { neededDate: string; selectedLayers: string[]; completedFrameIndices?: number[]; kehoachColorDays?: Record<string, string> }): string {
+  const days = req.kehoachColorDays;
+  if (!days || Object.keys(days).length === 0) return req.neededDate;
+  const done = new Set(req.completedFrameIndices ?? []);
+  const pending = new Set<string>();
+  let colored = false;
+  req.selectedLayers.forEach((label, idx) => {
+    const colors = kehoachFrameColors(label);
+    if (!colors) return;
+    colored = true;
+    if (!done.has(idx)) colors.forEach((c) => pending.add(c));
+  });
+  if (!colored) return req.neededDate;
+  // Màu có lệnh lên máy nhưng API chưa có danh sách khung (không có nhãn nào ghi màu đó) vẫn là màu chưa chụp.
+  const labelled = new Set(req.selectedLayers.flatMap((label) => kehoachFrameColors(label) ?? []));
+  Object.keys(days).forEach((c) => { if (!labelled.has(c)) pending.add(c); });
+  const dates = Array.from(pending).map((c) => days[c]).filter(Boolean).sort();
+  return dates[0] ?? req.neededDate;
+}
+
+/** Mã màu từ trường model: phần trước " · " (vd. "F9W · 8A-16A" -> "F9W"). */
+export function kehoachModelCode(model: string | null | undefined): string {
+  return String(model ?? '').split('·')[0].trim();
+}
+
+export function kehoachOrderName(orderKey: string | null | undefined): string | null {
+  const m = orderKey?.match(/^KHSX:[^|]*\|[^|]*\|[^/]*\/(.+?)(?:#[0-9a-z]+)?$/i);
+  return m?.[1].trim() || null;
+}
+
+function addKehoachModel(target: KehoachScheduledAssignment, job: KhungCanChupJob) {
+  const [model, ...rest] = String(job.model ?? '').split('·').map((v) => v.trim());
+  if (!model) return;
+  const note = rest.filter(Boolean).join(' · ') || null;
+  const name = kehoachOrderName(job.orderKey);
+  const list = (target.models ??= []);
+  const found = list.find((m) => m.model === model);
+  if (!found) list.push({ model, note, name });
+  else {
+    if (!found.name && name) found.name = name;
+    if (!found.note && note) found.note = note;
+  }
 }
 
 const ALPHA_SIZE_RANK: Record<string, number> = {
@@ -386,6 +457,7 @@ export function getKehoachScheduledAssignments(response: KhungCanChupResponse): 
     for (const job of item.jobs ?? []) {
       const entry = jobKey(job);
       if (!entry) continue;
+      addKehoachModel(entry.assignment, job);
       if (!job.machineType || job.machineType !== item.machineType) continue;
       for (const print of item.prints ?? []) {
         const assignment = entry.assignment;
@@ -424,10 +496,18 @@ export function getKehoachScheduledAssignments(response: KhungCanChupResponse): 
             nhomSize: (print.nhomSize ?? []).filter(Boolean),
             sizes: (print.sizes ?? []).filter(Boolean),
             soKhung: positiveFrameCount(print.soKhung) ?? null,
+            colors: Array.from(new Set((item.jobs ?? [])
+              .filter((j) => j.printId === print.printId && kehoachRefKey(j.ref || '') === kehoachRefKey(job.ref))
+              .map((j) => kehoachModelCode(j.model))
+              .filter(Boolean))),
           })),
         soKhung: positiveFrameCount(item.soKhung) ?? null,
         needDate: kehoachPlanDay(item.firstNeeded) || null,
+        models: [],
+        jobPrintIds: [],
       };
+      addKehoachModel(assignment, job);
+      if (job.printId != null && !(assignment.jobPrintIds ??= []).includes(job.printId)) assignment.jobPrintIds.push(job.printId);
       entry.frames.set(requestId, assignment);
     }
   }
@@ -663,54 +743,81 @@ export function extractChecklistFromKhungResponse(
   response: KehoachKhungResponse,
   technology: KehoachTechnology,
   season?: string,
-  frameCode?: string
-): { keys: string[]; labels: string[]; printName: string; isMergedPrint: boolean } | null {
+  frameCode?: string,
+  colors?: string[]
+): { keys: string[]; labels: string[]; printName: string; isMergedPrint: boolean; printId: number } | null {
   const seasonKey = season ? kehoachRefKey(season) : '';
   const frameKey = frameCode ? frameCode.trim().toUpperCase() : '';
-  const withTech = (response.items ?? []).filter((item) => {
+  if (!frameKey) return null;
+  const hasFrameCode = (item: KehoachKhungItem) =>
+    (item.sizeGroups ?? []).some((sg) =>
+      (sg.khung ?? []).some((row) => String(row.khung?.[technology] ?? '').trim().toUpperCase() === frameKey)
+    );
+  const items = response.items ?? [];
+  const hasTechCount = (item: KehoachKhungItem) => {
     const summary = item.soKhung?.[technology];
     return Boolean(summary && (positiveFrameCount(summary.soKhung) || (summary.khungChiTiet?.length ?? 0) > 0));
-  });
+  };
+  const coded = items.filter((item) => hasFrameCode(item) && (!seasonKey || kehoachRefKey(item.season ?? '') === seasonKey));
+  // 1) Hình in gắn đúng mã khung này và có TLKT cho công nghệ này.
+  let withTech = items.filter((item) => hasFrameCode(item) && hasTechCount(item));
+  let mergedByBody = false;
+  if (!withTech.length && coded.length) {
+    // 2) Hình in gộp: các hình in gắn mã khung chưa có TLKT công nghệ này, nhưng một hình in cùng màu + mùa
+    //    có phần thân bao trọn thân của chúng và có TLKT (vd 345436: 4 hình in PAT gắn mã 278OV_… gộp thành
+    //    "CHI TIẾT 6-7-8-9" lên Oval, thân = SƯỜN TRÊN PHẢI SAU QUẦN, SƯỜN ÁO PHẢI, SƯỜN ÁO TRÁI, PHỐI SƯỜN QUẦN TRÁI).
+    const bodyParts = (than: string | null | undefined) =>
+      (than ?? '').split(',').map((part) => part.normalize('NFC').replace(/\s+/g, ' ').trim().toUpperCase()).filter(Boolean);
+    const codedParts = new Set(coded.flatMap((item) => bodyParts(item.than)));
+    const codedColors = new Set(coded.map((item) => kehoachRefKey(item.color ?? '')));
+    const codedSeasons = new Set(coded.map((item) => kehoachRefKey(item.season ?? '')));
+    if (codedParts.size) {
+      withTech = items.filter((item) => {
+        if (hasFrameCode(item) || !hasTechCount(item)) return false;
+        if (!codedColors.has(kehoachRefKey(item.color ?? '')) || !codedSeasons.has(kehoachRefKey(item.season ?? ''))) return false;
+        const parts = new Set(bodyParts(item.than));
+        return [...codedParts].every((part) => parts.has(part));
+      });
+      mergedByBody = withTech.length > 0;
+    }
+  }
+  // Không có hình in nào khớp mã khung (trực tiếp hoặc gộp theo thân) thì không mượn số khung của hình in khác.
   if (!withTech.length) return null;
 
   const seasonMatches = seasonKey
     ? withTech.filter((item) => kehoachRefKey(item.season ?? '') === seasonKey)
     : withTech;
-  const pool = seasonMatches.length ? seasonMatches : withTech;
-
-  const hasFrameCode = (item: KehoachKhungItem) => {
-    if (!frameKey) return false;
-    return (item.sizeGroups ?? []).some((sg) =>
-      (sg.khung ?? []).some((row) => String(row.khung?.[technology] ?? '').trim().toUpperCase() === frameKey)
-    );
-  };
+  const seasonPool = seasonMatches.length ? seasonMatches : withTech;
+  // Mỗi màu một TLKT: ưu tiên màu đang có lệnh in (theo thứ tự màu truyền vào, màu cần sớm nhất trước).
+  const colorKeys = (colors ?? []).map((c) => kehoachRefKey(c)).filter(Boolean);
+  const byColor = colorKeys.map((c) => seasonPool.filter((item) => kehoachRefKey(item.color ?? '') === c)).find((list) => list.length);
+  if (colorKeys.length && !byColor) return null;
+  const pool = byColor ?? seasonPool;
   const isMerged = (item: KehoachKhungItem) => item.print.includes('+');
 
-  // Prefer: exact frameCode + merged print -> exact frameCode -> merged print -> first with detail rows
-  const chosen =
-    pool.find((it) => hasFrameCode(it) && isMerged(it)) ??
-    pool.find((it) => hasFrameCode(it)) ??
-    pool.find((it) => isMerged(it)) ??
-    pool[0];
+  const chosen = pool.find((it) => isMerged(it)) ?? pool[0];
   if (!chosen) return null;
 
   const summary = chosen.soKhung?.[technology];
   const techTotal = positiveFrameCount(summary?.soKhung);
   const rows = (summary?.khungChiTiet ?? []).filter((row) => getDetailFrameCount(row) > 0);
-  const { keys, labels } = buildChecklistFromRows(chosen.print, rows, techTotal);
+  // Nhãn có màu + hình in để duyệt theo nhóm màu như danh sách từ khung-can-chup.
+  const tag = `${chosen.color ? `Màu ${chosen.color}` : 'Màu chưa rõ'} · ${chosen.print} #${chosen.printId}`;
+  const { keys, labels } = buildChecklistFromRows(tag, rows, techTotal);
   const targetCount = techTotal ?? keys.length;
   if (keys.length < targetCount) {
     for (let slot = keys.length + 1; slot <= targetCount; slot += 1) {
       keys.push(`KCC-SLOT:${technology}:${frameCode || chosen.ref}:${slot}/${targetCount}`);
-      labels.push(`${chosen.print} · Khung ${slot}/${targetCount}`);
+      labels.push(`${tag} · Khung ${slot}/${targetCount}`);
     }
   }
   if (!keys.length) return null;
   return {
     keys,
     labels,
-    printName: chosen.print,
-    isMergedPrint: isMerged(chosen),
+    printName: mergedByBody ? `${chosen.print} (gộp ${coded.map((item) => item.print).filter((v, i, a) => a.indexOf(v) === i).join(' + ')})` : chosen.print,
+    isMergedPrint: mergedByBody || isMerged(chosen),
+    printId: chosen.printId,
   };
 }
 
@@ -745,7 +852,18 @@ function getKehoachApprovalChecklist(item: KhungCanChupItem, targetRef?: string,
       .sort((a, b) => b.total - a.total)[0] ??
     candidates.sort((a, b) => b.total - a.total)[0];
 
-  const built = selected ? buildChecklistFromRows(selected.print, selected.rows, technologyTotal) : { keys: [], labels: [] };
+  // Màu theo hình in: mỗi màu một TLKT. Lấy từ lệnh in của mã này (trường model).
+  const refJobs = (item.jobs ?? []).filter((j) => !targetRef || kehoachRefKey(j.ref || '') === kehoachRefKey(targetRef));
+  const colorsOf = (printId: number) => Array.from(new Set(refJobs.filter((j) => j.printId === printId).map((j) => kehoachModelCode(j.model)).filter(Boolean)));
+  const colorTag = (printId: number | undefined, printName: string) => {
+    const colors = printId != null ? colorsOf(printId) : [];
+    return `${colors.length ? `Màu ${colors.join(', ')}` : 'Màu chưa rõ'} · ${printName}${printId != null ? ` #${printId}` : ''}`;
+  };
+  const selectedPrint = selected ? prints.find((p) => p.print === selected.print && (p.khungChiTiet ?? []).some((r) => selected.rows.includes(r))) : undefined;
+
+  const built = selected
+    ? buildChecklistFromRows(colorTag(selectedPrint?.printId, selected.print), selected.rows, technologyTotal)
+    : { keys: [], labels: [] };
   const keys = [...built.keys];
   const labels = [...built.labels];
 
@@ -766,6 +884,33 @@ function getKehoachApprovalChecklist(item: KhungCanChupItem, targetRef?: string,
   if (keys.length === 0) {
     keys.push(`KCC-FALLBACK:${item.machineType}:${item.khung}:1`);
     labels.push(`${item.khung} · ${printNames} (Chưa có chi tiết số khung từ API)`);
+  }
+
+  // Hình in khác của cùng mã có lệnh chạy (màu khác, TLKT khác) cần bộ khung riêng: thêm khung của từng hình in.
+  // Khóa của hình in đã chọn giữ nguyên như trước để không mất khung đã duyệt; hình in thêm có tiền tố P<printId>|.
+  const runningIds = new Set(refJobs.map((j) => j.printId).filter((v): v is number => v != null));
+  if (selectedPrint && runningIds.size > 0 && !runningIds.has(selectedPrint.printId) && keys.length > 0 && !keys[0].startsWith('KCC-FALLBACK:')) {
+    // Hình in chính không có lệnh chạy: vẫn giữ để không mất khung đã duyệt, nhưng ghi rõ.
+    for (let i = 0; i < labels.length; i += 1) labels[i] = `${labels[i]} (không có lệnh trong lịch)`;
+  }
+  // Một màu một bộ khung: hình in khác số nhưng cùng màu (thường là bản TLKT cũ/mới) không thêm bộ nữa.
+  const covered = new Set(selectedPrint ? colorsOf(selectedPrint.printId) : []);
+  // Chỉ thêm khi hình in đã chọn là của chính mã này; nếu đang dùng chi tiết của mã khác chung khung thì giữ như cũ.
+  const ownSelection = !targetRef || !selectedPrint || kehoachRefKey(selectedPrint.ref) === kehoachRefKey(targetRef);
+  for (const print of ownSelection ? prints : []) {
+    if (print === selectedPrint || !runningIds.has(print.printId)) continue;
+    if (targetRef && kehoachRefKey(print.ref) !== kehoachRefKey(targetRef)) continue;
+    const printColors = colorsOf(print.printId);
+    if (printColors.length > 0 && printColors.every((c) => covered.has(c))) continue;
+    printColors.forEach((c) => covered.add(c));
+    const rows = (print.khungChiTiet ?? []).filter((row) => getDetailFrameCount(row) > 0);
+    const total = positiveFrameCount(print.soKhung);
+    const extra = rows.length ? buildChecklistFromRows(colorTag(print.printId, print.print), rows, total) : { keys: [], labels: [] };
+    for (let slot = extra.keys.length + 1; total !== undefined && slot <= total; slot += 1) {
+      extra.keys.push(`KCC-SLOT:${item.machineType}:${item.khung}:${slot}/${total}`);
+      extra.labels.push(`${colorTag(print.printId, print.print)} · Khung ${slot}/${total}`);
+    }
+    extra.keys.forEach((k, i) => { keys.push(`P${print.printId}|${k}`); labels.push(extra.labels[i]); });
   }
 
   return { keys, labels };
@@ -797,11 +942,23 @@ export function mergeKehoachRequestProgress(incoming: PrepRequest, previous: Pre
   const retainChecklist = !incoming.frameApprovalKeys && previous.frameApprovalKeys &&
     incoming.styleCode === previous.styleCode && incoming.demandOrderId === previous.demandOrderId &&
     (incoming.kehoachTechnologyCount === undefined || incoming.kehoachTechnologyCount === previous.framesCount);
-  const request = retainChecklist ? {
+  // API vẫn chưa có số khung (chỉ có khung tạm) mà trước đó đã tra được đúng mã khung + màu ở /khung?ref= thì giữ danh sách đó.
+  // Danh sách tra cũ (chưa đánh dấu v2) có thể mượn nhầm hình in khác nên bỏ, quay về khung tạm.
+  const incomingFallback = (incoming.frameApprovalKeys ?? []).every((key) => key.startsWith('KCC-FALLBACK:'));
+  const retainEnriched = incomingFallback && Boolean(previous.kehoachChecklistFrom?.startsWith('khung-ref:v2:')) &&
+    previous.groupSize === incoming.groupSize && Boolean(previous.frameApprovalKeys?.length);
+  // Phiếu đã xong: giữ nguyên danh sách khung đã chụp khi API chỉ đổi số khung (vd. cộng thêm khung dự phòng).
+  // Chỉ mở lại khi API có thêm màu mới chưa có trong phiếu.
+  const previousColors = new Set(Object.keys(previous.kehoachColorDays ?? {}));
+  const hasNewColor = previousColors.size > 0 &&
+    Object.keys(incoming.kehoachColorDays ?? {}).some((color) => !previousColors.has(color));
+  const keepDone = previous.status === 'DA_XONG' && !hasNewColor && previous.framesCount > 0;
+  const request = keepDone || retainChecklist || retainEnriched ? {
     ...incoming,
     frameApprovalKeys: previous.frameApprovalKeys,
     selectedLayers: previous.selectedLayers,
     framesCount: previous.framesCount,
+    ...((retainEnriched || keepDone) && { artworkCode: previous.artworkCode, kehoachChecklistFrom: previous.kehoachChecklistFrom }),
   } : incoming;
   const oldIndices = previous.status === 'DA_XONG'
     ? Array.from({ length: previous.framesCount }, (_, index) => index)
@@ -809,7 +966,9 @@ export function mergeKehoachRequestProgress(incoming: PrepRequest, previous: Pre
   const oldKeys = previous.frameApprovalKeys;
   const newKeys = request.frameApprovalKeys;
   let doneIndices: number[];
-  if (oldKeys && newKeys) {
+  if (keepDone) {
+    doneIndices = oldIndices;
+  } else if (oldKeys && newKeys) {
     const approved = new Set(oldIndices.map((index) => oldKeys[index]));
     doneIndices = newKeys.flatMap((key, index) => approved.has(key) ? [index] : []);
   } else {
@@ -829,6 +988,9 @@ export function mergeKehoachRequestProgress(incoming: PrepRequest, previous: Pre
     completedAt: reopened ? undefined : previous.completedAt,
     completedBy: reopened ? undefined : previous.completedBy,
     orderCancelled: previous.orderCancelled,
+    screenTickManual: previous.screenTickManual,
+    screenEditedBy: previous.screenEditedBy,
+    screenEditedAt: previous.screenEditedAt,
   };
 }
 
@@ -1012,7 +1174,11 @@ export function mapKhungCanChupToPrepRequests(resp: KhungCanChupResponse): {
       }
       continue;
     }
-    if (item.chupKhung?.state !== 'chua') {
+    // "Không rõ" (Kế hoạch không có dòng Sẵn sàng) nhưng đã có lệnh chốt/lịch lên máy: vẫn là bộ khung phải chụp theo lịch,
+    // tạo phiếu để khớp với lịch API (file Phòng Bảng tô xanh sẽ tự tích đã chụp).
+    const unknownButScheduled = item.chupKhung?.state === 'khong_ro' &&
+      (item.jobs ?? []).some((job) => /^(chot|lich)$/.test(job.source) && Boolean(job.machine) && job.machineType === item.machineType);
+    if (item.chupKhung?.state !== 'chua' && !unknownButScheduled) {
       continue;
     }
 
@@ -1031,11 +1197,14 @@ export function mapKhungCanChupToPrepRequests(resp: KhungCanChupResponse): {
       const refPrints = (item.prints || []).filter((p) => kehoachRefKey(p.ref || '') === refKey);
       const printNames = Array.from(new Set((refPrints.length ? refPrints : (item.prints || [])).map((p) => p.print).filter(Boolean))).slice(0, 3);
       const isChot = refJobs.some((j) => j.source === 'chot') || item.firstNeededSource === 'chot';
-      const sourceTag = isChot ? 'Bản Chốt' : 'Book';
+      const sourceTag = isChot ? 'Bản Chốt' : refJobs.some((j) => j.source === 'lich') ? 'Lịch' : 'Book';
       const deadlineOverdue = Boolean(item.chupKhung?.deadline && item.chupKhung.deadline < todayIso);
       const hasLateJob = (refJobs.length ? refJobs : (item.jobs || [])).some((j) => Boolean(j.tre));
       const isBacklog = (refJobs.length ? refJobs : (item.jobs || [])).some((j) => Boolean(j.tre) || Boolean(j.xDay && kehoachPlanDay(j.xDay) < todayIso));
-      const refDays = refJobs.map((j) => kehoachPlanDay(j.day)).filter(Boolean).sort();
+      // Ngày theo lệnh đã lên máy (chốt/lịch); chỉ khi chưa có lệnh nào lên máy mới dùng ngày lệnh book.
+      const machineJobs = refJobs.filter((j) => /^(chot|lich)$/.test(j.source) && Boolean(j.machine) && j.machineType === item.machineType);
+      const dayJobs = machineJobs.length ? machineJobs : refJobs;
+      const refDays = dayJobs.map((j) => kehoachPlanDay(j.day)).filter(Boolean).sort();
       const planDate = refDays[0] || kehoachPlanDay(item.firstNeeded) || todayIso;
       const isDueTodayOrPast = Boolean(planDate && planDate <= todayIso);
       const urgent = isDueTodayOrPast && (isChot || deadlineOverdue || hasLateJob);
@@ -1072,6 +1241,15 @@ export function mapKhungCanChupToPrepRequests(resp: KhungCanChupResponse): {
         machine: machineText,
         kehoachSeason: season || undefined,
         kehoachTechnologyCount: technologyCount,
+        kehoachColorDays: (() => {
+          const days: Record<string, string> = {};
+          for (const j of dayJobs) {
+            const c = kehoachModelCode(j.model);
+            const d = kehoachPlanDay(j.day);
+            if (c && d && (!days[c] || d < days[c])) days[c] = d;
+          }
+          return Object.keys(days).length ? days : undefined;
+        })(),
         type: 'SAN_XUAT',
         groupSize: item.khung,
         nhomSize: itemNhomSize.length ? itemNhomSize : undefined,
@@ -1084,7 +1262,7 @@ export function mapKhungCanChupToPrepRequests(resp: KhungCanChupResponse): {
         neededDate: planDate,
         urgent,
         kehoachLate: isBacklog || undefined,
-        note: `${sourceTag} · ${refJobs.length || item.jobCount} lệnh in${sharedRefs.length ? ` · Chung khung: ${sharedRefs.join(', ')}` : ''}${item.note ? ` · ${item.note}` : ''}`,
+        note: `${sourceTag} · ${refJobs.length || item.jobCount} lệnh in${unknownButScheduled ? ` · API: ${item.chupKhung?.label || 'Không rõ trạng thái chụp'}` : ''}${sharedRefs.length ? ` · Chung khung: ${sharedRefs.join(', ')}` : ''}${item.note ? ` · ${item.note}` : ''}`,
         status: 'CHO_XEP',
         createdBy: 'API Kế hoạch (Tự động)',
         createdAt: resp.asOf?.datasetAsOf || todayIso,

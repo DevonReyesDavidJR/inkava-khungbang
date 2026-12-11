@@ -1,5 +1,9 @@
 import type { AuditLogEntry, DemandOrder, DisposalRequest, PrepRequest, ScreenRoomPlanRow } from '../types/khungban';
 import { normalizeHeaderKey, parseFlexibleDate, parseScreenRoomWorkbookData } from '../../server/screenRoomWorkbook.mjs';
+import { addIsoDays, TODAY } from '../data/seedData';
+
+/** Dòng mẫu đã hoàn thành chỉ nạp nếu ngày cần trong khoảng này trở đi (tránh nạp lại hàng nghìn dòng cũ). */
+const SAMPLE_DONE_LOOKBACK_DAYS = 7;
 
 export { SCREEN_ROOM_SHOT_MIN_DATE } from '../../server/screenRoomWorkbook.mjs';
 import { getKehoachAssignedTechnologies, getPlannedKehoachFrameLists, KEHOACH_FRAME_COLUMNS, type KehoachScheduledAssignment, type PlannedKehoachFrameList } from '../services/kehoachApi';
@@ -14,6 +18,8 @@ export interface SampleExcelRow {
   khungGio?: string;
   congNghe?: string;
   frameDetails?: string[];
+  /** Vị trí trong frameDetails của các khung file ghi "đã hoàn thành" (X): nạp vào là khung đã xong. */
+  doneFrameIndices?: number[];
   nguoiPhuTrach: string;
   mucUuTien: 'THAP' | 'TRUNG_BINH' | 'CAO';
   note?: string;
@@ -432,11 +438,13 @@ function parseInkavaMauRows(
 
     if (!lastRef) continue;
     totalRows += 1;
-    if (line.daHoanThanh === 'X') {
+    const date = parseFlexibleDate(lastDateRaw);
+    // Dòng đã hoàn thành (X): vẫn nạp nếu ngày cần gần đây, tính là khung đã xong; dòng cũ thì bỏ như trước.
+    const lineDone = line.daHoanThanh === 'X';
+    if (lineDone && (!date || date < addIsoDays(TODAY, -SAMPLE_DONE_LOOKBACK_DAYS))) {
       skippedCompleted += 1;
       continue;
     }
-    const date = parseFlexibleDate(lastDateRaw);
     const count = Number(line.soKhungRaw);
     const validCount = Number.isSafeInteger(count) && count > 0;
     // SheetJS giữ số dòng gốc ở __rowNum__ kể cả khi bỏ qua dòng trắng.
@@ -468,9 +476,12 @@ function parseInkavaMauRows(
         : Array.from({ length: count }, (_, idx) => `${frameDesc} (#${idx + 1}/${count})`);
 
     const existing = grouped.get(groupKey);
+    const startIdx = existing?.frameDetails?.length ?? 0;
+    const doneIdx = lineDone ? expandedFrames.map((_, k) => startIdx + k) : [];
     if (existing) {
       existing.soMau += count;
       existing.frameDetails = [...(existing.frameDetails ?? []), ...expandedFrames];
+      if (doneIdx.length) existing.doneFrameIndices = [...(existing.doneFrameIndices ?? []), ...doneIdx];
       if (urgentByHour) existing.mucUuTien = 'CAO';
       if (line.chupLai && !existing.note?.includes(line.chupLai)) {
         existing.note = [existing.note, `Chụp lại: ${line.chupLai}`].filter(Boolean).join(' | ');
@@ -493,6 +504,7 @@ function parseInkavaMauRows(
         khungGio: line.khungGio || undefined,
         congNghe: technology,
         frameDetails: expandedFrames,
+        doneFrameIndices: doneIdx.length ? doneIdx : undefined,
         nguoiPhuTrach: line.nguoiDeNghi || 'Phòng Mẫu',
         mucUuTien: urgentByHour ? 'CAO' : 'TRUNG_BINH',
         note: notes || undefined,

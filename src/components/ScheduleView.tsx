@@ -12,13 +12,9 @@ import {
   CheckSquare,
   Square,
   PauseCircle,
-  Plus,
-  Trash,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
 import {
-  FACTORY_MACHINE_GROUPS,
-  FACTORY_TECH_LABELS,
   formatVnDateFull,
   getMachineTechnology,
   ROLES,
@@ -51,6 +47,16 @@ function getFramesByGroupSize(req: PrepRequest): FrameGroup[] {
   if (req.selectedLayers.length === req.framesCount) {
     const groupsMap = new Map<string, ItemizedFrame[]>();
     let hasGsPrefix = false;
+    // Nhãn từ API dạng "Màu GH0 · CA SAU #5582 · Film 1/5 · …": nhóm theo màu (mỗi màu một TLKT).
+    const colorMatches = req.selectedLayers.map((raw) => raw.match(/^(Màu [^·]+·\s*[^·]+?)\s*·\s*(.+)$/));
+    if (colorMatches.every(Boolean)) {
+      const byColor = new Map<string, ItemizedFrame[]>();
+      colorMatches.forEach((m, idx) => {
+        const gKey = m![1].trim();
+        byColor.set(gKey, [...(byColor.get(gKey) ?? []), { globalIndex: idx, label: m![2].trim() }]);
+      });
+      return Array.from(byColor.entries()).map(([key, items]) => ({ key: `${req.groupSize}|${key}`, label: `${req.groupSize} · ${key}`, items }));
+    }
     req.selectedLayers.forEach((raw, idx) => {
       const match = raw.match(/^(GS\d+)\s*[·-]\s*(.+)$/i);
       if (match) {
@@ -200,14 +206,18 @@ function buildSizeVariants(reqs: PrepRequest[]): SizeVariantBucket[] {
         ...list.map((req) => (req.status === 'DA_XONG' ? rep.framesCount : (req.completedFrameIndices?.length ?? 0)))
       );
       return {
-        sizeTag: apiSize || parsed?.sizeTag || frameCode,
+        // Nhãn theo size của khung (vd. SIZE 2XL → 2XL); nhóm size của lệnh API có thể gộp nhiều size (XL, 2XL) nên chỉ dùng khi mã khung không có size.
+        sizeTag: parsed?.sizeTag.replace(/^SIZE\s*/i, '') || apiSize || frameCode,
         frameCode,
         requests: list,
         totalFrames: rep.framesCount,
         doneFrames: allDone ? rep.framesCount : Math.min(rep.framesCount, maxDone),
       };
     })
-    .sort((a, b) => a.sizeTag.localeCompare(b.sizeTag, 'vi', { numeric: true }));
+    .sort((a, b) => {
+      const order = sortSizesNaturally([a.sizeTag, b.sizeTag]);
+      return a.sizeTag === b.sizeTag ? 0 : order[0] === a.sizeTag ? -1 : 1;
+    });
 }
 
 function groupRequestsByStyle(items: PrepRequest[], includeShift = false): StyleRequestGroup[] {
@@ -335,7 +345,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     unscheduleRequest,
     savePartialProgress,
     markRequestDone,
-    reportFrameShortageToPlanner,
+    reopenRequest,
     enrichRequestChecklist,
   } = useKhungBan();
 
@@ -378,10 +388,6 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const [search, setSearch] = useState('');
   const [techFilter, setTechFilter] = useState<string>('ALL');
   const [machineFilter, setMachineFilter] = useState<string>('ALL');
-  const [showShortageBar, setShowShortageBar] = useState(false);
-  const [shortageRows, setShortageRows] = useState<
-    Array<{ id: string; machineTech: string; frameSize: string; quantityNeeded: number }>
-  >([{ id: 'srow-1', machineTech: '', frameSize: '60x80 cm', quantityNeeded: 10 }]);
   const [draftDateByReq, setDraftDateByReq] = useState<Record<string, string>>({});
   const [alertMsg, setAlertMsg] = useState<{ type: 'error' | 'warning' | 'success'; text: string } | null>(null);
   const [expandedReqIds, setExpandedReqIds] = useState<Record<string, boolean>>({});
@@ -403,6 +409,86 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const closeFrameList = useCallback(() => setFrameList(null), []);
   const searchedAssignments = useMemo(() => findKehoachAssignmentsForStyle(kehoachAssignments, search), [kehoachAssignments, search]);
   const frameListGroup = frameList?.group;
+
+  /**
+   * Mã màu cần chụp của một nhóm, lấy từ lệnh in API: màu nằm trong trường model của lệnh, gắn với hình in (TLKT).
+   * Mỗi màu một TLKT nên số khung tính riêng theo mã khung × hình in; chỉ tính hình in có lệnh chạy.
+   */
+  const groupColors = (group: StyleRequestGroup) => {
+    const ids = new Set(group.requests.map((r) => r.id));
+    let list = kehoachAssignments.filter((a) => a.requestId && ids.has(a.requestId));
+    if (!list.length) {
+      const tech = getKehoachTechnology(group.machineTech);
+      list = group.styleCodes.flatMap((code) => findKehoachAssignmentsForStyle(kehoachAssignments, code))
+        .filter((a) => !tech || a.technology === tech);
+    }
+    const names = new Map<string, string>();
+    for (const a of list) for (const m of a.models ?? []) if (m.name && !names.has(m.model)) names.set(m.model, m.name);
+    const byColor = new Map<string, { days: Set<string>; machines: Set<string>; prints: Set<string>; sets: Map<string, number> }>();
+    const add = (color: string, a: (typeof list)[number], print?: { printId: number; print: string; soKhung: number | null }) => {
+      const c = byColor.get(color) ?? { days: new Set<string>(), machines: new Set<string>(), prints: new Set<string>(), sets: new Map<string, number>() };
+      c.days.add(a.day);
+      if (a.machine) c.machines.add(a.machine);
+      if (print) {
+        c.prints.add(`${print.print} #${print.printId}`);
+        // Một màu một bộ khung trên mỗi mã khung, dù có nhiều hình in cùng màu.
+        if (!c.sets.has(a.frameCode ?? '')) c.sets.set(a.frameCode ?? '', print.soKhung ?? 0);
+      }
+      byColor.set(color, c);
+    };
+    for (const a of list) {
+      const running = (a.printGroups ?? []).filter((pg) => !a.jobPrintIds?.length || a.jobPrintIds.includes(pg.printId));
+      const withColor = running.filter((pg) => pg.colors?.length);
+      if (withColor.length) withColor.forEach((pg) => pg.colors!.forEach((color) => add(color, a, pg)));
+      else (a.models ?? []).forEach((m) => add(m.model, a));
+    }
+    return Array.from(byColor.entries()).map(([color, c]) => ({
+      color,
+      name: names.get(color) ?? null,
+      days: Array.from(c.days).sort(),
+      machines: Array.from(c.machines).sort(),
+      prints: Array.from(c.prints),
+      frames: Array.from(c.sets.values()).reduce((s, n) => s + n, 0),
+    })).sort((x, y) => (x.days[0] ?? '').localeCompare(y.days[0] ?? '') || x.color.localeCompare(y.color));
+  };
+
+  const renderColors = (group: StyleRequestGroup) => {
+    const colors = groupColors(group);
+    if (!colors.length) return null;
+    const dm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+    return (
+      <div className="mt-1 flex flex-wrap items-center gap-1">
+        <span className="text-[11px] font-semibold text-ink-muted">Màu:</span>
+        {colors.map((c) => (
+          <span
+            key={c.color}
+            title={`Màu ${c.color}${c.name ? ` (${c.name})` : ''}${c.prints.length ? ` · Hình in ${c.prints.join(', ')}` : ''}${c.frames ? ` · ${c.frames} khung theo API` : ''} · lên máy ${c.days.map(dm).join(', ')}${c.machines.length ? ` (${c.machines.join(', ')})` : ''}`}
+            className="max-w-full truncate rounded-lg border border-violet-200 bg-violet-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-violet-950"
+          >
+            {c.color}
+            {c.name && <span className="font-sans font-semibold"> {c.name}</span>}
+            <span className="font-normal text-violet-800"> · {c.days.map(dm).join(', ')}{c.frames ? ` · ${c.frames} khung` : ''}</span>
+          </span>
+        ))}
+      </div>
+    );
+  };
+
+  /** Phiếu có khung bị bỏ tích sau khi đã duyệt: khung đó tính lại là chưa chụp. */
+  const renderEditedBadge = (group: StyleRequestGroup) => {
+    const edited = group.requests.filter((r) => r.screenEditedAt);
+    if (!edited.length) return null;
+    const pending = group.requests.reduce((sum, r) => sum + (r.status === 'DA_XONG' ? 0 : r.framesCount - (r.completedFrameIndices?.length ?? 0)), 0);
+    const who = edited.map((r) => `${r.screenEditedBy ?? 'Không rõ'} lúc ${r.screenEditedAt}`).join('; ');
+    return (
+      <span
+        title={`Đã chỉnh sửa duyệt: ${who}. Khung bỏ tích tính là chưa chụp, hệ thống không tự tích lại theo file Phòng Bảng.`}
+        className="rounded-lg border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-950"
+      >
+        Đã chỉnh sửa{pending > 0 ? ` · ${pending} khung chưa chụp` : ''}
+      </span>
+    );
+  };
 
   const renderStyleCode = (group: StyleRequestGroup) => {
     const isExpanded = Boolean(expandedReqIds[`styles::${group.key}`]);
@@ -466,6 +552,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     reqStatus: PrepRequest['status'];
     globalIndex: number;
     label: string;
+    /** Tiêu đề nhóm (mã khung · màu · hình in) để chia mục trong hộp duyệt. */
+    section?: string;
   }
 
   // Approval happens on the system; API only pulls data, never blocks approval of loaded requests.
@@ -489,7 +577,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               reqId: rep.id,
               reqStatus: rep.status,
               globalIndex: frame.globalIndex,
-              label: `${variant.sizeTag} · ${frame.label}`,
+              label: frame.label,
+              section: sg.label === rep.groupSize ? variant.sizeTag : `${variant.sizeTag} · ${sg.label.slice(rep.groupSize.length + 3)}`,
             });
           }
         }
@@ -510,7 +599,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
             reqId: req.id,
             reqStatus: req.status,
             globalIndex: frame.globalIndex,
-            label: `${sg.label} · ${frame.label}`,
+            label: frame.label,
+            section: sg.label,
           });
         }
       }
@@ -556,15 +646,18 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       setEnrichingChecklist(true);
       const season = fallbackReqs[0]?.kehoachSeason;
       const frameCode = fallbackReqs[0]?.groupSize;
+      const colorDays = fallbackReqs[0]?.kehoachColorDays ?? {};
+      const colors = Object.keys(colorDays).sort((a, b) => colorDays[a].localeCompare(colorDays[b]));
       void fetchKhungByRef(group.styleCode, season)
         .then((resp) => {
-          const enriched = extractChecklistFromKhungResponse(resp, tech, season, frameCode);
+          const enriched = extractChecklistFromKhungResponse(resp, tech, season, frameCode, colors);
           if (!enriched) return;
           const patch = {
             framesCount: enriched.keys.length,
             selectedLayers: enriched.labels,
             frameApprovalKeys: enriched.keys,
             artworkCode: enriched.printName,
+            kehoachChecklistFrom: `khung-ref:v2:${enriched.printId}`,
           };
           const fallbackIds = fallbackReqs.map((r) => r.id);
           enrichRequestChecklist(fallbackIds, patch);
@@ -659,6 +752,22 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     closeApproval();
   };
 
+  // Phiếu đã xong mà bị bỏ tích khung nào thì mở lại (sửa duyệt).
+  const editedDoneRequests = scopedConfirmRequests.filter((req) => req.status === 'DA_XONG' && !req.orderCancelled &&
+    modalAllItems.some((it) => it.reqId === req.id && !checkedFrames[it.key]));
+  const handleSaveDoneEdits = () => {
+    if (!confirmingGroup || editedDoneRequests.length === 0) return;
+    for (const req of editedDoneRequests) {
+      const keep = modalAllItems.filter((it) => it.reqId === req.id && checkedFrames[it.key]).map((it) => it.globalIndex);
+      reopenRequest(req.id, keep);
+    }
+    setAlertMsg({
+      type: 'warning',
+      text: `Đã sửa duyệt ${confirmingGroup.sharedFrameCode || confirmingGroup.styleCode}: mở lại ${editedDoneRequests.length} bộ khung. Hệ thống sẽ không tự tích lại theo file Phòng Bảng cho các bộ này.`,
+    });
+    closeApproval();
+  };
+
   const handleConfirmComplete = () => {
     if (!confirmingGroup || !allFramesChecked || !editableRequests.length || !checkCurrentApproval()) return;
     for (const req of editableRequests) {
@@ -711,8 +820,11 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       const currentTech = getKehoachTechnology(request.machine);
       const sameTech = currentTech ? byStyle.filter((entry) => entry.technology === currentTech) : [];
       // Có công nghệ rõ thì chỉ lấy lịch cùng công nghệ, không mượn lịch của công nghệ khác.
-      const chosen = currentTech ? sameTech : byStyle;
-      if (!chosen.length) return request;
+      const allChosen = currentTech ? sameTech : byStyle;
+      if (!allChosen.length) return request;
+      // Máy của đúng ngày phiếu đang xếp (mã khung chạy nhiều máy theo ngày khác nhau).
+      const onDay = request.plannedDate ? allChosen.filter((entry) => entry.day === request.plannedDate) : [];
+      const chosen = onDay.length ? onDay : allChosen;
       const liveMachine = getKehoachPlannedMachineLabel(chosen);
       if (!liveMachine) return request;
       return {
@@ -781,13 +893,6 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       return map;
     }, new Map<string, number>());
 
-  const activeTechOptions: Array<[string, number]> = Array.from(
-    new Set([
-      ...FACTORY_TECH_LABELS,
-      ...Array.from(activeTechCountMap.keys()).filter((t) => t !== 'Chưa gán máy'),
-    ])
-  ).map((tech) => [tech, activeTechCountMap.get(tech) ?? 0]);
-
   const waitingList = scopedRequests
     .filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled && matchesFilters(r))
     .sort((a, b) => getPrepPriority(a) - getPrepPriority(b) || a.neededDate.localeCompare(b.neededDate));
@@ -827,6 +932,15 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     );
 
   const dayGroups = groupRequestsByStyle(dayList, false);
+
+  // Lịch sử: khung đã xong trong ngày đang xem (tuần thì lấy hôm nay). Chỉ để xem/sửa duyệt, không tính vào số khung cần chụp.
+  const historyDay = selectedDay === 'WEEK' ? TODAY : selectedDay;
+  const historyList = isSampleTeam ? [] : scopedRequests.filter((r) => {
+    if (r.status !== 'DA_XONG' || r.orderCancelled || !matchesFilters(r)) return false;
+    const m = (r.completedAt ?? '').match(/^(\d{2})\/(\d{2})/);
+    return Boolean(m) && `${m![2]}-${m![1]}` === historyDay.slice(5, 10);
+  }).sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? '') || a.styleCode.localeCompare(b.styleCode));
+  const historyGroups = groupRequestsByStyle(historyList, false);
 
   const handleAssignGroup = (group: StyleRequestGroup, defaultDate: string) => {
     const targetDate = draftDateByReq[group.key] || defaultDate;
@@ -911,16 +1025,6 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {canConfirmFrames && (
-            <button
-              type="button"
-              onClick={() => setShowShortageBar((v) => !v)}
-              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-amber-700"
-            >
-              <Warning size={16} weight="fill" aria-hidden="true" />
-              Báo thiếu khung → Kế hoạch
-            </button>
-          )}
           {perms.canExportSchedule && (
             <button
               type="button"
@@ -933,167 +1037,6 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
           )}
         </div>
       </div>
-
-      {showShortageBar && canConfirmFrames && (() => {
-        const shortageTechOptions = Array.from(
-          new Set([
-            ...FACTORY_TECH_LABELS,
-            ...activeTechOptions.map(([t]) => t),
-          ])
-        );
-        const getTechOptionLabel = (tech: string) => {
-          const g = FACTORY_MACHINE_GROUPS.find((m) => m.label === tech);
-          return g ? `${g.label} (${g.machines.join(', ')})` : tech;
-        };
-        const totalShortageFrames = shortageRows.reduce((s, r) => s + (r.quantityNeeded || 0), 0);
-        const addShortageRow = () => {
-          const used = new Set(shortageRows.map((r) => r.machineTech || shortageTechOptions[0] || 'MTĐ'));
-          const nextTech = shortageTechOptions.find((t) => !used.has(t)) || shortageTechOptions[0] || 'MTĐ';
-          setShortageRows((prev) => [
-            ...prev,
-            { id: `srow-${Date.now()}-${prev.length + 1}`, machineTech: nextTech, frameSize: '60x80 cm', quantityNeeded: 5 },
-          ]);
-        };
-        const updateShortageRow = (
-          id: string,
-          patch: Partial<{ machineTech: string; frameSize: string; quantityNeeded: number }>
-        ) => {
-          setShortageRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
-        };
-        const removeShortageRow = (id: string) => {
-          setShortageRows((prev) => (prev.length > 1 ? prev.filter((r) => r.id !== id) : prev));
-        };
-
-        return (
-          <div className="ink-panel-in rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs sm:text-sm font-semibold text-amber-950">
-                Đề nghị hủy khung gửi Phòng Kế hoạch (chọn công nghệ, kích thước, số lượng - thêm dòng nếu cần nhiều loại)
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowShortageBar(false)}
-                className="text-xs font-semibold text-amber-900 hover:underline shrink-0"
-              >
-                Đóng
-              </button>
-            </div>
-            <div className="space-y-2">
-              {shortageRows.map((row, idx) => (
-                <div
-                  key={row.id}
-                  className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_120px_auto] sm:items-end"
-                >
-                  <div>
-                    <label htmlFor={`shortage-tech-${row.id}`} className="mb-1 block text-[11px] font-semibold text-amber-950">
-                      Công nghệ khung {shortageRows.length > 1 ? `#${idx + 1}` : ''} *
-                    </label>
-                    <select
-                      id={`shortage-tech-${row.id}`}
-                      value={row.machineTech || shortageTechOptions[0] || 'MTĐ'}
-                      onChange={(e) => updateShortageRow(row.id, { machineTech: e.target.value })}
-                      className="h-10 w-full rounded-lg border border-amber-300 bg-white px-2.5 text-xs font-semibold text-ink-charcoal"
-                    >
-                      {shortageTechOptions.map((tech) => (
-                        <option key={tech} value={tech}>
-                          {getTechOptionLabel(tech)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label htmlFor={`shortage-size-${row.id}`} className="mb-1 block text-[11px] font-semibold text-amber-950">
-                      Kích thước khung *
-                    </label>
-                    <select
-                      id={`shortage-size-${row.id}`}
-                      value={row.frameSize}
-                      onChange={(e) => updateShortageRow(row.id, { frameSize: e.target.value })}
-                      className="h-10 w-full rounded-lg border border-amber-300 bg-white px-2.5 font-mono text-xs font-semibold text-ink-charcoal"
-                    >
-                      {['40x60 cm', '50x70 cm', '60x80 cm', '70x90 cm', '80x100 cm', '100x120 cm'].map((sz) => (
-                        <option key={sz} value={sz}>
-                          {sz}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label htmlFor={`shortage-qty-${row.id}`} className="mb-1 block text-[11px] font-semibold text-amber-950">
-                      Số lượng *
-                    </label>
-                    <input
-                      id={`shortage-qty-${row.id}`}
-                      type="number"
-                      min={1}
-                      max={200}
-                      value={row.quantityNeeded}
-                      onChange={(e) =>
-                        updateShortageRow(row.id, { quantityNeeded: Math.max(1, Number(e.target.value) || 1) })
-                      }
-                      className="h-10 w-full rounded-lg border border-amber-300 bg-white px-3 font-mono text-sm font-semibold text-ink-charcoal"
-                    />
-                  </div>
-                  <div className="flex items-center justify-end gap-1.5">
-                    {idx === shortageRows.length - 1 && (
-                      <button
-                        type="button"
-                        onClick={addShortageRow}
-                        title="Thêm dòng công nghệ khung khác"
-                        className="inline-flex h-10 items-center gap-1 rounded-lg border border-amber-400 bg-white px-3 text-xs font-semibold text-amber-950 hover:bg-amber-100"
-                      >
-                        <Plus size={14} weight="bold" aria-hidden="true" />
-                        Thêm
-                      </button>
-                    )}
-                    {shortageRows.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => removeShortageRow(row.id)}
-                        aria-label={`Xóa dòng ${idx + 1}`}
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-red-200 bg-white text-red-600 hover:bg-red-50"
-                      >
-                        <Trash size={14} aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-200 pt-2.5">
-              <span className="text-xs font-semibold text-amber-950">
-                Tổng cộng: <strong className="font-mono">{shortageRows.length} dòng · {totalShortageFrames} khung</strong>
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  const summaryParts: string[] = [];
-                  for (const row of shortageRows) {
-                    const chosenTech = row.machineTech || shortageTechOptions[0] || 'MTĐ';
-                    const qty = Math.max(1, Math.round(row.quantityNeeded) || 1);
-                    summaryParts.push(`${qty} khung ${chosenTech} (${row.frameSize})`);
-                    reportFrameShortageToPlanner({
-                      machineTech: chosenTech,
-                      frameSize: row.frameSize,
-                      quantityNeeded: qty,
-                    });
-                  }
-                  setAlertMsg({
-                    type: 'warning',
-                    text: `Đã gửi đề nghị hủy ${totalShortageFrames} khung (${summaryParts.join(', ')}) tới Phòng Kế hoạch chọn khung trong kho.`,
-                  });
-                  setShortageRows([{ id: `srow-${Date.now()}`, machineTech: shortageTechOptions[0] || 'MTĐ', frameSize: '60x80 cm', quantityNeeded: 10 }]);
-                  setShowShortageBar(false);
-                }}
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-red-600 px-4 text-xs font-semibold text-white hover:bg-red-700"
-              >
-                <Warning size={15} weight="fill" aria-hidden="true" />
-                Gửi Kế hoạch ({totalShortageFrames} khung)
-              </button>
-            </div>
-          </div>
-        );
-      })()}
 
       {alertMsg && (
         <div
@@ -1252,6 +1195,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                         )}
                         {typeBadge(g.type)}
                         {renderStyleCode(g)}
+{renderEditedBadge(g)}
                         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
                           {g.machineTech}
                         </span>
@@ -1274,6 +1218,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                         </span>
                       )}
                     </div>
+                    {renderColors(g)}
 
                     <div className="flex flex-wrap gap-1">
                       {visible.map((l, idx) => (
@@ -1389,6 +1334,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                               {shortType.label}
                             </span>
                             {renderStyleCode(g)}
+{renderEditedBadge(g)}
                             <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">
                               {g.machineTech}
                             </span>
@@ -1407,6 +1353,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                           >
                             {g.customer} · {g.machines.join(', ')}
                           </div>
+                          {renderColors(g)}
                           {!g.allArtworkLocked && (
                             <div className="mt-1 inline-flex items-center gap-1 rounded-lg bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-950">
                               <LockKeyOpen size={11} aria-hidden="true" /> Chưa chốt rập
@@ -1594,6 +1541,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                           {typeBadge(g.type)}
                           {renderStyleCode(g)}
+{renderEditedBadge(g)}
                           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
                             {g.machineTech}
                           </span>
@@ -1616,6 +1564,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                         )}
                         {g.customer} · {g.machines.join(', ')}
                       </div>
+                      {renderColors(g)}
 
                       <div className="flex flex-wrap gap-1">
                         {g.sizeVariants.length > 1 ? (
@@ -1796,6 +1745,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                                 {shortType.label}
                               </span>
                               {renderStyleCode(g)}
+{renderEditedBadge(g)}
                               <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">
                                 {g.machineTech}
                               </span>
@@ -1819,6 +1769,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                               )}
                               {g.customer} · {g.machines.join(', ')}
                             </div>
+                            {renderColors(g)}
                           </td>
                           <td className="px-3 py-2.5 align-middle">
                             <div className="flex flex-wrap items-center gap-1.5 mb-1">
@@ -1955,6 +1906,54 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               </table>
             </div>
           </section>
+
+          {historyGroups.length > 0 && (
+            <section aria-labelledby="history-title" className="min-w-0 max-w-full overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
+              <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-ink-border bg-ink-paper px-3 py-2.5">
+                <h3 id="history-title" className="text-sm font-semibold text-ink-charcoal">
+                  Đã chụp {historyDay === TODAY ? 'hôm nay' : `ngày ${formatVnDateFull(historyDay)}`}
+                  <span className="ml-2 font-mono text-xs font-normal text-ink-muted tabular-nums">
+                    {historyGroups.length} mã · {historyGroups.reduce((s2, g) => s2 + g.totalFrames, 0)} khung
+                  </span>
+                </h3>
+                <span className="text-xs text-ink-muted">Không tính vào số khung cần chụp · bấm để xem hoặc sửa duyệt</span>
+              </header>
+              <ul className="divide-y divide-ink-border">
+                {historyGroups.map((g) => {
+                  const by = Array.from(new Set(g.requests.map((r) => r.completedBy).filter(Boolean)));
+                  const at = g.requests.map((r) => r.completedAt).filter(Boolean).sort().reverse()[0];
+                  return (
+                    <li key={`hist-${g.key}`} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-900">
+                            <CheckCircle size={11} weight="fill" aria-hidden="true" /> Đã xong
+                          </span>
+                          {renderStyleCode(g)}
+{renderEditedBadge(g)}
+                          <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">{g.machineTech}</span>
+                          <span className="font-mono text-[11px] text-ink-muted tabular-nums">
+                            {g.totalFrames} khung · {Array.from(new Set(g.requests.map((r) => r.groupSize))).join(', ')}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate text-xs text-ink-muted" title={by.join(' · ')}>
+                          {at ? `${at} · ` : ''}{by.join(' · ') || 'Đã xác nhận'}
+                        </p>
+                        {renderColors(g)}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openConfirmGroupModal(g)}
+                        className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg border border-ink-border bg-white px-3 text-xs font-semibold text-ink-cobalt hover:bg-ink-cobalt-soft"
+                      >
+                        {canConfirmFrames ? 'Xem / sửa duyệt' : 'Xem chi tiết'}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
         </div>
       )}
         </>
@@ -1996,6 +1995,13 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                   {confirmingGroup.customer} · {confirmingGroup.machines.join(', ')} · Tổng{' '}
                   <strong className="font-mono text-ink-cobalt">{totalConfirmFrames} khung</strong>
                 </p>
+                {renderColors(confirmingGroup)}
+                {confirmingGroup.requests.some((r) => r.screenEditedAt) && (
+                  <p className="mt-1 text-[11px] text-amber-950">
+                    {renderEditedBadge(confirmingGroup)}{' '}
+                    {confirmingGroup.requests.filter((r) => r.screenEditedAt).map((r) => `${r.groupSize}: sửa bởi ${r.screenEditedBy ?? 'không rõ'} lúc ${r.screenEditedAt}`).join(' · ')}
+                  </p>
+                )}
                 {(styleTechMap.get(confirmingGroup.styleCode)?.size ?? 0) > 1 && (
                   <p className="mt-1 text-[11px] font-semibold text-purple-900">
                     Đa công nghệ ({Array.from(styleTechMap.get(confirmingGroup.styleCode) ?? []).join(' + ')}) - đang duyệt riêng bộ khung {confirmingGroup.machineTech}.
@@ -2047,7 +2053,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                     <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px]">
                       {allNhom.length > 0 && (
                         <span className="rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-mono font-semibold text-sky-900">
-                          Nhóm size: {allNhom.join(', ')}
+                          Nhóm size lệnh: {allNhom.join(', ')}
                         </span>
                       )}
                       {allSizes.length > 0 && (
@@ -2142,10 +2148,22 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
             <div className="min-h-0 divide-y divide-slate-200 overflow-y-auto">
               {modalAllItems.map((item, localIdx) => {
                 const isChecked = Boolean(checkedFrames[item.key]);
-                const lockedDone = item.reqStatus === 'DA_XONG';
+                const isDoneItem = item.reqStatus === 'DA_XONG';
+                const lockedDone = isDoneItem && !canConfirmFrames;
+                const sectionItems = item.section ? modalAllItems.filter((it) => it.section === item.section) : [];
+                const showSection = Boolean(item.section) && modalAllItems.some((it) => it.section !== item.section) &&
+                  (localIdx === 0 || modalAllItems[localIdx - 1].section !== item.section);
                 return (
+                  <React.Fragment key={item.key}>
+                  {showSection && (
+                    <div className="sticky top-0 z-10 flex items-baseline justify-between gap-2 bg-violet-50 px-4 py-1.5 text-xs font-semibold text-violet-950">
+                      <span className="min-w-0 break-words">{item.section}</span>
+                      <span className="shrink-0 font-mono tabular-nums">
+                        {sectionItems.filter((it) => checkedFrames[it.key]).length}/{sectionItems.length} khung
+                      </span>
+                    </div>
+                  )}
                   <button
-                    key={item.key}
                     type="button"
                     disabled={lockedDone}
                     aria-pressed={isChecked}
@@ -2174,12 +2192,16 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                     <span className={`min-w-0 flex-1 break-words text-[13px] ${isChecked ? 'font-semibold' : 'font-medium'}`}>
                       {item.label}
                     </span>
-                    {lockedDone && (
-                      <span className="shrink-0 rounded-lg bg-emerald-100 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-900">
-                        Đã xong
+                    {!isDoneItem && !isChecked && requests.find((r) => r.id === item.reqId)?.screenEditedAt && (
+                      <span className="shrink-0 rounded-lg bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-950">Chưa chụp</span>
+                    )}
+                    {isDoneItem && (
+                      <span className={`shrink-0 rounded-lg px-1.5 py-0.5 text-[11px] font-semibold ${isChecked ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}`}>
+                        {isChecked ? 'Đã xong' : 'Bỏ tích'}
                       </span>
                     )}
                   </button>
+                  </React.Fragment>
                 );
               })}
             </div>
@@ -2222,6 +2244,15 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               >
                 Hủy
               </button>
+              {editedDoneRequests.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleSaveDoneEdits}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-amber-700 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-800"
+                >
+                  Lưu sửa duyệt ({editedDoneRequests.length} bộ)
+                </button>
+              )}
               {!allFramesChecked && editableRequests.length > 0 && (
                 <button
                   type="button"

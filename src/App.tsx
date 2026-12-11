@@ -8,6 +8,7 @@ import { ViewStage } from './components/ViewStage';
 import { LoginView } from './components/LoginView';
 import { getPermissions, NAV_TABS } from './auth/permissions';
 import { AutoSampleSync } from './components/AutoSampleSync';
+import { AutoScreenRoomTick } from './components/AutoScreenRoomTick';
 
 const WeekWorkView = lazy(() =>
   import('./components/WeekWorkView').then((m) => ({ default: m.WeekWorkView }))
@@ -42,23 +43,26 @@ const ViewLoadingFallback: React.FC = () => (
   </div>
 );
 
+/** Chỉ bật đổi chức vụ khi chạy local (vite dev); bản build triển khai thì tắt. */
+const ROLE_SWITCH_ENABLED = import.meta.env.DEV;
+
 const AppContent: React.FC = () => {
   const { currentUser, isAdmin, authReady } = useAuth();
   const { currentRole, setCurrentRole } = useKhungBan();
 
-  // Set initial role to authenticated user's role on login, then allow switching roles freely via top bar
+  // Đăng nhập thì lấy chức vụ của tài khoản. Chỉ bản chạy local (vite dev) mới được đổi chức vụ ở thanh trên.
   const prevUserIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (currentUser && prevUserIdRef.current !== currentUser.id) {
+    if (currentUser && (prevUserIdRef.current !== currentUser.id || (!ROLE_SWITCH_ENABLED && currentRole !== currentUser.role))) {
       prevUserIdRef.current = currentUser.id;
       setCurrentRole(currentUser.role);
     }
     if (!currentUser) {
       prevUserIdRef.current = null;
     }
-  }, [currentUser, setCurrentRole]);
+  }, [currentUser, currentRole, setCurrentRole]);
 
-  const effectiveRole = currentRole;
+  const effectiveRole = !ROLE_SWITCH_ENABLED && currentUser ? currentUser.role : currentRole;
   const perms = getPermissions(effectiveRole);
 
   const [activeTab, setActiveTab] = useState<NavTab>(() => {
@@ -115,6 +119,7 @@ const AppContent: React.FC = () => {
   return (
     <>
       <AutoSampleSync />
+      <AutoScreenRoomTick />
       <Layout
         activeTab={activeTab}
         onChangeTab={handleNavigate}
