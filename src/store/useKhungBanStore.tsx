@@ -410,6 +410,9 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [state, setState] = useState<KhungBanState>(loadInitialState);
 
   const serverVersionRef = useRef<number>(0);
+  // Đếm mỗi lần bắt đầu/kết thúc lưu lên server: kéo dữ liệu về bị lưu chen ngang thì bỏ qua kết quả cũ.
+  const putEpochRef = useRef(0);
+  const putInFlightRef = useRef(false);
   const hydratedRef = useRef<boolean>(!apiMode);
   const applyingRemoteRef = useRef<boolean>(false);
   const lastSavedJsonRef = useRef<string>('');
@@ -758,6 +761,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     const pullRemoteState = async () => {
       if (document.hidden && hydratedRef.current) return;
+      const epoch = putEpochRef.current;
       const res = await serverApiRequest<{
         version: number;
         updatedAt: string | null;
@@ -766,6 +770,9 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (cancelled || !res.ok || !res.data) return;
 
       const { version, state: remoteState } = res.data;
+      // Bản kéo về chậm hơn một lần lưu của chính máy này: phiên bản thấp hơn chỉ là dữ liệu cũ, không phải server bị khôi phục.
+      const racedWithSave = putInFlightRef.current || putEpochRef.current !== epoch;
+      if (racedWithSave && version < serverVersionRef.current) return;
       if (remoteState && version !== serverVersionRef.current) {
         // version thấp hơn bản đang nhớ nghĩa là server đã bị khôi phục hoặc tạo lại: theo server.
         applyRemoteState(version, remoteState, version < serverVersionRef.current);
@@ -773,6 +780,11 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         // Server chưa có dữ liệu: lấy trạng thái hiện tại làm mốc, để lần xung đột đầu tiên vẫn gộp được sửa đổi cục bộ.
         const { currentRole: _role, ...baseline } = stateRef.current;
         lastSavedJsonRef.current = JSON.stringify(baseline);
+      } else if (!remoteState && hydratedRef.current && version !== serverVersionRef.current) {
+        // Server được dựng lại và đang trống: nhận phiên bản của server rồi lưu lại dữ liệu đang có trên máy.
+        serverVersionRef.current = version;
+        lastSavedJsonRef.current = '';
+        setRetryTick((n) => n + 1);
       }
       hydratedRef.current = true;
     };
@@ -801,10 +813,14 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (serialized === lastSavedJsonRef.current) return;
 
     const timer = window.setTimeout(async () => {
+      putInFlightRef.current = true;
+      putEpochRef.current += 1;
       const res = await serverApiRequest<{ version: number }>('/state', {
         method: 'PUT',
         body: { state: persistable, baseVersion: serverVersionRef.current },
       });
+      putInFlightRef.current = false;
+      putEpochRef.current += 1;
       if (res.ok && res.data) {
         serverVersionRef.current = Math.max(serverVersionRef.current, res.data.version);
         lastSavedJsonRef.current = serialized;
@@ -822,6 +838,13 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (latest.ok && latest.data?.state) {
           applyRemoteState(latest.data.version, latest.data.state, true);
           setSyncError(null);
+          return;
+        }
+        if (latest.ok && latest.data && !latest.data.state) {
+          // Server trống (được dựng lại): theo phiên bản của server và lưu lại dữ liệu trên máy.
+          serverVersionRef.current = latest.data.version;
+          lastSavedJsonRef.current = '';
+          setRetryTick((n) => n + 1);
           return;
         }
       }
@@ -1608,7 +1631,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const newRows = getNewSampleRows(prev.requests, rows, format);
       if (newRows.length === 0) return prev;
       const importId = Date.now().toString(36);
-      const newReqs: PrepRequest[] = newRows.map((row, i) => ({
+      const builtReqs: PrepRequest[] = newRows.map((row, i) => ({
         id: auto
           ? `MAU-AUTO-${stableHash(JSON.stringify([row.maMau, row.khachHang, row.ngayCanMau, row.congNghe || 'Bàn mẫu'].map((v) => String(v).trim().toUpperCase())))}`
           : `MAU-${importId}-${i + 1}`,
@@ -1636,18 +1659,22 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         createdAt: nowStr(),
         artworkLocked: true,
       }));
+      // Tự nạp: id theo nội dung, nên bỏ dòng đã có (kể cả do máy khác nạp) và dòng lặp ngay trong file.
+      const seenIds = new Set(prev.requests.map((r) => r.id));
+      const newReqs = auto ? builtReqs.filter((r) => !seenIds.has(r.id) && seenIds.add(r.id)) : builtReqs;
+      if (newReqs.length === 0) return prev;
 
-      const totalFrames = newRows.reduce((s, r) => s + r.soMau, 0);
+      const totalFrames = newReqs.reduce((s, r) => s + r.framesCount, 0);
       const source = viaApi ? 'API Phát Triển Mẫu' : 'file Phát Triển Mẫu';
       const extra = pushLogAndNotif(
         prev,
         {
           action: 'Nhập Kế hoạch Mẫu',
-          entity: `${newRows.length} nhóm mẫu (${totalFrames} khung)`,
-          detail: `Nạp ${newRows.length} nhóm mẫu từ ${source} vào danh sách chờ xếp.`,
+          entity: `${newReqs.length} nhóm mẫu (${totalFrames} khung)`,
+          detail: `Nạp ${newReqs.length} nhóm mẫu từ ${source} vào danh sách chờ xếp.`,
         },
         {
-          title: `Kế hoạch mẫu mới: +${newRows.length} nhóm (${totalFrames} khung)`,
+          title: `Kế hoạch mẫu mới: +${newReqs.length} nhóm (${totalFrames} khung)`,
           message: `${ROLES[prev.currentRole].userName} vừa nhập dữ liệu từ ${source}.`,
           severity: 'INFO',
           targetRoles: ['CANH_KHUNG_LEAD', 'PLANNER'],

@@ -40,7 +40,7 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
   const [tech, setTech] = useState('ALL');
   const [query, setQuery] = useState('');
   const q = query.trim().toLocaleLowerCase('vi-VN');
-  const dates = useMemo(() => Array.from({ length: 7 }, (_, i) => addIsoDays(TODAY, i)), []);
+  const dates = useMemo(() => Array.from({ length: 7 }, (_, i) => addIsoDays(TODAY, i)), [TODAY]);
 
   const [plan, setPlan] = useState<Map<string, ScreenRoomPlanRow[]>>(new Map());
   const [planInfo, setPlanInfo] = useState<{ source: string | null; syncedAt: string | null; error: string | null }>({ source: null, syncedAt: null, error: null });

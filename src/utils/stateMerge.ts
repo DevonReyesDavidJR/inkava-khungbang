@@ -14,6 +14,29 @@ type Loose = Record<string, unknown>;
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/**
+ * Dữ liệu cũ có thể có hai bản ghi cùng id (id ngẫu nhiên kiểu cũ). Bản gặp sau được đổi id theo thứ tự xuất hiện,
+ * nên mọi trình duyệt đổi giống nhau và gộp theo id không làm mất hay nhân đôi bản ghi.
+ */
+export function dedupeRecordIds<S extends object>(state: S): S {
+  let out: Loose | null = null;
+  for (const key of KEYED) {
+    const list = (state as unknown as Loose)[key];
+    if (!Array.isArray(list)) continue;
+    const seen = new Map<string, number>();
+    let changed = false;
+    const fixed = (list as Rec[]).map((rec) => {
+      const n = (seen.get(rec.id) ?? 0) + 1;
+      seen.set(rec.id, n);
+      if (n === 1) return rec;
+      changed = true;
+      return { ...rec, id: `${rec.id}~${n}` };
+    });
+    if (changed) (out ??= { ...(state as unknown as Loose) })[key] = fixed;
+  }
+  return (out ?? state) as S;
+}
+
 function mergeById<T extends Rec>(base: T[] = [], local: T[] = [], remote: T[] = []): T[] {
   const baseMap = new Map(base.map((x) => [x.id, x]));
   const localMap = new Map(local.map((x) => [x.id, x]));
@@ -38,10 +61,10 @@ function mergeById<T extends Rec>(base: T[] = [], local: T[] = [], remote: T[] =
 }
 
 export function mergeStates<S extends object>(base: S | null, local: S, remote: S): S {
-  if (!base) return remote;
-  const b = base as unknown as Loose;
-  const l = local as unknown as Loose;
-  const r = remote as unknown as Loose;
+  if (!base) return dedupeRecordIds(remote);
+  const b = dedupeRecordIds(base) as unknown as Loose;
+  const l = dedupeRecordIds(local) as unknown as Loose;
+  const r = dedupeRecordIds(remote) as unknown as Loose;
   const out: Loose = { ...r };
 
   for (const key of Object.keys({ ...r, ...l })) {

@@ -42,7 +42,7 @@ export function WeekWorkView({ onNavigate }: Props) {
       setSyncMsg({ error: true, text: res.error || 'Không đồng bộ được file Phòng Bảng.' });
     }
   };
-  const dates = useMemo(() => Array.from({ length: 7 }, (_, i) => addIsoDays(TODAY, i)), []);
+  const dates = useMemo(() => Array.from({ length: 7 }, (_, i) => addIsoDays(TODAY, i)), [TODAY]);
   const [filter, setFilter] = useState<'ALL' | 'TODO'>('TODO');
   const [openBlock, setOpenBlock] = useState<string | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);

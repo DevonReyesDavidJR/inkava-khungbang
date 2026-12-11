@@ -231,6 +231,8 @@ export interface SystemSettings {
 }
 
 export interface AccountPermissionOverrides {
+  /** Phiên bản mặc định quyền lúc lưu; thiếu = bản cũ lưu nguyên snapshot, cần chuyển theo mặc định mới. */
+  baseRev?: number;
   allowedTabs?: string[];
   canCreateAdHoc?: boolean;
   canInspectWarehouse?: boolean;

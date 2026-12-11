@@ -796,25 +796,36 @@ const server = http.createServer(async (req, res) => {
 
       // Ngày dạng ISO, dd/mm/yyyy, hoặc dd/mm hh:mm (app ghi giờ không kèm năm). Dạng thiếu năm thử cả năm của đầu và cuối khoảng.
       const rangeYears = Array.from(new Set([fromIso.slice(0, 4), toIso.slice(0, 4)]));
-      const toIsoDatesFromVn = (val) => {
+      const toIsoDatesFromVn = (val, refIso) => {
         if (!val) return [];
         const str = String(val).trim();
         if (isoRe.test(str.slice(0, 10))) return [str.slice(0, 10)];
         const full = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
         if (full) return [`${full[3]}-${full[2].padStart(2, '0')}-${full[1].padStart(2, '0')}`];
         const short = str.match(/^(\d{1,2})\/(\d{1,2})(?!\d|\/)/);
-        if (short) return rangeYears.map((y) => `${y}-${short[2].padStart(2, '0')}-${short[1].padStart(2, '0')}`);
+        if (short) {
+          const md = `${short[2].padStart(2, '0')}-${short[1].padStart(2, '0')}`;
+          // Ngày không ghi năm do app ghi lúc cập nhật bản ghi: lấy năm của ngày cập nhật (lùi một năm nếu ngày ghi rơi sau ngày cập nhật).
+          const ref = typeof refIso === 'string' && isoRe.test(refIso.slice(0, 10)) ? refIso.slice(0, 10) : null;
+          if (ref) {
+            const y = Number(ref.slice(0, 4));
+            return [`${md > ref.slice(5) ? y - 1 : y}-${md}`];
+          }
+          return rangeYears.map((y) => `${y}-${md}`);
+        }
         return [];
       };
 
-      const inRange = (...candidates) => {
-        const valid = candidates.flatMap(toIsoDatesFromVn);
+      const inRange = (refIso, ...candidates) => {
+        const valid = candidates.flatMap((c) => toIsoDatesFromVn(c, refIso));
         if (valid.length === 0) return false;
         return valid.some((d) => d >= fromIso && d <= toIso);
       };
       // Bản ghi không có ngày nghiệp vụ nào (vd. lệnh nạp từ API) thì dùng ngày cập nhật gần nhất để không bị loại hết.
       const inRangeOrUpdated = (row, ...candidates) =>
-        candidates.some((c) => toIsoDatesFromVn(c).length > 0) ? inRange(...candidates) : inRange(row.updated_at);
+        candidates.some((c) => toIsoDatesFromVn(c, row.updated_at).length > 0)
+          ? inRange(row.updated_at, ...candidates)
+          : inRange(null, row.updated_at);
 
       const demands = db
         .prepare('SELECT payload_json, production_date, needed_date, updated_at FROM demands_records')
@@ -840,12 +851,12 @@ const server = http.createServer(async (req, res) => {
       const auditLogs = db
         .prepare('SELECT id, timestamp, actor, role, action, entity, detail FROM audit_logs_records ORDER BY rowid DESC')
         .all()
-        .filter((row) => inRange(row.timestamp));
+        .filter((row) => inRange(row.timestamp, row.timestamp));
 
       const apiSyncs = db
         .prepare('SELECT id, source, ref_code, season, sync_run, item_count, imported_by, synced_at FROM api_sync_records ORDER BY rowid DESC')
         .all()
-        .filter((row) => inRange(row.synced_at));
+        .filter((row) => inRange(row.synced_at, row.synced_at));
 
       return sendJson(res, 200, {
         ok: true,
@@ -1252,8 +1263,12 @@ async function syncSampleFileFromSharePoint() {
   sampleSyncing = true;
   try {
     const file = await getSharePointSourceFile({ url, source: 'phat-trien-mau' });
-    db.prepare('INSERT OR REPLACE INTO sample_file (id, file_name, synced_at, data) VALUES (1, ?, ?, ?)')
-      .run(file.name, new Date().toISOString(), file.buffer);
+    // Chỉ đổi giờ cập nhật khi nội dung file thật sự đổi, để trình duyệt không nạp lại file cũ mỗi chu kỳ.
+    const current = db.prepare('SELECT data FROM sample_file WHERE id = 1').get();
+    if (!current || !Buffer.from(current.data).equals(Buffer.from(file.buffer))) {
+      db.prepare('INSERT OR REPLACE INTO sample_file (id, file_name, synced_at, data) VALUES (1, ?, ?, ?)')
+        .run(file.name, new Date().toISOString(), file.buffer);
+    }
   } catch (err) {
     console.error('[sample-sync]', err instanceof Error ? err.message : err);
   } finally {

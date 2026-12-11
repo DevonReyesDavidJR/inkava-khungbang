@@ -10,7 +10,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { useAuth } from '../auth/authStore';
-import { ROLE_PERMISSIONS, resolvePermissions } from '../auth/permissions';
+import { PERMISSIONS_REV, ROLE_PERMISSIONS, resolvePermissions } from '../auth/permissions';
 import { ROLES } from '../data/seedData';
 import type { AccountPermissionOverrides, UserAccount, UserRole } from '../types/khungban';
 import type { NavTab } from './Layout';
@@ -35,7 +35,7 @@ const TAB_LABELS: Array<{ id: Exclude<NavTab, 'accounts'>; label: string }> = [
   { id: 'api', label: 'API & nhập dữ liệu' },
 ];
 
-type BooleanPermKey = Exclude<keyof AccountPermissionOverrides, 'allowedTabs' | 'canManageAccounts'>;
+type BooleanPermKey = Exclude<keyof AccountPermissionOverrides, 'allowedTabs' | 'canManageAccounts' | 'baseRev'>;
 
 const PERMISSION_FLAGS: Array<{ key: BooleanPermKey; label: string }> = [
   { key: 'canInspectWarehouse', label: 'Kiểm kho & xác nhận đủ khung' },
@@ -135,8 +135,14 @@ export const AccountsView: React.FC = () => {
       editRole === 'ADMIN'
         ? undefined
         : {
+            baseRev: PERMISSIONS_REV,
             allowedTabs: editTabs.length > 0 ? editTabs : ['dashboard'],
-            ...editFlags,
+            // Chỉ lưu quyền khác mặc định của vai trò, để đổi mặc định sau này vẫn áp dụng cho tài khoản đã chỉnh.
+            ...Object.fromEntries(
+              Object.entries(editFlags).filter(
+                ([key, value]) => value !== Boolean((ROLE_PERMISSIONS[editRole] as unknown as Record<string, unknown>)[key])
+              )
+            ),
           };
 
     const res = await updateAccount(editingAccount.id, {
