@@ -174,7 +174,11 @@ interface KhungBanContextValue extends KhungBanState {
   scheduleRequest: (requestId: string, plannedDate: string, plannedShift: ShiftType) => { ok: boolean; error?: string; warning?: string };
   unscheduleRequest: (requestId: string) => void;
   savePartialProgress: (requestId: string, completedFrameIndices: number[], partialNote: string, expectedVersion: string) => void;
-  markRequestDone: (requestId: string, expectedVersion: string) => void;
+  markRequestDone: (
+    requestId: string,
+    expectedVersion: string,
+    actualOverride?: { checkedIndices?: number[]; actualNote?: string }
+  ) => void;
   /** Sửa duyệt phiếu đã xong: mở lại, giữ các khung còn tích; không tự tích theo file Phòng Bảng nữa. */
   reopenRequest: (requestId: string, keepIndices: number[]) => void;
   toggleDayOvertime: (date: string) => void;
@@ -1392,7 +1396,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
-  const markRequestDone: KhungBanContextValue['markRequestDone'] = (requestId, expectedVersion) => {
+  const markRequestDone: KhungBanContextValue['markRequestDone'] = (requestId, expectedVersion, actualOverride) => {
     setState((prev) => {
       const req = prev.requests.find((r) => r.id === requestId);
       if (!req || req.status === 'DA_XONG' || req.orderCancelled || !getPermissions(prev.currentRole).canConfirmPrep ||
@@ -1401,6 +1405,23 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const isDamagedReq = isDamagedOrReplacementRequest(req);
       const completedAtTs = nowStr();
       const actorName = ROLES[prev.currentRole].userName;
+
+      // Support actual shot frame count override (e.g. K3 shoots 2 frames instead of API's 4 ink-pass frames)
+      const overrideIndices = actualOverride?.checkedIndices
+        ? Array.from(new Set(actualOverride.checkedIndices.filter((i) => Number.isInteger(i) && i >= 0 && i < req.framesCount))).sort((a, b) => a - b)
+        : null;
+      const isActualReduced = Boolean(overrideIndices && overrideIndices.length > 0 && overrideIndices.length < req.framesCount);
+      const finalFramesCount = isActualReduced && overrideIndices ? overrideIndices.length : req.framesCount;
+      const finalLayers = isActualReduced && overrideIndices && req.selectedLayers.length === req.framesCount
+        ? overrideIndices.map((i) => req.selectedLayers[i])
+        : req.selectedLayers;
+      const finalKeys = isActualReduced && overrideIndices && req.frameApprovalKeys?.length === req.framesCount
+        ? overrideIndices.map((i) => req.frameApprovalKeys![i])
+        : req.frameApprovalKeys;
+      const actualReason = actualOverride?.actualNote?.trim();
+      const actualTag = isActualReduced
+        ? `Thực tế chụp ${finalFramesCount}/${req.framesCount} khung${actualReason ? ` (${actualReason})` : ''}`
+        : '';
 
       // Auto-confirm sibling non-damaged requests sharing the same style / frame set
       // so Screen Room does not have to confirm the same physical frame set twice.
@@ -1422,10 +1443,14 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           return {
             ...r,
             status: 'DA_XONG' as const,
-            completedFrameIndices: Array.from({ length: r.framesCount }, (_, i) => i),
+            framesCount: finalFramesCount,
+            selectedLayers: finalLayers,
+            frameApprovalKeys: finalKeys,
+            completedFrameIndices: Array.from({ length: finalFramesCount }, (_, i) => i),
             partialNote: undefined,
+            note: actualTag ? `${r.note ? `${r.note} · ` : ''}${actualTag}` : r.note,
             completedAt: completedAtTs,
-            completedBy: actorName,
+            completedBy: isActualReduced ? `${actorName} (Thực tế ${finalFramesCount} khung)` : actorName,
           };
         }
         if (sharedSiblingIds.has(r.id)) {

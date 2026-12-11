@@ -768,6 +768,35 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     closeApproval();
   };
 
+  const handleConfirmActualComplete = () => {
+    if (!confirmingGroup || checkedCount <= 0 || allFramesChecked || !editableRequests.length || !checkCurrentApproval()) return;
+    const isSharedGroup = Boolean(confirmingGroup.sharedFrameCode && confirmingGroup.requests.length > 1);
+    const sharedCheckedIdx = isSharedGroup
+      ? modalAllItems.filter((it) => Boolean(checkedFrames[it.key])).map((it) => it.globalIndex)
+      : [];
+    for (const req of editableRequests) {
+      const checkedIdx = isSharedGroup
+        ? sharedCheckedIdx.filter((idx) => idx < req.framesCount)
+        : modalAllItems
+            .filter((it) => it.reqId === req.id && Boolean(checkedFrames[it.key]))
+            .map((it) => it.globalIndex);
+      if (checkedIdx.length > 0) {
+        markRequestDone(req.id, getFrameApprovalVersion(req), {
+          checkedIndices: checkedIdx,
+          actualNote: partialNote.trim() || undefined,
+        });
+      }
+    }
+    const label = confirmingGroup.styleCodes.length > 1
+      ? `${confirmingGroup.sharedFrameCode} (${confirmingGroup.styleCodes.length} mã dùng chung)`
+      : `mã ${confirmingGroup.styleCode}`;
+    setAlertMsg({
+      type: 'success',
+      text: `Đã xác nhận hoàn tất thực tế ${checkedCount} khung cho ${label} (API ghi ${totalConfirmFrames} khung).`,
+    });
+    closeApproval();
+  };
+
   const handleConfirmComplete = () => {
     if (!confirmingGroup || !allFramesChecked || !editableRequests.length || !checkCurrentApproval()) return;
     for (const req of editableRequests) {
@@ -2254,15 +2283,27 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 </button>
               )}
               {!allFramesChecked && editableRequests.length > 0 && (
-                <button
-                  type="button"
-                  disabled={!canSavePartial}
-                  onClick={handleSavePartial}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-700 disabled:bg-slate-300 disabled:text-slate-500"
-                >
-                  <PauseCircle size={16} weight="fill" aria-hidden="true" />
-                  Xác nhận tạm ({checkedCount}/{totalConfirmFrames})
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={!canSavePartial}
+                    onClick={handleSavePartial}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-700 disabled:bg-slate-300 disabled:text-slate-500"
+                  >
+                    <PauseCircle size={16} weight="fill" aria-hidden="true" />
+                    Xác nhận tạm ({checkedCount}/{totalConfirmFrames})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={checkedCount <= 0}
+                    onClick={handleConfirmActualComplete}
+                    title="Chốt hoàn tất theo đúng số khung thực tế đã chụp (vd K3 chỉ chụp 2 khung thay vì 4 khung theo công thức mực)"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-emerald-700 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-900 transition-colors hover:bg-emerald-100 disabled:border-slate-300 disabled:bg-slate-100 disabled:text-slate-400"
+                  >
+                    <CheckCircle size={16} weight="fill" aria-hidden="true" />
+                    Hoàn tất thực tế ({checkedCount} khung)
+                  </button>
+                </>
               )}
               <button
                 type="button"

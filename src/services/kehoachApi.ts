@@ -886,16 +886,25 @@ function getKehoachApprovalChecklist(item: KhungCanChupItem, targetRef?: string,
     labels.push(`${item.khung} · ${printNames} (Chưa có chi tiết số khung từ API)`);
   }
 
-  // Hình in khác của cùng mã có lệnh chạy (màu khác, TLKT khác) cần bộ khung riêng: thêm khung của từng hình in.
-  // Khóa của hình in đã chọn giữ nguyên như trước để không mất khung đã duyệt; hình in thêm có tiền tố P<printId>|.
+  // Chữ ký vật lý của bộ khung (Film + Lụa + Xéo + Độ dày + Khung DP):
+  // nếu các màu vải khác nhau dùng chung 1 code khung và cùng y hệt thông số khung thì KHÔNG nhân bộ khung theo màu.
+  const screenSpecSig = (rows: KehoachFrameDetail[]) =>
+    rows
+      .filter((row) => getDetailFrameCount(row) > 0)
+      .map((row) => [row.bangFilm, row.lua || row.mesh, row.khungXeo, row.doDayKhung, row.khungDp].map((v) => String(v ?? '').trim().normalize('NFC').toUpperCase()).join('|'))
+      .sort()
+      .join('||');
+  const seenSpecs = new Set<string>(selected ? [screenSpecSig(selected.rows)] : []);
+
+  // Hình in khác của cùng mã có lệnh chạy (màu khác, TLKT khác):
+  // chỉ thêm bộ khung riêng khi thông số khung vật lý KHÁC hẳn (không nhân lặp khi chung 1 bộ khung như 5244 K3 180K_G4_ILP).
   const runningIds = new Set(refJobs.map((j) => j.printId).filter((v): v is number => v != null));
   if (selectedPrint && runningIds.size > 0 && !runningIds.has(selectedPrint.printId) && keys.length > 0 && !keys[0].startsWith('KCC-FALLBACK:')) {
     // Hình in chính không có lệnh chạy: vẫn giữ để không mất khung đã duyệt, nhưng ghi rõ.
     for (let i = 0; i < labels.length; i += 1) labels[i] = `${labels[i]} (không có lệnh trong lịch)`;
   }
-  // Một màu một bộ khung: hình in khác số nhưng cùng màu (thường là bản TLKT cũ/mới) không thêm bộ nữa.
   const covered = new Set(selectedPrint ? colorsOf(selectedPrint.printId) : []);
-  // Chỉ thêm khi hình in đã chọn là của chính mã này; nếu đang dùng chi tiết của mã khác chung khung thì giữ như cũ.
+  const sharedColors = new Set<string>(covered);
   const ownSelection = !targetRef || !selectedPrint || kehoachRefKey(selectedPrint.ref) === kehoachRefKey(targetRef);
   for (const print of ownSelection ? prints : []) {
     if (print === selectedPrint || !runningIds.has(print.printId)) continue;
@@ -904,13 +913,30 @@ function getKehoachApprovalChecklist(item: KhungCanChupItem, targetRef?: string,
     if (printColors.length > 0 && printColors.every((c) => covered.has(c))) continue;
     printColors.forEach((c) => covered.add(c));
     const rows = (print.khungChiTiet ?? []).filter((row) => getDetailFrameCount(row) > 0);
+    const spec = screenSpecSig(rows);
+    // Nếu thông số khung vật lý giống hệt bộ khung đã chọn (hoặc không có chi tiết khác) -> dùng chung 1 bộ khung!
+    if (!rows.length || seenSpecs.has(spec)) {
+      printColors.forEach((c) => sharedColors.add(c));
+      continue;
+    }
+    seenSpecs.add(spec);
     const total = positiveFrameCount(print.soKhung);
-    const extra = rows.length ? buildChecklistFromRows(colorTag(print.printId, print.print), rows, total) : { keys: [], labels: [] };
+    const extra = buildChecklistFromRows(colorTag(print.printId, print.print), rows, total);
     for (let slot = extra.keys.length + 1; total !== undefined && slot <= total; slot += 1) {
       extra.keys.push(`KCC-SLOT:${item.machineType}:${item.khung}:${slot}/${total}`);
       extra.labels.push(`${colorTag(print.printId, print.print)} · Khung ${slot}/${total}`);
     }
     extra.keys.forEach((k, i) => { keys.push(`P${print.printId}|${k}`); labels.push(extra.labels[i]); });
+  }
+  // Nếu có thêm màu dùng chung bộ khung chính, hiển thị gộp danh sách màu trên nhãn bộ khung chính
+  if (selectedPrint && sharedColors.size > colorsOf(selectedPrint.printId).length) {
+    const oldPrefix = colorTag(selectedPrint.printId, selectedPrint.print);
+    const mergedPrefix = `Màu ${Array.from(sharedColors).join(', ')} · ${selectedPrint.print} #${selectedPrint.printId}`;
+    for (let i = 0; i < labels.length; i += 1) {
+      if (labels[i].startsWith(oldPrefix)) {
+        labels[i] = mergedPrefix + labels[i].slice(oldPrefix.length);
+      }
+    }
   }
 
   return { keys, labels };
@@ -947,12 +973,19 @@ export function mergeKehoachRequestProgress(incoming: PrepRequest, previous: Pre
   const incomingFallback = (incoming.frameApprovalKeys ?? []).every((key) => key.startsWith('KCC-FALLBACK:'));
   const retainEnriched = incomingFallback && Boolean(previous.kehoachChecklistFrom?.startsWith('khung-ref:v2:')) &&
     previous.groupSize === incoming.groupSize && Boolean(previous.frameApprovalKeys?.length);
-  // Phiếu đã xong: giữ nguyên danh sách khung đã chụp khi API chỉ đổi số khung (vd. cộng thêm khung dự phòng).
-  // Chỉ mở lại khi API có thêm màu mới chưa có trong phiếu.
+  // Phiếu đã xong: giữ nguyên danh sách khung đã chụp khi API chỉ đổi số khung.
+  // Ngoại lệ: nếu bản cũ từng bị nhân trùng theo màu (có khóa P<id>| và nhiều khung hơn bản mới đã khử trùng),
+  // tự cập nhật về số khung đúng trong khi vẫn giữ trạng thái Đã xong.
   const previousColors = new Set(Object.keys(previous.kehoachColorDays ?? {}));
   const hasNewColor = previousColors.size > 0 &&
     Object.keys(incoming.kehoachColorDays ?? {}).some((color) => !previousColors.has(color));
-  const keepDone = previous.status === 'DA_XONG' && !hasNewColor && previous.framesCount > 0;
+  const hadInflatedColorDup =
+    previous.status === 'DA_XONG' &&
+    incoming.framesCount > 0 &&
+    previous.framesCount > incoming.framesCount &&
+    (previous.frameApprovalKeys ?? []).some((k) => /^P\d+\|/.test(k)) &&
+    !(incoming.frameApprovalKeys ?? []).some((k) => /^P\d+\|/.test(k));
+  const keepDone = previous.status === 'DA_XONG' && !hasNewColor && !hadInflatedColorDup && previous.framesCount > 0;
   const request = keepDone || retainChecklist || retainEnriched ? {
     ...incoming,
     frameApprovalKeys: previous.frameApprovalKeys,
@@ -968,6 +1001,8 @@ export function mergeKehoachRequestProgress(incoming: PrepRequest, previous: Pre
   let doneIndices: number[];
   if (keepDone) {
     doneIndices = oldIndices;
+  } else if (hadInflatedColorDup) {
+    doneIndices = Array.from({ length: request.framesCount }, (_, index) => index);
   } else if (oldKeys && newKeys) {
     const approved = new Set(oldIndices.map((index) => oldKeys[index]));
     doneIndices = newKeys.flatMap((key, index) => approved.has(key) ? [index] : []);
