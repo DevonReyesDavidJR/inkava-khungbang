@@ -152,9 +152,9 @@ export const TechLoadBar: React.FC<TechLoadBarProps> = ({
 
       {/* Clean Tabular Percentage Readout */}
       <span
-        className={`inline-flex w-12 shrink-0 items-center justify-center rounded-lg py-0.5 font-mono text-xs font-semibold tabular-nums ${
+        className={`inline-flex w-12 shrink-0 items-center justify-center rounded-lg py-0.5 text-xs font-medium tabular-nums ${
           isOver
-            ? 'bg-red-600 text-white'
+            ? 'bg-red-700 text-white'
             : utilizationPct >= 90
               ? 'bg-amber-100 text-amber-900'
               : 'text-slate-700'
@@ -177,18 +177,18 @@ export const TechLoadBar: React.FC<TechLoadBarProps> = ({
           <div className="flex items-center justify-between border-b border-slate-800 pb-2 mb-2">
             <span className="font-semibold text-white">{dayLabel || 'Chi tiết tải'}</span>
             <span
-              className={`rounded-lg px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
-                isOver ? 'bg-red-600 text-white' : 'bg-emerald-600/25 text-emerald-300'
+              className={`rounded-lg px-1.5 py-0.5 tabular-nums text-xs font-medium ${
+                isOver ? 'bg-red-700 text-white' : 'bg-ink-cobalt/25 text-emerald-300'
               }`}
             >
               {isOver ? `Vượt ${over} khung` : `Trống ${under} khung`}
             </span>
           </div>
 
-          <div className="space-y-1.5 font-mono tabular-nums">
+          <div className="space-y-1.5 tabular-nums">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 font-sans text-slate-300">
-                <span className="h-2 w-2 bg-blue-500" /> Sản xuất
+                <span className="h-2 w-2 bg-ink-cobalt" /> Sản xuất
               </span>
               <span className="font-semibold text-white">
                 {sanXuat} khung <span className="text-slate-400">({sxPct}%)</span>
@@ -199,7 +199,7 @@ export const TechLoadBar: React.FC<TechLoadBarProps> = ({
               <span className="inline-flex items-center gap-1.5 font-sans text-slate-300">
                 <span className="h-2 w-2 bg-amber-400" /> Mẫu
                 {sampleCap !== undefined && mau > sampleCap && (
-                  <span className="text-[11px] font-semibold text-amber-400">(vượt {sampleCap})</span>
+                  <span className="text-xs font-medium text-amber-400">(vượt {sampleCap})</span>
                 )}
               </span>
               <span className="font-semibold text-white">
@@ -217,11 +217,11 @@ export const TechLoadBar: React.FC<TechLoadBarProps> = ({
             </div>
           </div>
 
-          <div className="mt-2.5 flex items-center justify-between border-t border-slate-800 pt-2 text-[11px]">
+          <div className="mt-2.5 flex items-center justify-between border-t border-slate-800 pt-2 text-xs">
             <span className="text-slate-400">
-              Mốc 100%: <strong className="font-mono text-white">{capacity}</strong> khung
+              Mốc 100%: <strong className="tabular-nums text-white">{capacity}</strong> khung
             </span>
-            <span className={`font-mono font-semibold ${isOver ? 'text-red-400' : 'text-sky-400'}`}>
+            <span className={`tabular-nums font-semibold ${isOver ? 'text-red-400' : 'text-slate-300'}`}>
               {total}/{capacity}
             </span>
           </div>

@@ -57,15 +57,15 @@ export const MachineFilterBar: React.FC<MachineFilterBarProps> = ({
 
   return (
     <div className={`space-y-2 ${className}`}>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-[11px] font-semibold text-ink-muted mr-1">Bộ máy:</span>
+      <div className="chip-row">
+        <span className="text-xs font-medium text-ink-muted mr-1">Bộ máy:</span>
         <button
           type="button"
           onClick={() => {
             onSelectTech('ALL');
             if (onSelectMachine) onSelectMachine('ALL');
           }}
-          className={`min-h-8 rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors ${
+          className={`min-h-9 rounded-md border px-2.5 py-0.5 text-xs font-medium transition-colors ${
             selectedTech === 'ALL'
               ? 'border-ink-charcoal bg-ink-charcoal text-white'
               : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
@@ -83,7 +83,7 @@ export const MachineFilterBar: React.FC<MachineFilterBarProps> = ({
               type="button"
               title={group ? `${group.label} - ${group.subtitle} (${group.machines.join(', ')})` : tech}
               onClick={() => handleTechClick(tech)}
-              className={`min-h-8 rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors ${
+              className={`min-h-9 rounded-md border px-2.5 py-0.5 text-xs font-medium transition-colors ${
                 active
                   ? 'border-ink-cobalt bg-ink-cobalt text-white'
                   : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
@@ -97,14 +97,14 @@ export const MachineFilterBar: React.FC<MachineFilterBarProps> = ({
       </div>
 
       {activeGroup && onSelectMachine && (
-        <div className="flex flex-wrap items-center gap-1.5 pl-1">
-          <span className="text-[11px] font-semibold text-ink-muted mr-0.5">
+        <div className="chip-row pl-1">
+          <span className="text-xs font-medium text-ink-muted mr-0.5">
             Máy {activeGroup.label}:
           </span>
           <button
             type="button"
             onClick={() => onSelectMachine('ALL')}
-            className={`min-h-7 rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold transition-colors ${
+            className={`min-h-9 rounded-md border px-2 py-0.5 tabular-nums text-xs font-medium transition-colors ${
               selectedMachine === 'ALL'
                 ? 'border-ink-cobalt bg-ink-cobalt-soft text-ink-cobalt'
                 : 'border-ink-border bg-white text-slate-600 hover:bg-ink-well'
@@ -119,7 +119,7 @@ export const MachineFilterBar: React.FC<MachineFilterBarProps> = ({
                 key={m}
                 type="button"
                 onClick={() => onSelectMachine(mActive ? 'ALL' : m)}
-                className={`min-h-7 rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold transition-colors ${
+                className={`min-h-9 rounded-md border px-2 py-0.5 tabular-nums text-xs font-medium transition-colors ${
                   mActive
                     ? 'border-ink-cobalt bg-ink-cobalt text-white'
                     : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'

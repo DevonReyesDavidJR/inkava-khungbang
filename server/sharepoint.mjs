@@ -310,7 +310,7 @@ export function writeSharePointError(res, err) {
   res.end(JSON.stringify({ ok: false, error: message }));
 }
 
-export async function handleSharePointFile(req, res, screenRoomDefaultUrl = process.env.SHAREPOINT_PHONG_BANG_URL ?? '') {
+export async function handleSharePointFile(req, res, resolveFixedUrl = () => '') {
   const controller = new AbortController();
   const cancel = () => controller.abort();
   res.once('close', cancel);
@@ -333,8 +333,9 @@ export async function handleSharePointFile(req, res, screenRoomDefaultUrl = proc
     }
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(SHAREPOINT_TIMEOUT_MS)]);
     const source = body?.source;
-    const url = body?.url || (source === 'phong-bang' ? screenRoomDefaultUrl : '');
-    if (!url) throw new SharePointError('Vui lòng nhập link SharePoint trước khi đồng bộ.', 400);
+    // Link Phòng Bảng / Phòng Mẫu cố định theo cấu hình server; link trình duyệt gửi lên chỉ dùng khi server chưa cấu hình.
+    const url = resolveFixedUrl(source) || body?.url;
+    if (!url) throw new SharePointError('Server chưa cấu hình link SharePoint cho nguồn này.', 400);
     const file = await getSharePointSourceFile({ url, source, signal });
     if (!res.destroyed) writeSourceFileResponse(res, file);
   } catch (err) {

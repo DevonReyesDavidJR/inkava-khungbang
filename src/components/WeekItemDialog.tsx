@@ -1,6 +1,7 @@
 import { useId, useMemo, useRef } from 'react';
 import { CaretRight, X } from '@phosphor-icons/react';
 import { useFocusTrap } from '../motion/motionTokens';
+import { RegisterFramePicker } from './RegisterFramePicker';
 import type { ColorShot, ShotStatus } from '../utils/screenRoomStatus';
 
 export interface WeekGroup {
@@ -22,9 +23,13 @@ export interface WeekColorSet {
   printId: number | null;
   print: string;
   colors: string[];
-  codes: { code: string; nhom: string; soKhung: number | null }[];
+  codes: { code: string; nhom: string; soKhung: number | null; unknownPrints?: number }[];
   frames: number;
   unknownCodes: number;
+  /** Số khung lấy từ TLKT hình in gộp cùng màu (/khung?ref) vì lệnh trỏ vào hình in lẻ chưa có TLKT. */
+  framesFromTlkt?: boolean;
+  season?: string;
+  techKey?: string;
   days: string[];
   machines: string[];
   /** Trạng thái theo file Phòng Bảng cho từng màu (điền khi đã đọc file). */
@@ -63,8 +68,8 @@ export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
   useFocusTrap(true, dialogRef, onClose);
   const knownTotal = useMemo(() => item.groupTotals.reduce((sum, g) => sum + g.frames, 0), [item.groupTotals]);
   const badge =
-    status === 'done' ? <span className="rounded-md bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-900">Đã chụp</span>
-    : status === 'missing' ? <span className="rounded-md bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">Chưa chụp</span>
+    status === 'done' ? <span className="rounded-md bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-900">Đã chụp</span>
+    : status === 'missing' ? <span className="rounded-md bg-amber-100 px-2 py-1 text-xs font-medium text-amber-900">Chưa chụp</span>
     : <span className="rounded-md bg-ink-well px-2 py-1 text-xs text-ink-charcoal">Chưa rõ</span>;
 
   return (
@@ -81,7 +86,7 @@ export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
       >
         <header className="flex items-start gap-3 border-b border-ink-border px-4 py-3">
           <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="break-all font-mono text-base font-semibold text-ink-charcoal">{item.ref}</h2>
+            <h2 id={titleId} className="break-all tabular-nums text-base font-semibold text-ink-charcoal">{item.ref}</h2>
             <p className="text-xs text-ink-muted">{item.customer} · {item.tech}</p>
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
               {badge}
@@ -96,16 +101,17 @@ export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
         </header>
 
         <div className="space-y-4 overflow-y-auto px-4 py-3 text-sm text-ink-charcoal">
+          <RegisterFramePicker refCode={item.ref} readOnly />
           {item.colorSets.length > 0 && (
             <section aria-labelledby={`${titleId}-colors`}>
-              <h3 id={`${titleId}-colors`} className="text-xs font-semibold text-ink-muted">Theo màu (mỗi màu một TLKT, số khung riêng)</h3>
+              <h3 id={`${titleId}-colors`} className="text-xs font-medium text-ink-muted">Theo màu (mỗi màu một TLKT, số khung riêng)</h3>
               <ul className="mt-1.5 space-y-2">
                 {item.colorSets.map((s) => (
                   <li key={s.printId ?? s.print} className="rounded-xl border border-ink-border px-3 py-2">
                     <p className="flex items-baseline justify-between gap-2">
-                      <span className="min-w-0 break-words font-mono text-sm font-semibold">{s.colors.join(', ') || 'Chưa có màu'}</span>
-                      <span className="shrink-0 text-xs font-semibold tabular-nums">
-                        {s.frames > 0 ? `${s.frames} khung${s.unknownCodes > 0 ? ' +?' : ''}` : 'chưa rõ'} <span className="font-normal text-ink-muted">theo API</span>
+                      <span className="min-w-0 break-words tabular-nums text-sm font-semibold">{s.colors.join(', ') || 'Chưa có màu'}</span>
+                      <span className="shrink-0 text-xs font-medium tabular-nums">
+                        {s.frames > 0 ? `${s.frames} khung${s.unknownCodes > 0 ? ' +?' : ''}` : 'chưa rõ'} <span className="font-normal text-ink-muted">{s.framesFromTlkt ? 'theo TLKT hình in gộp' : 'theo API'}</span>
                       </span>
                     </p>
                     <p className="text-xs text-ink-muted">
@@ -114,7 +120,7 @@ export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
                     <ul className="mt-1 space-y-0.5 text-xs">
                       {s.codes.map((c) => (
                         <li key={c.code} className="flex justify-between gap-2">
-                          <span className="min-w-0 break-words"><span className="font-mono">{c.code}</span> · {c.nhom}</span>
+                          <span className="min-w-0 break-words"><span className="tabular-nums">{c.code}</span> · {c.nhom}</span>
                           <span className="shrink-0 tabular-nums">{c.soKhung ? `${c.soKhung} khung` : 'chưa rõ'}</span>
                         </li>
                       ))}
@@ -122,7 +128,7 @@ export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
                     {s.shots.map((sh) => (
                       <div key={sh.color} className="mt-1.5 rounded-lg bg-ink-well px-2.5 py-1.5 text-xs">
                         <p className="font-semibold">
-                          Phòng Bảng · <span className="font-mono">{sh.color}</span>:{' '}
+                          Phòng Bảng · <span className="tabular-nums">{sh.color}</span>:{' '}
                           {sh.status === 'done' ? <span className="text-emerald-800">đã chụp</span>
                             : sh.status === 'missing' ? <span className="text-amber-900">chưa chụp đủ</span>
                             : <span className="font-normal text-ink-muted">file không có dòng ghi màu này</span>}
@@ -148,7 +154,7 @@ export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
           )}
 
           <section aria-labelledby={`${titleId}-total`}>
-            <h3 id={`${titleId}-total`} className="flex items-baseline justify-between text-xs font-semibold text-ink-muted">
+            <h3 id={`${titleId}-total`} className="flex items-baseline justify-between text-xs font-medium text-ink-muted">
               <span>Khung cần chụp theo nhóm size</span>
               <span className="tabular-nums text-ink-charcoal">
                 Tổng {item.frames > 0 ? item.frames : knownTotal > 0 ? knownTotal : '?'} khung
@@ -175,18 +181,18 @@ export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
                 Các nhóm size dùng chung khung nên không cộng dồn: số khung thực chụp cho mã này là {item.frames} (cộng từng nhóm ra {knownTotal}).
               </p>
             )}
-            <p className="mt-1.5 text-xs text-ink-muted">Mỗi màu (TLKT) một bộ khung; cùng màu chạy nhiều máy hoặc nhiều ngày chỉ chụp một bộ. Mỗi bộ cần thêm 1 khung rập đi kèm.</p>
+            <p className="mt-1.5 text-xs text-ink-muted">Mỗi màu (TLKT) một bộ khung; cùng màu chạy nhiều máy hoặc nhiều ngày chỉ chụp một bộ. Khung rập do Tổ trưởng căng khung chọn trong hộp Kiểm & duyệt khung.</p>
           </section>
 
           {item.frameList.length > 0 && (
             <section aria-labelledby={`${titleId}-frames`}>
-              <h3 id={`${titleId}-frames`} className="text-xs font-semibold text-ink-muted">Chi tiết theo mã khung</h3>
+              <h3 id={`${titleId}-frames`} className="text-xs font-medium text-ink-muted">Chi tiết theo mã khung</h3>
               <ul className="mt-1.5 space-y-2">
                 {item.frameList.map((f) => (
                   <li key={f.code} className="rounded-xl bg-ink-well px-3 py-2">
                     <p className="flex items-baseline justify-between gap-2">
-                      <span className="break-all font-mono text-xs font-semibold">{f.code}</span>
-                      <span className="shrink-0 text-xs font-semibold tabular-nums">{f.soKhung > 0 ? `${f.soKhung} khung` : 'chưa rõ số khung'}</span>
+                      <span className="break-all tabular-nums text-xs font-medium">{f.code}</span>
+                      <span className="shrink-0 text-xs font-medium tabular-nums">{f.soKhung > 0 ? `${f.soKhung} khung` : 'chưa rõ số khung'}</span>
                     </p>
                     {f.groups.length > 0 && (
                       <ul className="mt-1 space-y-0.5 text-xs">
@@ -206,11 +212,11 @@ export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
 
           {item.models.length > 0 && (
             <section>
-              <h3 className="text-xs font-semibold text-ink-muted">Màu/Model</h3>
+              <h3 className="text-xs font-medium text-ink-muted">Màu/Model</h3>
               <ul className="mt-0.5 space-y-0.5">
                 {item.models.map((m) => (
                   <li key={m.model} className="flex gap-2">
-                    <span className="shrink-0 font-mono font-semibold tabular-nums">{m.model}</span>
+                    <span className="shrink-0 font-semibold tabular-nums">{m.model}</span>
                     {(m.name || m.note) && (
                       <span className="min-w-0 text-ink-charcoal">{[m.name, m.note].filter(Boolean).join(' · ')}</span>
                     )}
@@ -221,7 +227,7 @@ export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
           )}
 
           <section>
-            <h3 className="text-xs font-semibold text-ink-muted">Lên máy</h3>
+            <h3 className="text-xs font-medium text-ink-muted">Lên máy</h3>
             <p className="mt-0.5">{ddmm(item.firstDay)} · {item.machines.join(', ') || 'chưa có máy'}</p>
           </section>
         </div>

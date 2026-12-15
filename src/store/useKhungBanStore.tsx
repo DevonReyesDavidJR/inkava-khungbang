@@ -15,6 +15,8 @@ import {
   ShiftType,
   SystemSettings,
   UserRole,
+  RegisterFrameRecord,
+  RegisterFrameStatus,
 } from '../types/khungban';
 import {
   buildRollingDays,
@@ -33,10 +35,13 @@ import {
   addIsoDays,
 } from '../data/seedData';
 import { mergeStates, newRecordId, MAX_AUDIT_LOGS, MAX_NOTIFICATIONS } from '../utils/stateMerge';
+import { registerFrameKey } from '../utils/registerFrame';
 import { SCREEN_ROOM_SHOT_MIN_DATE, type SampleExcelRow, type SampleParseMeta } from '../utils/excelUtils';
 import {
   fetchKhungCanChup,
   fetchKhungByRef,
+  remapCompletedFrames,
+  resolveNoFrameCodeLabels,
   extractChecklistFromKhungResponse,
   getNewKehoachDemandOrders,
   mapKhungCanChupToDemandOrders,
@@ -130,6 +135,7 @@ export interface KhungBanState {
   notifications: AppNotification[];
   auditLogs: AuditLogEntry[];
   importSourceUrls?: Partial<Record<ImportSource, string>>;
+  registerFrames?: RegisterFrameRecord[];
 }
 
 interface DayLoadSummary {
@@ -177,7 +183,7 @@ interface KhungBanContextValue extends KhungBanState {
   markRequestDone: (
     requestId: string,
     expectedVersion: string,
-    actualOverride?: { checkedIndices?: number[]; actualNote?: string }
+    actualOverride?: { checkedIndices?: number[]; siblingIndices?: Record<string, number[]>; actualNote?: string }
   ) => void;
   /** Sửa duyệt phiếu đã xong: mở lại, giữ các khung còn tích; không tự tích theo file Phòng Bảng nữa. */
   reopenRequest: (requestId: string, keepIndices: number[]) => void;
@@ -260,6 +266,7 @@ interface KhungBanContextValue extends KhungBanState {
   // KHSX exception simulators (EC-KB-01, EC-KB-02, EC-KB-03, EC-KB-09)
   // Notifications
   markNotificationRead: (id: string) => void;
+  setRegisterFrame: (ref: string, status: RegisterFrameStatus, sharedWith?: string | null) => void;
   markAllNotificationsRead: () => void;
 }
 
@@ -887,12 +894,14 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const pullRemoteState = async () => {
       if (document.hidden && hydratedRef.current) return;
       const epoch = putEpochRef.current;
+      // Đã có dữ liệu thì gửi kèm phiên bản: server không đổi gì sẽ chỉ trả "unchanged", không gửi lại cả khối.
       const res = await serverApiRequest<{
         version: number;
         updatedAt: string | null;
         state: Omit<KhungBanState, 'currentRole'> | null;
-      }>('/state');
-      if (cancelled || !res.ok || !res.data) return;
+        unchanged?: boolean;
+      }>(hydratedRef.current ? `/state?v=${serverVersionRef.current}` : '/state');
+      if (cancelled || !res.ok || !res.data || res.data.unchanged) return;
 
       const { version, state: remoteState } = res.data;
       // Bản kéo về chậm hơn một lần lưu của chính máy này: phiên bản thấp hơn chỉ là dữ liệu cũ, không phải server bị khôi phục.
@@ -940,7 +949,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const timer = window.setTimeout(async () => {
       putInFlightRef.current = true;
       putEpochRef.current += 1;
-      const res = await serverApiRequest<{ version: number }>('/state', {
+      const res = await serverApiRequest<{ version: number; reverted?: number }>('/state', {
         method: 'PUT',
         body: { state: persistable, baseVersion: serverVersionRef.current },
       });
@@ -952,6 +961,12 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         retryFailsRef.current = 0;
         window.clearTimeout(retryTimerRef.current);
         setSyncError(null);
+        if (res.data.reverted) {
+          // Server đã trả lại các duyệt mà tài khoản này không có quyền: tải bản của server về thay bản trên máy.
+          setSyncError('Một số thao tác duyệt cần quyền khác nên server không lưu.');
+          const latest = await serverApiRequest<{ version: number; state: Omit<KhungBanState, 'currentRole'> | null }>('/state');
+          if (latest.ok && latest.data?.state) applyRemoteState(latest.data.version, latest.data.state, true);
+        }
         return;
       }
       if (res.status === 409) {
@@ -1406,22 +1421,31 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const completedAtTs = nowStr();
       const actorName = ROLES[prev.currentRole].userName;
 
-      // Support actual shot frame count override (e.g. K3 shoots 2 frames instead of API's 4 ink-pass frames)
-      const overrideIndices = actualOverride?.checkedIndices
-        ? Array.from(new Set(actualOverride.checkedIndices.filter((i) => Number.isInteger(i) && i >= 0 && i < req.framesCount))).sort((a, b) => a - b)
-        : null;
-      const isActualReduced = Boolean(overrideIndices && overrideIndices.length > 0 && overrideIndices.length < req.framesCount);
-      const finalFramesCount = isActualReduced && overrideIndices ? overrideIndices.length : req.framesCount;
-      const finalLayers = isActualReduced && overrideIndices && req.selectedLayers.length === req.framesCount
-        ? overrideIndices.map((i) => req.selectedLayers[i])
-        : req.selectedLayers;
-      const finalKeys = isActualReduced && overrideIndices && req.frameApprovalKeys?.length === req.framesCount
-        ? overrideIndices.map((i) => req.frameApprovalKeys![i])
-        : req.frameApprovalKeys;
+      // Hoàn tất theo số khung thực tế đã chụp (vd K3 chụp 2 khung thay vì 4 khung theo công thức mực).
+      // Áp cho phiếu chính và cả các phiếu dùng chung bộ khung, để không phiếu nào bị đóng với đủ số khung API.
       const actualReason = actualOverride?.actualNote?.trim();
-      const actualTag = isActualReduced
-        ? `Thực tế chụp ${finalFramesCount}/${req.framesCount} khung${actualReason ? ` (${actualReason})` : ''}`
-        : '';
+      const reduceToActual = <T extends PrepRequest>(r: T, rawIndices: number[] | undefined) => {
+        const indices = rawIndices
+          ? Array.from(new Set(rawIndices.filter((i) => Number.isInteger(i) && i >= 0 && i < r.framesCount))).sort((a, b) => a - b)
+          : [];
+        if (!indices.length || indices.length >= r.framesCount) return null;
+        // Danh sách khung và nhãn luôn cắt theo đúng các khung đã tích, để khóa khớp với khung thực tế.
+        const keys = r.frameApprovalKeys;
+        const keysOk = keys && indices.every((i) => i < keys.length);
+        const framesCount = indices.length;
+        const tag = `Thực tế chụp ${framesCount}/${r.framesCount} khung${actualReason ? ` (${actualReason})` : ''}`;
+        const baseNote = (r.note ?? '').replace(/(?:\s·\s)?Thực tế chụp \d+\/\d+ khung(?: \([^)]*\))?/g, '').trim();
+        return {
+          framesCount,
+          selectedLayers: indices.map((i) => r.selectedLayers[i] ?? `Khung ${i + 1}`),
+          frameApprovalKeys: keysOk ? indices.map((i) => keys![i]) : undefined,
+          note: baseNote ? `${baseNote} · ${tag}` : tag,
+          tag,
+        };
+      };
+      const mainReduced = reduceToActual(req, actualOverride?.checkedIndices);
+      const actualTag = mainReduced?.tag ?? '';
+      const finalFramesCount = mainReduced?.framesCount ?? req.framesCount;
 
       // Auto-confirm sibling non-damaged requests sharing the same style / frame set
       // so Screen Room does not have to confirm the same physical frame set twice.
@@ -1434,33 +1458,48 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               r.status !== 'DA_XONG' &&
               !r.orderCancelled &&
               !isDamagedOrReplacementRequest(r) &&
-              sharesFrameSet(req, r)
+              sharesFrameSet(req, r) &&
+              // "Hoàn tất thực tế": phiếu trong hộp duyệt mà không tích khung nào thì để mở, không tự đánh xong.
+              !(actualOverride?.siblingIndices && actualOverride.siblingIndices[r.id]?.length === 0)
           );
       const sharedSiblingIds = new Set(sharedSiblings.map((r) => r.id));
 
       const requests = prev.requests.map((r) => {
         if (r.id === requestId) {
+          const reduced = mainReduced;
           return {
             ...r,
             status: 'DA_XONG' as const,
-            framesCount: finalFramesCount,
-            selectedLayers: finalLayers,
-            frameApprovalKeys: finalKeys,
-            completedFrameIndices: Array.from({ length: finalFramesCount }, (_, i) => i),
+            ...(reduced && {
+              framesCount: reduced.framesCount,
+              selectedLayers: reduced.selectedLayers,
+              frameApprovalKeys: reduced.frameApprovalKeys,
+              note: reduced.note,
+            }),
+            completedFrameIndices: Array.from({ length: reduced?.framesCount ?? r.framesCount }, (_, i) => i),
             partialNote: undefined,
-            note: actualTag ? `${r.note ? `${r.note} · ` : ''}${actualTag}` : r.note,
             completedAt: completedAtTs,
-            completedBy: isActualReduced ? `${actorName} (Thực tế ${finalFramesCount} khung)` : actorName,
+            completedBy: reduced ? `${actorName} (Thực tế ${reduced.framesCount} khung)` : actorName,
           };
         }
         if (sharedSiblingIds.has(r.id)) {
+          // Phiếu dùng chung bộ khung: cùng thứ tự khung nên dùng lại các khung đã tích của phiếu chính.
+          const reduced = actualOverride?.checkedIndices
+            ? reduceToActual(r, actualOverride.siblingIndices?.[r.id] ?? actualOverride.checkedIndices)
+            : null;
           return {
             ...r,
             status: 'DA_XONG' as const,
-            completedFrameIndices: Array.from({ length: r.framesCount }, (_, i) => i),
+            ...(reduced && {
+              framesCount: reduced.framesCount,
+              selectedLayers: reduced.selectedLayers,
+              frameApprovalKeys: reduced.frameApprovalKeys,
+              note: reduced.note,
+            }),
+            completedFrameIndices: Array.from({ length: reduced?.framesCount ?? r.framesCount }, (_, i) => i),
             partialNote: undefined,
             completedAt: completedAtTs,
-            completedBy: `${actorName} (Dùng chung bộ khung ${req.styleCode})`,
+            completedBy: `${actorName} (Dùng chung bộ khung ${req.styleCode}${reduced ? ` · thực tế ${reduced.framesCount} khung` : ''})`,
           };
         }
         return r;
@@ -1490,11 +1529,11 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         {
           action: 'Báo Đã xong căng khung',
           entity: `${req.id} / ${req.styleCode} (${req.groupSize})`,
-          detail: `Hoàn tất ${req.framesCount} khung.${siblingNote} Chờ Tổ trưởng SX kiểm thực tế & xác nhận đủ khung.`,
+          detail: `Hoàn tất ${finalFramesCount} khung${actualTag ? ` (${actualTag})` : ''}.${siblingNote} Chờ Tổ trưởng SX kiểm thực tế & xác nhận đủ khung.`,
         },
         {
           title: `Đã căng xong: ${req.styleCode} (${req.groupSize})`,
-          message: `Tổ căng khung đã báo hoàn tất ${req.framesCount} khung.${siblingNote} Vui lòng kiểm tra thực tế tại kho trước khi xác nhận Đủ khung.`,
+          message: `Tổ căng khung đã báo hoàn tất ${finalFramesCount} khung${actualTag ? ` (${actualTag})` : ''}.${siblingNote} Vui lòng kiểm tra thực tế tại kho trước khi xác nhận Đủ khung.`,
           severity: 'SUCCESS',
           targetRoles: ['SX_LEAD', 'PLANNER', 'SAMPLE_TEAM'],
           category: 'PROGRESS',
@@ -2038,7 +2077,9 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       requests: prev.requests.map((req) => {
         if (!idSet.has(req.id) || req.status === 'DA_XONG') return req;
         // Giữ khung đã tích theo khóa (danh sách mới có thể đổi thứ tự/số khung).
-        const doneKeys = new Set((req.completedFrameIndices ?? []).map((idx) => req.frameApprovalKeys?.[idx]).filter(Boolean));
+        const completedFrameIndices = remapCompletedFrames(
+          req.frameApprovalKeys ?? [], req.selectedLayers, req.completedFrameIndices ?? [], patch.frameApprovalKeys, patch.selectedLayers
+        );
         return {
           ...req,
           framesCount: patch.framesCount,
@@ -2046,7 +2087,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           frameApprovalKeys: patch.frameApprovalKeys,
           artworkCode: patch.artworkCode || req.artworkCode,
           kehoachChecklistFrom: patch.kehoachChecklistFrom,
-          completedFrameIndices: patch.frameApprovalKeys.flatMap((key, idx) => (doneKeys.has(key) ? [idx] : [])),
+          completedFrameIndices,
         };
       }),
     }));
@@ -2064,6 +2105,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const targets = state.requests.filter((r) => {
       if (!r.id.startsWith('KCC-REQ:') || r.status === 'DA_XONG' || r.orderCancelled || !assigned.has(r.id)) return false;
       if (enrichTriedRef.current.get(r.id) === version) return false;
+      if (r.kehoachNoFrameCode) return r.selectedLayers.some((label) => label.includes('(chưa có TLKT)'));
       const keys = r.frameApprovalKeys ?? [];
       return (keys.length > 0 && keys.every((k) => k.startsWith('KCC-FALLBACK:'))) || Boolean(r.kehoachChecklistFrom?.startsWith('khung-ref:v2:'));
     });
@@ -2083,6 +2125,19 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             for (const r of reqs) {
               const tech = getKehoachTechnology(r.machine);
               if (!tech) continue;
+              if (r.kehoachNoFrameCode) {
+                // Chỉ đổi nhãn và số khung theo TLKT; danh sách tích vẫn theo màu (file Phòng Bảng tô xanh theo màu).
+                const resolved = resolveNoFrameCodeLabels(r, resp, tech);
+                if (resolved) {
+                  setState((prev) => ({
+                    ...prev,
+                    requests: prev.requests.map((req) => req.id === r.id && req.status !== 'DA_XONG'
+                      ? { ...req, selectedLayers: resolved.labels, kehoachTechnologyCount: resolved.frames ?? req.kehoachTechnologyCount }
+                      : req),
+                  }));
+                }
+                continue;
+              }
               const cd = r.kehoachColorDays ?? {};
               const colors = Object.keys(cd).sort((a, b) => cd[a].localeCompare(cd[b]));
               const e = extractChecklistFromKhungResponse(resp, tech, r.kehoachSeason, r.groupSize, colors);
@@ -2109,6 +2164,28 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kehoachAssignments, state.requests, realtimeSync.datasetVersion, realtimeSync.error]);
+
+  const setRegisterFrame = (ref: string, status: RegisterFrameStatus, sharedWith?: string | null) => {
+    const id = registerFrameKey(ref);
+    if (!id) return;
+    setState((prev) => {
+      if (!getPermissions(prev.currentRole).canConfirmPrep) return prev;
+      const list = prev.registerFrames ?? [];
+      const old = list.find((r) => r.id === id);
+      const shared = status === 'DUNG_CHUNG' ? (sharedWith ?? '').trim() || null : null;
+      if (old && old.status === status && (old.sharedWith ?? null) === shared) return prev;
+      const rec: RegisterFrameRecord = {
+        id, ref: ref.trim(), status, sharedWith: shared,
+        updatedAt: new Date().toISOString(), updatedBy: ROLES[prev.currentRole].userName,
+      };
+      const label = status === 'DA_CO' ? 'Đã có' : status === 'CHUA_CO' ? 'Chưa có' : `Dùng chung rập${shared ? ` với ${shared}` : ''}`;
+      return {
+        ...prev,
+        registerFrames: [rec, ...list.filter((r) => r.id !== id)],
+        ...pushLogAndNotif(prev, { action: 'KHUNG_RAP', entity: ref.trim(), detail: `Khung rập: ${label}` }),
+      };
+    });
+  };
 
   const markNotificationRead = (id: string) => {
     setState((prev) => ({
@@ -2306,6 +2383,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     kehoachAssignments,
     triggerRealtimeSync,
     markNotificationRead,
+    setRegisterFrame,
     markAllNotificationsRead,
   };
 

@@ -24,6 +24,7 @@ import { DemandOrder, GroupSizeDemand } from '../types/khungban';
 import { getPermissions } from '../auth/permissions';
 import { useFocusTrap } from '../motion/motionTokens';
 import { FeatureIcon } from './FeatureIcon';
+import { PageHeader } from './PageHeader';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { KehoachMachineSchedule } from './KehoachMachineSchedule';
@@ -119,7 +120,7 @@ function getGroupStatus(group: StyleDemandGroup): {
   const needPrepCount = allGs.reduce((s, g) => s + (g.inspectionStatus === 'CAN_CANH' ? g.framesToPrep : 0), 0);
   const uncheckedCount = allGs.filter((g) => g.inspectionStatus === 'CHUA_KIEM').length;
   if (needPrepCount > 0) {
-    return { label: `Đã báo phòng bảng (${needPrepCount})`, cls: 'bg-sky-100 text-sky-900', kind: 'NEED_PREP' };
+    return { label: `Đã báo phòng bảng (${needPrepCount})`, cls: 'bg-ink-cobalt-soft text-ink-cobalt', kind: 'NEED_PREP' };
   }
   if (uncheckedCount > 0) {
     return { label: `Chưa kiểm (${uncheckedCount}/${allGs.length})`, cls: 'bg-amber-100 text-amber-900', kind: 'UNCHECKED' };
@@ -374,17 +375,7 @@ export const InspectionView: React.FC = () => {
 
   return (
     <div className="w-full min-w-0 max-w-full space-y-5 overflow-x-hidden">
-      <div className="flex items-start gap-3 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
-        <FeatureIcon name="inspection" />
-        <div className="min-w-0 space-y-1">
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-ink-charcoal">
-            Lịch SX tuần này &amp; kiểm khung tại kho
-          </h1>
-          <p className="text-xs sm:text-sm text-ink-muted">
-            Lịch tuần T2 - T7 ({formatVnDateFull(weekStart)} - {formatVnDateFull(weekEnd)}, nghỉ CN trừ khi tăng ca). Bấm <strong>Kiểm khung</strong> để tích đủ hoặc báo phòng bảng khung thiếu.
-          </p>
-        </div>
-      </div>
+      <PageHeader icon="inspection" title="Kiểm kho khung" meta={`Lịch sản xuất T2–T7, ${formatVnDateFull(weekStart)} – ${formatVnDateFull(weekEnd)}`} />
 
       {feedbackBanner && (
         <div
@@ -401,7 +392,7 @@ export const InspectionView: React.FC = () => {
             <CheckCircle size={20} weight="fill" className="mt-0.5 shrink-0 text-emerald-700" aria-hidden="true" />
           )}
           <div className="flex-1 font-medium">{feedbackBanner.text}</div>
-          <button type="button" onClick={() => setFeedbackBanner(null)} className="text-xs font-semibold underline">
+          <button type="button" onClick={() => setFeedbackBanner(null)} className="text-xs font-medium underline">
             Đóng
           </button>
         </div>
@@ -416,7 +407,7 @@ export const InspectionView: React.FC = () => {
             </label>
             <MagnifyingGlass
               size={18}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted"
               aria-hidden="true"
             />
             <input
@@ -428,7 +419,7 @@ export const InspectionView: React.FC = () => {
               className="w-full rounded-lg border border-ink-border bg-ink-paper/50 py-2 pl-9 pr-3 text-base sm:text-sm"
             />
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="chip-row">
             {[
               { id: 'THIS_WEEK', label: `Tuần này (${countStyles(weeklyDemands)})` },
               { id: 'UNCHECKED', label: `Chưa kiểm (${countStyles(scopedAll.filter((d) => d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM')))})` },
@@ -443,7 +434,7 @@ export const InspectionView: React.FC = () => {
                   setFilterMode(f.id as typeof filterMode);
                   if (f.id !== 'THIS_WEEK') setSelectedWeekDay(null);
                 }}
-                className={`min-h-9 rounded-lg border px-3 py-1 text-xs font-semibold transition-colors ${
+                className={`min-h-9 rounded-lg border px-3 py-1 text-xs font-medium transition-colors ${
                   filterMode === f.id
                     ? 'border-ink-cobalt bg-ink-cobalt text-white'
                     : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
@@ -457,7 +448,7 @@ export const InspectionView: React.FC = () => {
 
         {filterMode === 'THIS_WEEK' && (
           <div
-            className={`grid grid-cols-2 gap-1.5 border-t border-ink-border pt-3 sm:grid-cols-3 ${
+            className={`chip-row border-t border-ink-border pt-3 sm:grid sm:grid-cols-3 ${
               weekDays.length === 7 ? 'lg:grid-cols-7' : 'lg:grid-cols-6'
             }`}
           >
@@ -480,8 +471,8 @@ export const InspectionView: React.FC = () => {
                         : 'border-ink-border bg-ink-paper/50 text-ink-charcoal hover:bg-ink-well'
                   }`}
                 >
-                  <div className="truncate text-[11px] font-semibold">{wd.shortLabel}</div>
-                  <div className={`mt-0.5 font-mono text-[11px] tabular-nums ${active ? 'text-sky-100' : 'text-ink-muted'}`}>
+                  <div className="truncate text-xs font-medium">{wd.shortLabel}</div>
+                  <div className={`mt-0.5 text-xs tabular-nums ${active ? 'text-white/70' : 'text-ink-muted'}`}>
                     {countStyles(dayOrders)} mã
                     {dayUnchecked > 0 && (
                       <span className={`ml-1 font-semibold ${active ? 'text-amber-200' : 'text-amber-800'}`}>
@@ -542,7 +533,7 @@ export const InspectionView: React.FC = () => {
                 setSelectedMachine('ALL');
                 setSelectedWeekDay(null);
               }}
-              className="rounded-lg border border-ink-border bg-ink-paper px-3.5 py-1.5 text-xs font-semibold text-ink-charcoal hover:bg-ink-well"
+              className="rounded-lg border border-ink-border bg-ink-paper px-3.5 py-1.5 text-xs font-medium text-ink-charcoal hover:bg-ink-well"
             >
               Xem tất cả mã
             </button>
@@ -563,18 +554,18 @@ export const InspectionView: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper/75 px-4 py-2.5">
                 <div className="flex items-center gap-2">
                   <h2 className="text-sm font-semibold text-ink-charcoal">{techName}</h2>
-                  <span className="rounded-full border border-ink-border bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-cobalt">
+                  <span className="rounded-md border border-ink-border bg-white px-2 py-0.5 tabular-nums text-xs font-medium text-ink-cobalt">
                     {styleGroups.length} mã
                   </span>
                 </div>
                 {techUnchecked > 0 && (
-                  <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+                  <span className="rounded-md bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-900">
                     {techUnchecked} mã chưa kiểm
                   </span>
                 )}
               </div>
 
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-ink-border">
                 {styleGroups.map((group) => {
                   const totalFrames = buildGroupFrameItems(group).length;
                   const activeGs = group.demands.filter((d) => !d.orderCancelled).flatMap((d) => d.groupSizes);
@@ -600,36 +591,36 @@ export const InspectionView: React.FC = () => {
                             aria-label={`Xem chi tiết khung mã ${group.styleCode}`}
                             aria-haspopup="dialog"
                             onClick={() => setFrameListRef(group.styleCode)}
-                            className="text-left font-mono text-sm sm:text-base font-semibold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt"
+                            className="text-left tabular-nums text-sm sm:text-base font-semibold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt"
                           >
                             {group.styleCode}
                           </button>
-                          <span className="rounded-full bg-ink-cobalt-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-cobalt tabular-nums">
+                          <span className="rounded-md bg-ink-cobalt-soft px-2 py-0.5 text-xs font-medium text-ink-cobalt tabular-nums">
                             {totalFrames} khung
                           </span>
                           {groupSizeSummary && (
-                            <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-sky-900">
+                            <span className="rounded-md border border-ink-border bg-ink-cobalt-soft px-2 py-0.5 tabular-nums text-xs font-medium text-ink-cobalt">
                               Size: {groupSizeSummary}
                             </span>
                           )}
                           {totalSets > 1 && (
-                            <span className="rounded-full bg-indigo-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-indigo-900">
+                            <span className="rounded-md bg-ink-cobalt-soft px-2 py-0.5 tabular-nums text-xs font-medium text-ink-cobalt">
                               {totalSets} bộ khung · duyệt 1 lần
                             </span>
                           )}
-                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${status.cls}`}>
+                          <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${status.cls}`}>
                             {status.label}
                           </span>
                           {isMultiTech && (
                             <span
                               title={`Mã này chạy ${allTechsForStyle.length} công nghệ: ${allTechsForStyle.join(', ')}`}
-                              className="rounded-full bg-purple-100 px-2 py-0.5 text-[11px] font-semibold text-purple-900"
+                              className="rounded-md bg-ink-cobalt-soft px-2 py-0.5 text-xs font-medium text-ink-cobalt"
                             >
                               {allTechsForStyle.length} công nghệ ({allTechsForStyle.join(' · ')})
                             </span>
                           )}
                           {!group.allArtworkLocked && !group.allCancelled && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-950">
+                            <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-950">
                               <LockKeyOpen size={11} aria-hidden="true" /> Chưa chốt rập
                             </span>
                           )}
@@ -640,7 +631,7 @@ export const InspectionView: React.FC = () => {
                           </span>
                           <span>
                             Lên máy:{' '}
-                            <strong className="font-mono text-ink-charcoal">
+                            <strong className="tabular-nums text-ink-charcoal">
                               {formatVnDateFull(group.earliestDate) || 'Chưa gắn ngày'}
                             </strong>
                           </span>
@@ -655,9 +646,9 @@ export const InspectionView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => openInspectModal(group, techName)}
-                            className={`inline-flex min-h-9 w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                            className={`inline-flex min-h-9 w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
                               status.kind === 'AWAITING'
-                                ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                                ? 'bg-ink-cobalt text-white hover:bg-ink-cobalt-hover'
                                 : status.kind === 'DONE'
                                   ? 'border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
                                   : 'bg-ink-cobalt text-white hover:bg-ink-cobalt-hover'
@@ -709,17 +700,17 @@ export const InspectionView: React.FC = () => {
                   <FeatureIcon name="inspection" size="section" />
                   <span>Kiểm khung tại kho ({inspectingGroup.styleCode})</span>
                   {inspectingTech && (
-                    <span className="rounded-full bg-ink-cobalt-soft px-2 py-0.5 text-[11px] font-semibold text-ink-cobalt">
+                    <span className="rounded-md bg-ink-cobalt-soft px-2 py-0.5 text-xs font-medium text-ink-cobalt">
                       {inspectingTech}
                     </span>
                   )}
                 </h2>
                 <p className="mt-0.5 truncate text-xs text-ink-muted">
                   {inspectingGroup.customers.join(' / ')} · {inspectingGroup.machines.join(', ')} · Tổng{' '}
-                  <strong className="font-mono text-ink-cobalt">{totalModalFrames} khung</strong>
+                  <strong className="tabular-nums text-ink-cobalt">{totalModalFrames} khung</strong>
                 </p>
                 {(styleTechMap.get(inspectingGroup.styleCode)?.size ?? 0) > 1 && (
-                  <p className="mt-1 text-[11px] font-semibold text-purple-900">
+                  <p className="mt-1 text-xs font-medium text-ink-cobalt">
                     Đa công nghệ ({Array.from(styleTechMap.get(inspectingGroup.styleCode) ?? []).join(' + ')}) - đang kiểm loại khung của {inspectingTech}.
                   </p>
                 )}
@@ -729,9 +720,9 @@ export const InspectionView: React.FC = () => {
                   const allSizes = sortSizesNaturally(activeGs.flatMap((g) => g.sizes ?? []));
                   if (allNhom.length === 0 && allSizes.length === 0) return null;
                   return (
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px]">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1 text-xs">
                       {allNhom.length > 0 && (
-                        <span className="rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-mono font-semibold text-sky-900">
+                        <span className="rounded-md border border-ink-border bg-ink-cobalt-soft px-1.5 py-0.5 tabular-nums font-semibold text-ink-cobalt">
                           Nhóm size lệnh: {allNhom.join(', ')}
                         </span>
                       )}
@@ -741,7 +732,7 @@ export const InspectionView: React.FC = () => {
                           {allSizes.map((sz) => (
                             <span
                               key={sz}
-                              className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-charcoal"
+                              className="rounded-md bg-slate-100 px-1.5 py-0.5 tabular-nums text-xs font-medium text-ink-charcoal"
                             >
                               {sz}
                             </span>
@@ -765,12 +756,12 @@ export const InspectionView: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper px-5 py-2.5 text-xs">
               <span className="font-semibold text-ink-charcoal">
                 Đạt tại kho:{' '}
-                <strong className="font-mono text-emerald-700 tabular-nums">
+                <strong className="text-emerald-700 tabular-nums">
                   {checkedCount}/{totalModalFrames}
                 </strong>{' '}
                 khung
                 {missingCount > 0 && (
-                  <span className="ml-1.5 font-mono text-amber-800">
+                  <span className="ml-1.5 tabular-nums text-amber-800">
                     (thiếu {missingCount})
                   </span>
                 )}
@@ -784,7 +775,7 @@ export const InspectionView: React.FC = () => {
               </button>
             </div>
 
-            <div className="max-h-[46vh] divide-y divide-slate-100 overflow-y-auto">
+            <div className="max-h-[46vh] divide-y divide-ink-border overflow-y-auto">
               {modalItems.map((item, idx) => {
                 const isOk = Boolean(checkedOkMap[item.key]);
                 return (
@@ -805,16 +796,16 @@ export const InspectionView: React.FC = () => {
                     {isOk ? (
                       <CheckSquare size={20} weight="fill" className="shrink-0 text-emerald-700" aria-hidden="true" />
                     ) : (
-                      <Square size={20} className="shrink-0 text-slate-400" aria-hidden="true" />
+                      <Square size={20} className="shrink-0 text-ink-muted" aria-hidden="true" />
                     )}
-                    <span className="font-mono text-xs font-semibold text-ink-muted w-6 shrink-0 tabular-nums">
+                    <span className="text-xs font-medium text-ink-muted w-6 shrink-0 tabular-nums">
                       #{String(idx + 1).padStart(2, '0')}
                     </span>
-                    <span className={`min-w-0 flex-1 break-words text-[13px] ${isOk ? 'font-semibold' : 'font-medium'}`}>
+                    <span className={`min-w-0 flex-1 break-words text-sm ${isOk ? 'font-semibold' : 'font-medium'}`}>
                       {item.label}
                     </span>
                     <span
-                      className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                      className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-medium ${
                         isOk ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'
                       }`}
                     >
@@ -829,7 +820,7 @@ export const InspectionView: React.FC = () => {
               <div className="border-t border-ink-border bg-amber-50/45 px-5 py-3 space-y-2.5">
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div>
-                    <label htmlFor="inspect-needed-date" className="mb-1 block text-[11px] font-semibold text-slate-700">
+                    <label htmlFor="inspect-needed-date" className="mb-1 block text-xs font-medium text-slate-700">
                       Ngày cần khung
                     </label>
                     <input
@@ -837,11 +828,11 @@ export const InspectionView: React.FC = () => {
                       type="date"
                       value={neededDate}
                       onChange={(e) => setNeededDate(e.target.value)}
-                      className="h-9 w-full rounded-lg border border-ink-border bg-white px-2.5 font-mono text-xs"
+                      className="h-9 w-full rounded-lg border border-ink-border bg-white px-2.5 tabular-nums text-xs"
                     />
                   </div>
                   <div className="flex items-end">
-                    <label className="flex h-9 w-full items-center justify-between rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-red-700">
+                    <label className="flex h-9 w-full items-center justify-between rounded-lg border border-red-200 bg-white px-3 text-xs font-medium text-red-700">
                       <span className="inline-flex items-center gap-1.5">
                         <Siren size={14} weight="fill" aria-hidden="true" />
                         Khẩn - Máy chờ
@@ -855,7 +846,7 @@ export const InspectionView: React.FC = () => {
                     </label>
                   </div>
                 </div>
-                <label className="flex min-h-9 items-center justify-between gap-2 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-950">
+                <label className="flex min-h-9 items-center justify-between gap-2 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-amber-950">
                   <span>Khung cũ bị hỏng / rách (tự động xếp kho chờ hủy bên Phòng bản)</span>
                   <input
                     type="checkbox"
@@ -879,7 +870,7 @@ export const InspectionView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setInspectingGroup(null)}
-                className="min-h-10 rounded-lg border border-ink-border bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-ink-well"
+                className="min-h-9 rounded-lg border border-ink-border bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-ink-well"
               >
                 Hủy
               </button>
@@ -887,7 +878,7 @@ export const InspectionView: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleConfirmAllReady}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-800"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-ink-cobalt px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-ink-cobalt-hover"
                 >
                   <CheckCircle size={16} weight="fill" aria-hidden="true" />
                   Xác nhận đủ tất cả ({totalModalFrames}/{totalModalFrames})
@@ -896,7 +887,7 @@ export const InspectionView: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleReportMissingFrames}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-ink-cobalt px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-ink-cobalt-hover"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-ink-cobalt px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-ink-cobalt-hover"
                 >
                   <Wrench size={15} weight="bold" aria-hidden="true" />
                   Báo phòng bảng thiếu {missingCount} khung

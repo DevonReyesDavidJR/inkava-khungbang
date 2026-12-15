@@ -43,8 +43,8 @@ const ViewLoadingFallback: React.FC = () => (
   </div>
 );
 
-/** Chỉ bật đổi chức vụ khi chạy local (vite dev); bản build triển khai thì tắt. */
-const ROLE_SWITCH_ENABLED = import.meta.env.DEV;
+/** Tắt hoàn toàn chức năng đổi chức vụ; luôn dùng đúng chức vụ của tài khoản đang đăng nhập. */
+const ROLE_SWITCH_ENABLED = false;
 
 const AppContent: React.FC = () => {
   const { currentUser, isAdmin, authReady } = useAuth();

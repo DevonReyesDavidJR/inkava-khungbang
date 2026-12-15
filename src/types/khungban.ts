@@ -98,6 +98,8 @@ export interface PrepRequest {
   machine: string;
   kehoachSeason?: string;
   kehoachTechnologyCount?: number;
+  /** Phiếu dựng từ lệnh API chưa có mã khung: hiện cảnh báo đỏ, mỗi màu một dòng thay cho khung. */
+  kehoachNoFrameCode?: boolean;
   type: WorkOrderType;
   groupSize: string;
   nhomSize?: string[];
@@ -220,6 +222,20 @@ export interface AppNotification {
   createdAt: string;
   read: boolean;
   category: 'D3_REMINDER' | 'D1_ALERT' | 'OVERLOAD' | 'AD_HOC' | 'DISPOSAL' | 'KHSX_CHANGE' | 'PROGRESS';
+}
+
+/** Khung rập của một mã hàng: mỗi mã cần 1 khung rập, trừ khi đã có sẵn hoặc dùng chung rập với mã khác. */
+export type RegisterFrameStatus = 'CHUA_CO' | 'DA_CO' | 'DUNG_CHUNG';
+
+export interface RegisterFrameRecord {
+  /** Khóa mã hàng (chữ hoa, bỏ khoảng trắng). */
+  id: string;
+  ref: string;
+  status: RegisterFrameStatus;
+  /** Mã dùng chung rập (khi status = DUNG_CHUNG). */
+  sharedWith?: string | null;
+  updatedAt: string;
+  updatedBy: string;
 }
 
 export interface AuditLogEntry {

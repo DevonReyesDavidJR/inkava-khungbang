@@ -16,13 +16,6 @@ export function getPrepPriority(request: PrepRequest, todayIso?: string): number
   return 3;
 }
 
-export function getPrepTierLabel(priority: number): string {
-  if (priority === 0) return 'Khẩn / Quá hạn';
-  if (priority === 1) return 'SX · Bản Chốt';
-  if (priority === 2) return 'SX · Book';
-  return 'Hàng mẫu';
-}
-
 export function getVietnamDate(): string {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
 }

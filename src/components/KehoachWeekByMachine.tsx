@@ -3,7 +3,7 @@ import { addIsoDays, TODAY } from '../data/seedData';
 import type { KehoachScheduledAssignment } from '../services/kehoachApi';
 import { lookupScreenRoomPlan } from '../services/screenRoomPlan';
 import type { ScreenRoomPlanRow } from '../types/khungban';
-import { refKey, shotStatusFromPlan, type ShotStatus } from '../utils/screenRoomStatus';
+import { pickScreenRowsForRef, refKey, shotStatusFromPlan, type ShotStatus } from '../utils/screenRoomStatus';
 
 const WEEKDAYS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 
@@ -111,7 +111,7 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
   }, [weekRefs]);
   const planReady = Boolean(planInfo.source);
   const statusOf = (ref: string, cell: RefCell): ShotStatus =>
-    planReady ? shotStatusFromPlan(plan.get(refKey(ref)), cell) : 'unknown';
+    planReady ? shotStatusFromPlan(pickScreenRowsForRef(plan.get(refKey(ref)) ?? [], ref, cell.customer), cell) : 'unknown';
 
   const techs = groups.map((g) => g.tech);
   const visible = useMemo(
@@ -151,8 +151,8 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
           Mã, số khung, nhóm size và ngày cần lấy từ API Kế hoạch. Đã chụp hay chưa lấy từ file Phòng Bảng. Chỉ để xem{lastSyncAt ? ` · đồng bộ ${lastSyncAt}` : ''}
         </p>
         <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-charcoal">
-          <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-emerald-300" aria-hidden="true" />Đã chụp (theo file Phòng Bảng)</span>
-          <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-amber-300" aria-hidden="true" />Chưa chụp hoặc chưa có dòng trong file Phòng Bảng, cần kiểm lại hoặc báo phòng bảng</span>
+          <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-md bg-emerald-300" aria-hidden="true" />Đã chụp (theo file Phòng Bảng)</span>
+          <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-md bg-amber-300" aria-hidden="true" />Chưa chụp hoặc chưa có dòng trong file Phòng Bảng, cần kiểm lại hoặc báo phòng bảng</span>
           {missingToday > 0 && <strong className="font-semibold text-amber-900">{missingToday} mã hôm nay chưa chụp</strong>}
         </p>
         {planInfo.error && !planReady && (
@@ -174,7 +174,7 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
                 type="button"
                 aria-pressed={tech === t}
                 onClick={() => setTech(t)}
-                className={`min-h-8 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                className={`min-h-9 rounded-lg border px-3 text-xs font-medium transition-colors ${
                   tech === t ? 'border-ink-cobalt bg-ink-cobalt text-white' : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
                 }`}
               >
@@ -188,7 +188,7 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
             onChange={(e) => setQuery(e.target.value)}
             aria-label="Tìm mã hàng, khách hàng hoặc máy"
             placeholder="Tìm mã, khách, máy"
-            className="ml-auto min-h-8 w-full rounded-lg border border-ink-border bg-white px-3 text-xs sm:w-56"
+            className="ml-auto min-h-9 w-full rounded-lg border border-ink-border bg-white px-3 text-xs sm:w-56"
           />
         </div>
       )}
@@ -209,8 +209,8 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
                   const { wd, dm } = dayParts(date);
                   const today = date === TODAY;
                   return (
-                    <th key={date} scope="col" className={`px-2 py-2 font-semibold ${today ? 'bg-sky-50 text-ink-cobalt' : 'text-ink-charcoal'}`}>
-                      {wd} <span className="font-mono font-normal text-ink-muted">{dm}</span>
+                    <th key={date} scope="col" className={`px-2 py-2 font-semibold ${today ? 'bg-ink-cobalt-soft text-ink-cobalt' : 'text-ink-charcoal'}`}>
+                      {wd} <span className="tabular-nums font-normal text-ink-muted">{dm}</span>
                       {today && <span className="ml-1 font-normal">· nay</span>}
                       <div className="font-normal text-ink-muted">{dayCounts[dates.indexOf(date)]} mã</div>
                     </th>
@@ -229,7 +229,7 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
                     {dates.map((date) => {
                       const refs = row.byDay.get(date);
                       return (
-                        <td key={date} className={`px-2 py-2 ${date === TODAY ? 'bg-sky-50/50' : ''}`}>
+                        <td key={date} className={`px-2 py-2 ${date === TODAY ? 'bg-ink-cobalt-soft' : ''}`}>
                           {refs ? (
                             <div className="flex flex-col items-start gap-1">
                               {Array.from(refs.entries()).map(([ref, cell]) => {
@@ -260,7 +260,7 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
                                       q && `${ref} ${customer}`.toLocaleLowerCase('vi-VN').includes(q) ? 'ring-2 ring-ink-cobalt' : ''
                                     }`}
                                   >
-                                    <span className="font-mono font-semibold">
+                                    <span className="tabular-nums font-semibold">
                                       {status === 'missing' && <span aria-hidden="true" className="mr-1">!</span>}
                                       {ref}
                                     </span>

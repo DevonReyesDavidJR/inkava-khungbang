@@ -23,7 +23,7 @@ export default defineConfig(({ mode }) => {
           if (!isPrivateHost(host) || !isPrivateHost(remote) || !sameOrigin) {
             return writeSharePointError(res, new SharePointError('Chỉ cho phép đồng bộ SharePoint trong mạng nội bộ công ty.', 403));
           }
-          void handleSharePointFile(req, res, env.SHAREPOINT_PHONG_BANG_URL);
+          void handleSharePointFile(req, res, () => env.SHAREPOINT_PHONG_BANG_URL || '');
         });
       },
     }],

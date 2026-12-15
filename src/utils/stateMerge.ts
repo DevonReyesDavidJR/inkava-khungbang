@@ -4,7 +4,7 @@
 // remote = latest snapshot on the server (may contain edits by other users)
 // A record changed locally wins over the remote copy; everything else follows the server.
 
-const KEYED = ['demands', 'requests', 'disposals', 'shortageAlerts', 'notifications', 'auditLogs'] as const;
+const KEYED = ['demands', 'requests', 'disposals', 'shortageAlerts', 'notifications', 'auditLogs', 'registerFrames'] as const;
 
 export const MAX_AUDIT_LOGS = 1000;
 export const MAX_NOTIFICATIONS = 300;
@@ -37,6 +37,18 @@ export function dedupeRecordIds<S extends object>(state: S): S {
   return (out ?? state) as S;
 }
 
+function mergeFields<T extends Rec>(base: T, local: T, remote: T): T {
+  const b = base as unknown as Loose;
+  const l = local as unknown as Loose;
+  const out: Loose = { ...(remote as unknown as Loose) };
+  for (const key of new Set([...Object.keys(l), ...Object.keys(b)])) {
+    if (same(l[key], b[key])) continue;
+    if (key in l) out[key] = l[key];
+    else delete out[key];
+  }
+  return out as unknown as T;
+}
+
 function mergeById<T extends Rec>(base: T[] = [], local: T[] = [], remote: T[] = []): T[] {
   const baseMap = new Map(base.map((x) => [x.id, x]));
   const localMap = new Map(local.map((x) => [x.id, x]));
@@ -50,8 +62,11 @@ function mergeById<T extends Rec>(base: T[] = [], local: T[] = [], remote: T[] =
       // Deleted locally: honour it unless someone else changed the record meanwhile.
       if (b && same(b, r)) continue;
       merged.push(r);
-    } else if (!b || !same(l, b)) {
+    } else if (!b || same(r, b)) {
       merged.push(l);
+    } else if (!same(l, b)) {
+      // Cả hai bên cùng sửa bản ghi: gộp theo từng trường, trường nào máy này đã sửa thì giữ, còn lại theo server.
+      merged.push(mergeFields(b, l, r));
     } else {
       merged.push(r);
     }

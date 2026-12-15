@@ -48,14 +48,14 @@ export const LoginView: React.FC = () => {
             {error && (
               <div
                 role="alert"
-                className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-semibold text-red-700"
+                className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium text-red-700"
               >
                 {error}
               </div>
             )}
 
             <div>
-              <label htmlFor="login-username" className="mb-1.5 block text-xs font-semibold text-slate-700">
+              <label htmlFor="login-username" className="mb-1.5 block text-xs font-medium text-slate-700">
                 Mã nhân viên
               </label>
               <input
@@ -71,12 +71,12 @@ export const LoginView: React.FC = () => {
                   if (error) setError(null);
                 }}
                 placeholder="Nhập mã nhân viên"
-                className="h-11 w-full rounded-lg border border-ink-border bg-white px-3.5 font-mono text-sm text-ink-charcoal transition-colors focus:border-ink-cobalt"
+                className="min-h-11 w-full rounded-lg border border-ink-border bg-white px-3.5 tabular-nums text-sm text-ink-charcoal transition-colors focus:border-ink-cobalt"
               />
             </div>
 
             <div>
-              <label htmlFor="login-password" className="mb-1.5 block text-xs font-semibold text-slate-700">
+              <label htmlFor="login-password" className="mb-1.5 block text-xs font-medium text-slate-700">
                 Mật khẩu
               </label>
               <div className="relative">
@@ -91,7 +91,7 @@ export const LoginView: React.FC = () => {
                     if (error) setError(null);
                   }}
                   placeholder="Nhập mật khẩu"
-                  className="h-11 w-full rounded-lg border border-ink-border bg-white pl-3.5 pr-11 text-sm text-ink-charcoal transition-colors focus:border-ink-cobalt"
+                  className="min-h-11 w-full rounded-lg border border-ink-border bg-white pl-3.5 pr-11 text-sm text-ink-charcoal transition-colors focus:border-ink-cobalt"
                 />
                 <button
                   type="button"

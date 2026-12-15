@@ -1,3 +1,4 @@
+import { StatusTile } from './StatusTile';
 import { formatVnDateFull } from '../data/seedData';
 import { sameScreenRoomSample, type ScreenRoomPlanLookup, type ScreenRoomSampleContext } from '../services/screenRoomPlan';
 
@@ -16,7 +17,7 @@ export function ScreenRoomPlanByRef({ plan, error, samples = [], historical = fa
     <details open={samples.length > 0} className="rounded-lg border border-ink-border bg-white">
       <summary className="cursor-pointer rounded-lg bg-ink-well px-3 py-2 text-sm font-semibold text-ink-charcoal">
         {historical ? 'Đối chiếu workbook Phòng Bảng' : 'Kế hoạch Phòng Bảng'}{plan?.sourceName && ` · ${rows.length} dòng`}
-        {matches > 0 && <span className="ml-2 text-xs font-semibold text-emerald-800">{matches} dòng trùng thông tin mẫu</span>}
+        {matches > 0 && <span className="ml-2 text-xs font-medium text-emerald-800">{matches} dòng trùng thông tin mẫu</span>}
       </summary>
       {error ? (
         <p role="alert" className="px-3 py-2 text-xs text-red-800">{error}</p>
@@ -43,11 +44,11 @@ export function ScreenRoomPlanByRef({ plan, error, samples = [], historical = fa
               isPlan ? 'Ngày chụp' : 'Ngày', isPlan ? 'Ngày cần' : 'Ngày đã chụp', isPlan ? 'Trạng thái / File mềm' : 'Tình trạng', 'Chi tiết'];
             return (
               <section key={sheet}>
-                <h3 className="mb-1.5 flex flex-wrap items-center gap-2 text-xs font-semibold text-ink-charcoal">
+                <h3 className="mb-1.5 flex flex-wrap items-center gap-2 text-xs font-medium text-ink-charcoal">
                   <span>{label} · {sheetRows.length} dòng</span>
                   {shotGreenCount > 0 && (
-                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">
-                      ✓ {shotGreenCount} dòng đã chụp (tích xanh)
+                    <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-900">
+                      <StatusTile status="done" className="mr-1" />{shotGreenCount} dòng đã chụp (tích xanh)
                     </span>
                   )}
                 </h3>
@@ -59,8 +60,8 @@ export function ScreenRoomPlanByRef({ plan, error, samples = [], historical = fa
                     <tbody className="divide-y divide-ink-border">
                       {sheetRows.map(({ row, matchesSample }) => {
                         const statusCell = row.shotCompleted ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white">
-                            ✓ Đã chụp{row.status && !row.status.startsWith('Đã chụp') ? ` · ${row.status}` : ''}
+                          <span className="inline-flex items-center gap-1 rounded-md bg-ink-cobalt px-2 py-0.5 text-xs font-medium text-white">
+                            <StatusTile status="done" className="mr-1" />Đã chụp{row.status && !row.status.startsWith('Đã chụp') ? ` · ${row.status}` : ''}
                           </span>
                         ) : (
                           row.status || '-'

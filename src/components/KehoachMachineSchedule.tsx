@@ -47,15 +47,15 @@ export function KehoachMachineSchedule({ assignments, search, from, to, lastSync
               <tbody className="divide-y divide-ink-border">
                 {rows.map((row) => (
                   <tr key={JSON.stringify([row.ref, row.season, row.day, row.machine, row.technology, row.frameCode])} className="even:bg-ink-paper/60">
-                    <th scope="row" className="px-3 py-2 text-left font-mono">
+                    <th scope="row" className="px-3 py-2 text-left tabular-nums">
                       <button type="button" onClick={() => onOpen(row.ref)} className="font-semibold text-ink-cobalt underline underline-offset-2">{row.ref}</button>
                     </th>
                     <td className="px-3 py-2">{row.customer || '—'}</td>
                     <td className="px-3 py-2">{row.season || '—'}</td>
-                    <td className="px-3 py-2 font-mono">{formatVnDateFull(row.day)}</td>
+                    <td className="px-3 py-2 tabular-nums">{formatVnDateFull(row.day)}</td>
                     <td className="px-3 py-2 font-semibold">{row.machine || 'Chưa có máy'}</td>
                     <td className="px-3 py-2">{row.technologyLabel || 'Chưa có công nghệ'}</td>
-                    <td className="px-3 py-2 font-mono">{row.frameCode || 'Chưa có mã khung'}</td>
+                    <td className="px-3 py-2 tabular-nums">{row.frameCode || 'Chưa có mã khung'}</td>
                   </tr>
                 ))}
               </tbody>

@@ -21,7 +21,7 @@ export function normalizeSharePointImportUrl(value: string, source: SharePointSo
 
 export async function fetchSharePointFile(url: string, source: SharePointSource, signal: AbortSignal): Promise<File> {
   const fileUrl = normalizeSharePointImportUrl(url, source);
-  if (fileUrl === null || (!fileUrl && source !== 'phong-bang')) throw new Error('Cần link SharePoint hợp lệ để đọc file Excel.');
+  if (fileUrl === null || (!fileUrl && !isServerApiMode())) throw new Error('Cần link SharePoint hợp lệ để đọc file Excel.');
   if (fileUrl && !isSharePointLink(fileUrl)) return fetchDirectSampleFile(fileUrl, signal);
 
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };

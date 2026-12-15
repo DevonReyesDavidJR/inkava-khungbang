@@ -1,0 +1,134 @@
+// Kiểm tra các luật đọc API Kế hoạch và đối chiếu Phòng Bảng bằng dữ liệu cố định (các ca thật đã gặp).
+// Chạy: npm run check
+import assert from 'node:assert/strict';
+
+(globalThis as any).window ??= globalThis;
+(globalThis as any).localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
+
+const api = await import('../src/services/kehoachApi');
+const st = await import('../src/utils/screenRoomStatus');
+
+const row = (o: Record<string, unknown>) => ({
+  bangFilm: '1/1', lua: '1500 XÉO', mesh: 1500, khungXeo: true, khungDp: null, tieuChuanChup: 'TPL/HV',
+  doDayKhung: '141 +/- 5', soLanGat: '2', soLanIn: 1, soKhung: 1, codeMuc: 'LÓT BÓNG', ...o,
+});
+const job = (o: Record<string, unknown>) => ({
+  source: 'lich', day: '2026-12-16', side: 'dec', machine: 'K3-01', machineType: 'k3', line: null, start: null, end: null,
+  customer: 'ARENA', ref: '12557', model: '708', season: 'SS27', po: null, pcs: 300, due: null, orderKey: null,
+  printId: 4948, print: 'AW+ILP', than: null, ...o,
+});
+const base = { from: '2026-12-15', to: '2026-12-28', today: '2026-12-15', asOf: { syncRun: 1, syncAt: '', datasetVersion: 1, datasetAsOf: '' }, count: 0 };
+const item = (o: Record<string, unknown>) => ({
+  machineType: 'k3', machineLabel: 'K3', khung: '131K_DB2C_AW+ILP', note: null, firstNeeded: '2026-12-16', firstNeededSource: 'lich',
+  firstMachine: 'K3-01', chupKhung: { state: 'chua', label: 'Chưa', deadline: null }, prints: [], jobCount: 1, jobs: [], ...o,
+});
+
+// 1. "Tổng số khung": 12557 K3 lót bóng in 2 + màu in 3 = soKhung 5, Kế hoạch ghi 1 khung.
+{
+  const resp = api.normalizeKhungCanChupTotals({
+    ...base,
+    items: [item({
+      soKhung: 5, tongSoKhung: 1,
+      prints: [{ printId: 4948, print: 'AW+ILP', ref: '12557', season: 'SS27', soKhung: 5, tongSoKhung: 1, khungChiTiet: [
+        row({ soLanIn: 2, soKhung: 2, nhomKhung: '1/1', tongSoKhungNhom: 1 }),
+        row({ codeMuc: 'MÀU 2192C', soLanIn: 3, soKhung: 3, nhomKhung: '1/1', tongSoKhungNhom: 1 }),
+      ] }],
+      jobs: [job({ soKhung: 5, tongSoKhung: 1 })],
+    })],
+  } as any);
+  const it = resp.items[0];
+  assert.equal(it.soKhung, 1);
+  assert.equal(it.jobs[0].soKhung, 1);
+  assert.equal(it.prints[0].khungChiTiet!.length, 1);
+  assert.equal(it.prints[0].khungChiTiet![0].codeMuc, 'LÓT BÓNG + MÀU 2192C');
+  assert.equal(api.buildChecklistFromRows('AW+ILP', it.prints[0].khungChiTiet!).keys.length, 1);
+}
+
+// 2. 376313 Bàn: 3 nhóm băng film (1 + 2 + 1) = 4 khung, không gộp khác nhóm.
+{
+  const resp = api.normalizeKhungCanChupTotals({
+    ...base,
+    items: [item({ tongSoKhung: 4, soKhung: 12, prints: [{ printId: 3146, print: 'AW', ref: '376313', season: 'SS27', khungChiTiet: [
+      row({ bangFilm: 'BL GIA', nhomKhung: 'BL GIA', tongSoKhungNhom: 1 }),
+      row({ nhomKhung: '1/1', tongSoKhungNhom: 2, soKhung: 2 }),
+      row({ codeMuc: 'CHỐNG NHIỄM', nhomKhung: '1/1', tongSoKhungNhom: 2, soKhung: 2 }),
+      row({ bangFilm: '2/2', nhomKhung: '2/2', tongSoKhungNhom: 1 }),
+    ] }] })],
+  } as any);
+  assert.equal(api.buildChecklistFromRows('AW', resp.items[0].prints[0].khungChiTiet!).keys.length, 4);
+}
+
+// 3. Lệnh Digital (OV14) API xếp dưới khung ghi MTĐ: nhận vào khung; lệnh đã có khung đúng công nghệ thì giữ nguyên.
+{
+  const ov = job({ jobId: 'A', machine: 'OV14', machineType: 'digital', ref: '309423' });
+  const covered = job({ jobId: 'B', machine: 'OV14', machineType: 'digital', ref: '309423' });
+  const resp = api.alignOvalFamilyJobs({
+    ...base,
+    items: [
+      item({ machineType: 'mtd', khung: '244OV_G2_UPF', jobs: [ov, covered] }),
+      item({ machineType: 'digital', khung: '244DI_G2_UPF', jobs: [covered] }),
+    ],
+  } as any);
+  assert.equal(resp.items[0].jobs[0].machineType, 'mtd');
+  assert.equal(resp.items[0].jobs[1].machineType, 'digital');
+}
+
+// 4. Lệnh chưa có mã khung: lên Lịch chụp, mỗi mùa một phiếu (345261 FW26 và SS27 không trùng mã phiếu).
+{
+  const { pendingRequests } = api.mapKhungCanChupToPrepRequests({
+    ...base, items: [],
+    chuaCoMaKhung: [
+      job({ ref: '345261', model: '8927236', season: 'FW26', machine: 'B1', machineType: 'ban', print: 'ĐẦU GỐI PHẢI', printId: 10006 }),
+      job({ ref: '345261', model: '8927236', season: 'SS27', machine: 'B1', machineType: 'ban', print: 'ĐẦU GỐI PHẢI', printId: 9614 }),
+    ],
+  } as any);
+  const nf = pendingRequests.filter((r) => r.kehoachNoFrameCode);
+  assert.equal(nf.length, 2);
+  assert.notEqual(nf[0].id, nf[1].id);
+}
+
+// 5. Hình in lẻ trái/phải lấy TLKT hình in chung; trái và phải cùng một bộ chỉ tính một lần (1 + 2 = 3 khung).
+{
+  const tl = (n: number) => ({ ban: { soKhung: n, khungChiTiet: [] } });
+  const k = (print: string, soKhung?: ReturnType<typeof tl>) => ({ color: '8927236', season: 'FW26', print, soKhung });
+  const resolved = api.resolveNoFrameCodeLabels(
+    { kehoachSeason: 'FW26', selectedLayers: ['Màu 8927236 · ĐẦU GỐI TRÁI (chưa có TLKT) / ĐẦU GỐI PHẢI (chưa có TLKT) / SIZE QR (2 khung theo TLKT) · Không có mã khung'] },
+    { items: [k('ĐẦU GỐI', tl(1)), k('ĐẦU GỐI PHẢI'), k('ĐẦU GỐI TRÁI'), k('SIZE QR', tl(2))] } as any,
+    'ban'
+  );
+  assert.equal(resolved?.frames, 3);
+  assert.match(resolved!.labels[0], /ĐẦU GỐI TRÁI \(1 khung theo TLKT hình in ĐẦU GỐI\)/);
+}
+
+// 6. Bộ khóa khung đổi hẳn: giữ số khung đã tích theo màu, tối đa bằng số khung mới.
+{
+  const done = api.remapCompletedFrames(
+    ['a', 'b', 'c'], ['Màu 708 · x', 'Màu 708 · y', 'Màu 501 · z'], [0, 1],
+    ['n1', 'n2'], ['Màu 708 · gộp', 'Màu 501 · gộp']
+  );
+  assert.deepEqual(done, [0]);
+  assert.deepEqual(api.remapCompletedFrames(['a', 'b'], ['', ''], [1], ['b', 'z'], ['', '']), [0]);
+}
+
+// 7. Sheet Phòng Bảng: mã rút gọn chỉ nhận cùng khách; dòng không ghi màu tính cho màu của lệnh; MTĐ/Oval/Digital là một nhóm.
+{
+  const today = new Date().toISOString().slice(0, 10);
+  const sheet = (o: Record<string, unknown>) => ({ sheet: 'NANG-LUC-CHUP-BANG', row: 1, ref: '8105', customer: 'HADDAD', technology: 'OVAL DIGITAL',
+    season: '', color: '', po: '', groupSize: '8-16A', frames: '6', detail: '', date: today, neededDate: '', shotDate: today, status: '', shotCompleted: true, ...o });
+  const rows = st.pickScreenRowsForRef([sheet({}), sheet({ customer: 'KHÁC', row: 2 })] as any, 'LCB-TE8105', 'Haddad');
+  assert.equal(rows.length, 1);
+  assert.equal(st.colorShotFromPlan(rows, 'Digital', 'HBP', ['8A-16A']).status, 'done');
+  assert.ok(st.sameTech('MTĐ', 'Oval'));
+  assert.ok(!st.sameTech('Bàn', 'Oval'));
+}
+
+// 8. Gộp khi xung đột: máy B tích khung và lưu trước, máy A chỉ đổi cờ trễ trên cùng phiếu; cả hai thay đổi đều phải còn.
+{
+  const { mergeStates } = await import('../src/utils/stateMerge');
+  const base = { requests: [{ id: 'R1', completedFrameIndices: [] as number[], kehoachLate: false }] };
+  const remote = { requests: [{ id: 'R1', completedFrameIndices: [0], kehoachLate: false }] };
+  const local = { requests: [{ id: 'R1', completedFrameIndices: [] as number[], kehoachLate: true }] };
+  assert.deepEqual(mergeStates(base, local, remote).requests, [{ id: 'R1', completedFrameIndices: [0], kehoachLate: true }]);
+}
+
+console.log('check-kehoach: OK');

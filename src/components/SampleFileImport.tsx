@@ -23,7 +23,10 @@ export function SampleFileImport({
 }) {
   const { currentRole, importSourceUrls, importSampleRows } = useKhungBan();
   const canUpload = getPermissions(currentRole).canUploadSample;
-  const apiUrl = normalizeSharePointImportUrl(importSourceUrls?.['phat-trien-mau'] ?? getDataSourceInfo().sharePointSampleUrl, 'phat-trien-mau');
+  // Chế độ server: link cố định trên server, trình duyệt gửi link trống.
+  const apiUrl = isServerApiMode()
+    ? ''
+    : normalizeSharePointImportUrl(importSourceUrls?.['phat-trien-mau'] ?? getDataSourceInfo().sharePointSampleUrl, 'phat-trien-mau');
   const readRef = useRef<AbortController | null>(null);
   const [reading, setReading] = useState(false);
   const [inspectedFile, setInspectedFile] = useState<SampleFilePreview | null>(null);
@@ -154,7 +157,7 @@ export function SampleFileImport({
                 type="button"
                 disabled={!canUpload}
                 onClick={handleImport}
-                className="min-h-10 rounded-lg bg-emerald-700 px-3 text-sm font-semibold text-white hover:bg-emerald-800"
+                className="min-h-9 rounded-lg bg-ink-cobalt px-3 text-sm font-semibold text-white hover:bg-ink-cobalt-hover"
               >
                 Nhập vào kế hoạch
               </button>
@@ -162,7 +165,7 @@ export function SampleFileImport({
           </div>
           {result.rows.length > 0 && (
             <details>
-              <summary className="cursor-pointer text-xs font-semibold text-ink-cobalt">
+              <summary className="cursor-pointer text-xs font-medium text-ink-cobalt">
                 Xem {Math.min(result.rows.length, 10)} nhóm đầu
               </summary>
               <div className="mt-2 overflow-x-auto">
@@ -178,14 +181,14 @@ export function SampleFileImport({
                   <tbody className="divide-y divide-ink-border">
                     {result.rows.slice(0, 10).map((row, index) => (
                       <tr key={index}>
-                        <td className="p-1.5 font-mono">
+                        <td className="p-1.5 tabular-nums">
                           <button type="button" aria-haspopup="dialog" aria-label={`Đối chiếu khung mã ${row.maMau}`} onClick={() => setInspectedRow(row)} className="font-semibold text-ink-cobalt underline underline-offset-2">
                             {row.maMau}
                           </button>
                         </td>
                         <td className="p-1.5">{row.khachHang}</td>
-                        <td className="p-1.5 font-mono">{row.ngayCanMau}</td>
-                        <td className="p-1.5 text-right font-mono">{row.soMau}</td>
+                        <td className="p-1.5 tabular-nums">{row.ngayCanMau}</td>
+                        <td className="p-1.5 text-right tabular-nums">{row.soMau}</td>
                       </tr>
                     ))}
                   </tbody>

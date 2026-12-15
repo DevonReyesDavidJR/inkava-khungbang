@@ -1,5 +1,5 @@
 import { buildWeekDays, TODAY } from '../data/seedData';
-import type { DemandOrder } from '../types/khungban';
+import type { DemandOrder, PrepRequest } from '../types/khungban';
 
 export const styleKey = (code: string) => code.trim().normalize('NFC').toUpperCase();
 
@@ -23,3 +23,11 @@ export function inInspectionScope(d: DemandOrder, weekStart: string): boolean {
 
 export const isUnchecked = (d: DemandOrder) =>
   d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM' || g.awaitingFinalConfirm);
+
+/** Phiếu chờ app xếp máy. Phiếu API (KCC-REQ) do Kế hoạch xếp nên không tính. */
+export const isWaitingRequest = (r: PrepRequest) =>
+  r.status === 'CHO_XEP' && !r.orderCancelled && !r.id.startsWith('KCC-REQ:');
+
+/** Phiếu khẩn còn mở: một định nghĩa cho menu, Tổng quan và Việc tuần này. */
+export const isOpenUrgentRequest = (r: PrepRequest) =>
+  !!r.urgent && !r.orderCancelled && (isWaitingRequest(r) || r.status === 'DA_XEP');

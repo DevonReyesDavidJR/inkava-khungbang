@@ -1,6 +1,7 @@
 import { getMachineTechnologies } from '../data/seedData';
 import type { ScreenRoomPlanRow } from '../types/khungban';
 import { isServerApiMode, serverApiRequest } from './serverSync';
+import { shortRefKey } from '../utils/screenRoomStatus';
 
 const PLAN_ENDPOINT = '/sharepoint/screen-room-plan';
 const PLAN_STORAGE_DB = 'ink_p2_screen_room_workbook';
@@ -80,16 +81,19 @@ export async function saveScreenRoomPlan(sourceName: string, rows: ScreenRoomPla
 }
 
 export async function lookupScreenRoomPlan(ref: string, signal?: AbortSignal): Promise<ScreenRoomPlanLookup> {
+  const short = shortRefKey(ref);
   if (isServerApiMode()) {
     const query = new URLSearchParams({ ref });
+    // File Phòng Bảng hay ghi mã rút gọn ("LCB-TE8105" -> "8105"): lấy cả dòng đó, nơi dùng tự lọc theo khách hàng.
+    if (short) query.append('ref', short);
     const result = await serverApiRequest<ScreenRoomPlanLookup>(`${PLAN_ENDPOINT}?${query}`, { signal });
     if (!result.ok || !result.data) throw new Error(result.error || 'Không đọc được kế hoạch Phòng Bảng.');
     return result.data;
   }
   const plan = await readLocalPlan();
   if (!plan) return { sourceName: null, syncedAt: null, rows: [] };
-  const key = refKey(ref);
-  return { ...plan, rows: plan.rows.filter((row) => refKey(row.ref) === key) };
+  const keys = new Set([refKey(ref), ...(short ? [short] : [])]);
+  return { ...plan, rows: plan.rows.filter((row) => keys.has(refKey(row.ref))) };
 }
 
 /** Tra nhiều mã một lần (màn Việc tuần này). */

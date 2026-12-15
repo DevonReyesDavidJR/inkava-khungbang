@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { addIsoDays, TODAY } from '../data/seedData';
-import { sortSizesNaturally } from '../services/kehoachApi';
+import { extractChecklistFromKhungResponse, fetchKhungByRef, getKehoachTechnology, sortSizesNaturally, type KehoachKhungResponse, type KehoachTechnology } from '../services/kehoachApi';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
+import { PageHeader } from './PageHeader';
 import { WeekItemDialog, type WeekColorSet, type WeekGroup, type WeekItem } from './WeekItemDialog';
 import { lookupScreenRoomPlans } from '../services/screenRoomPlan';
 import { isServerApiMode, serverApiRequest } from '../services/serverSync';
 import { useKhungBan } from '../store/useKhungBanStore';
+import { isOpenUrgentRequest } from '../utils/demandScope';
+import { getRegisterFrame, registerFrameLabel } from '../utils/registerFrame';
 import type { ScreenRoomPlanRow } from '../types/khungban';
 import { colorShotFromPlan, refKey, screenRowsForRef, shortRefKey, shotStatusFromPlan, type ShotStatus } from '../utils/screenRoomStatus';
 
@@ -25,7 +28,7 @@ interface Props {
  * đã chụp hay chưa lấy từ file Phòng Bảng (tô xanh lá = đã chụp, màu khác = chưa).
  */
 export function WeekWorkView({ onNavigate }: Props) {
-  const { kehoachAssignments, requests, disposals, currentRole } = useKhungBan();
+  const { kehoachAssignments, requests, disposals, currentRole, registerFrames } = useKhungBan();
   const [reload, setReload] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState<{ error: boolean; text: string } | null>(null);
@@ -54,7 +57,7 @@ export function WeekWorkView({ onNavigate }: Props) {
 
   const items = useMemo(() => {
     type FrameAcc = { soKhung: number; groups: Map<string, { sizes: Set<string>; frames: number; unknown: number; prints: Set<string> }>; seen: Set<string>; fallback: boolean };
-    type SetAcc = { printId: number | null; print: string; colors: Set<string>; codes: Map<string, { nhom: string; soKhung: number | null }>; days: Set<string>; mach: Set<string> };
+    type SetAcc = { printId: number | null; print: string; season: string; techKey: string; colors: Set<string>; codes: Map<string, { nhom: string; soKhung: number | null; unknownPrints: number }>; days: Set<string>; mach: Set<string> };
     type Acc = Omit<WeekItem, 'frameList' | 'groupTotals' | 'groupSizes' | 'machines' | 'models' | 'colorSets'> & {
       codes: Map<string, FrameAcc>; mach: Set<string>; mods: Map<string, { note?: string | null; name: string | null }>;
       sets: Map<string, SetAcc>; looseFrames: number;
@@ -98,9 +101,10 @@ export function WeekWorkView({ onNavigate }: Props) {
         cur.codes.set(code, f);
         for (const pg of running) {
           const sk = setId(pg);
-          const s = cur.sets.get(sk) ?? { printId: pg.printId, print: pg.print, colors: new Set<string>(), codes: new Map(), days: new Set<string>(), mach: new Set<string>() };
+          const s = cur.sets.get(sk) ?? { printId: pg.printId, print: pg.print, season: a.season, techKey: a.technology || getKehoachTechnology(a.technologyLabel) || '', colors: new Set<string>(), codes: new Map(), days: new Set<string>(), mach: new Set<string>() };
           (pg.colors ?? []).forEach((c) => s.colors.add(c));
-          if (!s.codes.has(code)) s.codes.set(code, { nhom: pg.nhomSize.length > 0 ? pg.nhomSize.join(' + ') : 'Chưa rõ nhóm size', soKhung: pg.soKhung });
+          // Nhóm size chỉ đếm mỗi bộ (màu) một lần, nên mỗi bộ chưa rõ góp đúng 1 vào "+?".
+          if (!s.codes.has(code)) s.codes.set(code, { nhom: pg.nhomSize.length > 0 ? pg.nhomSize.join(' + ') : 'Chưa rõ nhóm size', soKhung: pg.soKhung, unknownPrints: pg.soKhung ? 0 : 1 });
           s.days.add(a.day);
           if (a.machine) s.mach.add(a.machine);
           cur.sets.set(sk, s);
@@ -120,7 +124,7 @@ export function WeekWorkView({ onNavigate }: Props) {
       const colorSets: WeekColorSet[] = Array.from(sets.values()).map((s) => {
         const codeList = Array.from(s.codes.entries()).sort(([x], [y]) => x.localeCompare(y)).map(([code, v]) => ({ code, ...v }));
         return {
-          printId: s.printId, print: s.print,
+          printId: s.printId, print: s.print, season: s.season, techKey: s.techKey,
           colors: Array.from(s.colors).sort((x, y) => x.localeCompare(y)),
           codes: codeList,
           frames: codeList.reduce((sum, c) => sum + (c.soKhung ?? 0), 0),
@@ -153,6 +157,78 @@ export function WeekWorkView({ onNavigate }: Props) {
     });
   }, [kehoachAssignments, dates]);
 
+  // Lệnh trỏ vào hình in lẻ chưa có TLKT (vd 362971 màu 8977803: ORBIT #9643 + TRIBORD #9644) nên khung-can-chup
+  // không có số khung; TLKT nằm ở hình in gộp cùng màu + mùa ("ORBIT + TRIBORD" #6236). Tra /khung?ref= như hộp duyệt.
+  const [khungByRef, setKhungByRef] = useState<Map<string, KehoachKhungResponse>>(new Map());
+  const unknownRefs = useMemo(
+    () => Array.from(new Set(items.filter((i) => i.colorSets.some((s) => s.unknownCodes > 0)).map((i) => i.ref))).sort(),
+    [items]
+  );
+  const unknownRefsKey = unknownRefs.join('|');
+  useEffect(() => {
+    const todo = unknownRefs.filter((ref) => !khungByRef.has(ref));
+    if (todo.length === 0) return;
+    const ctrl = new AbortController();
+    void (async () => {
+      for (const ref of todo) {
+        if (ctrl.signal.aborted) return;
+        try {
+          const resp = await fetchKhungByRef(ref, undefined, ctrl.signal);
+          if (!ctrl.signal.aborted) setKhungByRef((prev) => new Map(prev).set(ref, resp));
+        } catch {
+          // Tra lỗi thì giữ "chưa rõ".
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 2500));
+      }
+    })();
+    return () => ctrl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unknownRefsKey]);
+
+  const filledItems = useMemo(() => items.map((item) => {
+    const resp = khungByRef.get(item.ref);
+    if (!resp || !item.colorSets.some((s) => s.unknownCodes > 0)) return item;
+    const added = new Map<string, number>(); // `${code}|${nhom}` -> số khung điền thêm
+    const resolved = new Map<string, number>(); // `${code}|${nhom}` -> số hình in hết "chưa rõ"
+    const colorSets = item.colorSets.map((s) => {
+      if (s.unknownCodes === 0 || !s.techKey) return s;
+      let filled = false;
+      const codes = s.codes.map((c) => {
+        if (c.soKhung) return c;
+        const hit = extractChecklistFromKhungResponse(resp, s.techKey as KehoachTechnology, s.season, c.code, s.colors);
+        if (!hit?.keys.length) return c;
+        filled = true;
+        added.set(`${c.code}|${c.nhom}`, (added.get(`${c.code}|${c.nhom}`) ?? 0) + hit.keys.length);
+        resolved.set(`${c.code}|${c.nhom}`, (resolved.get(`${c.code}|${c.nhom}`) ?? 0) + (c.unknownPrints ?? 1));
+        return { ...c, soKhung: hit.keys.length };
+      });
+      if (!filled) return s;
+      return {
+        ...s, codes, framesFromTlkt: true,
+        frames: codes.reduce((sum, c) => sum + (c.soKhung ?? 0), 0),
+        unknownCodes: codes.filter((c) => !c.soKhung).length,
+      };
+    });
+    if (added.size === 0) return item;
+    const extra = Array.from(added.values()).reduce((a, b) => a + b, 0);
+    const bump = <G extends { nhom: string; frames: number; unknownPrints: number }>(g: G, n: number, r: number): G =>
+      n > 0 ? { ...g, frames: g.frames + n, unknownPrints: Math.max(0, g.unknownPrints - r) } : g;
+    const byNhom = new Map<string, { n: number; r: number }>();
+    for (const [k, n] of added) {
+      const nhom = k.slice(k.indexOf('|') + 1);
+      const cur = byNhom.get(nhom) ?? { n: 0, r: 0 };
+      byNhom.set(nhom, { n: cur.n + n, r: cur.r + (resolved.get(k) ?? 1) });
+    }
+    return {
+      ...item, colorSets, frames: item.frames + extra,
+      frameList: item.frameList.map((f) => {
+        const n = Array.from(added.entries()).filter(([k]) => k.startsWith(`${f.code}|`)).reduce((a, [, v]) => a + v, 0);
+        return n > 0 ? { ...f, soKhung: f.soKhung + n, groups: f.groups.map((g) => bump(g, added.get(`${f.code}|${g.nhom}`) ?? 0, resolved.get(`${f.code}|${g.nhom}`) ?? 1)) } : f;
+      }),
+      groupTotals: item.groupTotals.map((g) => bump(g, byNhom.get(g.nhom)?.n ?? 0, byNhom.get(g.nhom)?.r ?? 0)),
+    };
+  }), [items, khungByRef]);
+
   // Tra cả mã rút gọn ("LCB-TE8106" -> "8106") vì file Phòng Bảng hay ghi kiểu này.
   const refs = useMemo(
     () => Array.from(new Set(items.flatMap((i) => [refKey(i.ref), shortRefKey(i.ref)]).filter((v): v is string => Boolean(v)))).sort(),
@@ -181,7 +257,7 @@ export function WeekWorkView({ onNavigate }: Props) {
 
   const rows = useMemo(
     () =>
-      items
+      filledItems
         .map((i) => {
           if (!planReady) return { ...i, status: 'unknown' as ShotStatus };
           const refRows = screenRowsForRef(plan, i.ref, i.customer) ?? [];
@@ -195,14 +271,14 @@ export function WeekWorkView({ onNavigate }: Props) {
           return { ...i, colorSets, status };
         })
         .sort((a, b) => (a.need ?? a.firstDay).localeCompare(b.need ?? b.firstDay) || a.ref.localeCompare(b.ref)),
-    [items, plan, planReady]
+    [filledItems, plan, planReady]
   );
   const shown = rows.filter((r) => filter === 'ALL' || r.status !== 'done');
   const total = new Set(rows.map((r) => refKey(r.ref))).size;
   const doneCount = rows.filter((r) => r.status === 'done').length;
   const todoCount = rows.filter((r) => r.status !== 'done').length;
 
-  const urgent = requests.filter((r) => r.status !== 'DA_XONG' && (r.urgent || r.type === 'AD_HOC'));
+  const urgent = requests.filter((r) => isOpenUrgentRequest(r) || (r.type === 'AD_HOC' && r.status !== 'DA_XONG' && !r.orderCancelled));
   const samples = requests.filter((r) => r.status !== 'DA_XONG' && r.type === 'MAU');
   const pendingDisposals = disposals.filter((d) => d.status === 'CHO_DUYET_NG' || d.status === 'CHO_DUYET_OK' || d.status === 'DA_DUYET_CHO_HUY');
 
@@ -222,88 +298,137 @@ export function WeekWorkView({ onNavigate }: Props) {
     return Array.from(byDay.entries()).sort(([a], [b]) => a.localeCompare(b));
   }, [shown]);
   const dayLabel = (iso: string) =>
-    iso === TODAY ? 'Hôm nay' : iso === addIsoDays(TODAY, 1) ? 'Ngày mai' : iso < TODAY ? 'Đã qua' : weekday(iso);
+    iso === TODAY ? 'Hôm nay' : iso === addIsoDays(TODAY, 1) ? 'Ngày mai' : iso < TODAY ? 'Đã qua' : null;
 
   const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-cobalt';
+  const dot: Record<ShotStatus, string> = { done: 'bg-emerald-500', missing: 'bg-amber-400 ring-1 ring-inset ring-amber-600/40', unknown: 'bg-slate-200' };
+  const statusText: Record<ShotStatus, string> = { done: 'Đã chụp', missing: 'Chưa chụp', unknown: 'Chưa rõ' };
+  const syncedLabel = planInfo.syncedAt
+    ? new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(planInfo.syncedAt))
+    : '';
+  const planNote = planInfo.syncError || planInfo.error
+    ? { warn: true, text: planReady ? `Lần đọc file Phòng Bảng gần nhất bị lỗi, đang hiện bản cũ (${planInfo.syncError ?? planInfo.error})` : `Chưa đọc được file Phòng Bảng (${planInfo.syncError ?? planInfo.error})` }
+    : planReady
+      ? { warn: false, text: `Phòng Bảng cập nhật ${syncedLabel} · ô xanh là đã chụp` }
+      : refs.length > 0 ? { warn: false, text: 'Đang đọc file Phòng Bảng…' } : null;
+
+  const tile: Record<ShotStatus, string> = { done: 'bg-emerald-500', missing: 'bg-amber-400 ring-1 ring-inset ring-amber-600/40', unknown: 'bg-slate-200' };
+  const rowsByDay = new Map<string, typeof rows>();
+  for (const r of rows) {
+    const d = r.need ?? r.firstDay;
+    rowsByDay.set(d, [...(rowsByDay.get(d) ?? []), r]);
+  }
+  const rapNeeded = new Set(rows.filter((r) => { const x = getRegisterFrame(registerFrames, r.ref); return !x || x.status === 'CHUA_CO'; }).map((r) => refKey(r.ref))).size;
+  const overdue = rows.filter((r) => (r.need ?? r.firstDay) < TODAY && r.status !== 'done').length;
+  const later = rows.filter((r) => (r.need ?? r.firstDay) > dates[dates.length - 1]).length;
+  const jumpToDay = (d: string) => {
+    if (filter === 'TODO' && !(rowsByDay.get(d) ?? []).some((r) => r.status !== 'done')) setFilter('ALL');
+    window.setTimeout(() => document.getElementById(`week-day-${d}`)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }), 60);
+  };
 
   return (
-    <div className="flex min-w-0 flex-col gap-3 sm:gap-4">
-      <header>
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="text-lg font-semibold text-ink-charcoal">Việc tuần này</h1>
-            <p className="text-xs text-ink-muted">7 ngày từ {ddmm(TODAY)} · chỉ để xem</p>
-          </div>
+    <div className="flex min-w-0 flex-col gap-6">
+      <header className="flex flex-col gap-4">
+        <PageHeader icon="week" title="Việc tuần này" meta={`${ddmm(TODAY)} – ${ddmm(dates[dates.length - 1])}`}>
           {canForceSync && (
             <button
               type="button"
               onClick={forceSync}
               disabled={syncing}
-              className={`min-h-11 shrink-0 rounded-lg border border-ink-border bg-white px-4 text-xs font-semibold text-ink-charcoal hover:bg-ink-well disabled:opacity-60 ${focus}`}
+              className={`min-h-9 shrink-0 rounded-lg border border-ink-border bg-white px-3 text-sm font-medium text-ink-charcoal hover:bg-ink-well disabled:opacity-60 ${focus}`}
             >
               {syncing ? 'Đang đọc…' : 'Đồng bộ ngay'}
             </button>
           )}
-        </div>
-        {syncMsg && <p role="status" className={`mt-1 text-xs ${syncMsg.error ? 'text-red-800' : 'text-emerald-800'}`}>{syncMsg.text}</p>}
-        {planReady && (
-          <p className="mt-1 text-xs text-ink-muted">
-            File Phòng Bảng cập nhật {planInfo.syncedAt ? planInfo.syncedAt.slice(0, 16).replace('T', ' ') + ' (UTC)' : ''}. Ô tô xanh là đã chụp, màu khác là chưa.
-          </p>
+        </PageHeader>
+
+        <nav aria-label="Tải việc theo ngày" className="rounded-xl border border-ink-border bg-white p-3 sm:p-4">
+          <ol className="grid grid-cols-7 gap-1 sm:gap-2">
+            {dates.map((d) => {
+              const list = rowsByDay.get(d) ?? [];
+              const todo = list.filter((r) => r.status !== 'done').length;
+              const isToday = d === TODAY;
+              return (
+                <li key={d} className="min-w-0">
+                  <button
+                    type="button"
+                    disabled={list.length === 0}
+                    onClick={() => jumpToDay(d)}
+                    aria-current={isToday ? 'date' : undefined}
+                    aria-label={`${isToday ? 'Hôm nay, ' : ''}${weekday(d)} ${ddmm(d)}: ${list.length} mã, ${todo} chưa chụp`}
+                    className={`flex h-full w-full flex-col gap-2 rounded-lg px-1 pb-2 pt-1.5 text-left transition-colors sm:px-2 ${focus} ${
+                      isToday ? 'bg-ink-cobalt-soft' : 'enabled:hover:bg-ink-well'
+                    } disabled:cursor-default`}
+                  >
+                    <span className="flex flex-col leading-tight">
+                      <span className={`text-xs font-medium ${isToday ? 'text-ink-cobalt' : 'text-ink-charcoal'}`}>{weekday(d)}</span>
+                      <span className="text-xs tabular-nums text-ink-muted">{ddmm(d)}</span>
+                    </span>
+                    <span aria-hidden className="flex min-h-8 flex-wrap content-start gap-[3px]">
+                      {list.slice(0, 24).map((r) => (
+                        <span key={r.key} className={`size-2 rounded-[2px] sm:size-2.5 ${tile[r.status]}`} />
+                      ))}
+                      {list.length > 24 && <span className="text-xs leading-none text-ink-muted">+{list.length - 24}</span>}
+                    </span>
+                    <span className="text-xs tabular-nums text-ink-muted">
+                      {list.length === 0 ? 'Trống' : todo > 0 ? <><span className="font-semibold text-amber-900">{todo}</span>/{list.length}</> : <span className="text-emerald-800">Xong</span>}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-ink-border pt-3 text-xs text-ink-muted">
+            <span className="tabular-nums"><span className="font-semibold text-ink-charcoal">{doneCount}/{rows.length}</span> bộ đã chụp, {total} mã hàng</span>
+            <span className="flex items-center gap-1.5"><span aria-hidden className={`size-2 rounded-[2px] ${tile.done}`} />Đã chụp</span>
+            <span className="flex items-center gap-1.5"><span aria-hidden className={`size-2 rounded-[2px] ${tile.missing}`} />Chưa chụp</span>
+            <span className="flex items-center gap-1.5"><span aria-hidden className={`size-2 rounded-[2px] ${tile.unknown}`} />Chưa rõ</span>
+            {(overdue > 0 || later > 0) && (
+              <span className="text-amber-900">
+                {overdue > 0 ? `${overdue} mã quá ngày cần` : ''}{overdue > 0 && later > 0 ? ', ' : ''}{later > 0 ? `${later} mã cần sau tuần` : ''}
+              </span>
+            )}
+          </div>
+          <p className="mt-2 text-xs text-ink-muted">{rapNeeded} mã còn cần khung rập (chưa có rập). Cùng mã và công nghệ chạy nhiều máy chỉ tính một bộ khung</p>
+        </nav>
+
+        {(planNote || syncMsg) && (
+          <div role="status" className="flex flex-col gap-1 text-xs">
+            {syncMsg && <p className={syncMsg.error ? 'text-red-800' : 'text-emerald-800'}>{syncMsg.text}</p>}
+            {planNote && <p className={planNote.warn ? 'text-amber-900' : 'text-ink-muted'}>{planNote.text}</p>}
+          </div>
         )}
-        {(planInfo.syncError || planInfo.error) && (
-          <p role="status" className="mt-1 text-xs text-amber-900">
-            {planReady ? `Lần đọc file gần nhất bị lỗi (${planInfo.syncError ?? planInfo.error}), đang hiện bản cũ.` : `Chưa đọc được file Phòng Bảng (${planInfo.syncError ?? planInfo.error}), nên chưa biết mã nào đã chụp.`}
-          </p>
-        )}
-        {!planReady && !planInfo.error && refs.length > 0 && <p role="status" className="mt-1 text-xs text-ink-muted">Đang đọc file Phòng Bảng…</p>}
       </header>
 
-      <dl className="grid grid-cols-3 divide-x divide-ink-border rounded-xl border border-ink-border bg-white">
-        {[
-          { label: 'Mã trong tuần', value: total, tone: 'text-ink-charcoal' },
-          { label: 'Đã chụp', value: doneCount, tone: 'text-emerald-800' },
-          { label: 'Chưa chụp', value: todoCount, tone: 'text-amber-900' },
-        ].map((k) => (
-          <div key={k.label} className="px-3 py-2.5 text-center">
-            <dd className={`text-2xl font-semibold tabular-nums ${k.tone}`}>{k.value}</dd>
-            <dt className="text-xs text-ink-muted">{k.label}</dt>
-          </div>
-        ))}
-      </dl>
-      <p className="-mt-1 text-xs text-ink-muted">Mỗi mã cần thêm 1 khung rập. Cùng mã và công nghệ chạy nhiều máy chỉ tính một bộ khung.</p>
-
-      <section aria-label="Việc phát sinh">
-        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-          {blocks.map((b) => (
-            <button
-              key={b.id}
-              type="button"
-              aria-expanded={openBlock === b.id}
-              onClick={() => setOpenBlock(openBlock === b.id ? null : b.id)}
-              className={`flex min-h-12 items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs transition-colors ${focus} ${
-                openBlock === b.id ? 'border-ink-cobalt bg-ink-well' : 'border-ink-border bg-white hover:bg-ink-well'
-              }`}
-            >
-              <span className="font-semibold text-ink-charcoal">{b.title}</span>
-              <span className={`min-w-6 rounded-full px-2 py-0.5 text-center font-semibold tabular-nums ${b.list.length > 0 ? 'bg-amber-100 text-amber-900' : 'bg-ink-well text-ink-muted'}`}>
-                {b.list.length}
-              </span>
-            </button>
-          ))}
+      <section aria-label="Việc phát sinh" className="flex flex-col gap-2">
+        <div className="grid divide-y divide-ink-border overflow-hidden rounded-xl border border-ink-border bg-white sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          {blocks.map((b) => {
+            const active = openBlock === b.id;
+            return (
+              <button
+                key={b.id}
+                type="button"
+                aria-expanded={active}
+                onClick={() => setOpenBlock(active ? null : b.id)}
+                className={`flex min-h-11 items-center justify-between gap-3 px-4 text-left text-sm transition-colors ${focus} ${active ? 'bg-ink-well' : 'hover:bg-ink-well/60'}`}
+              >
+                <span className={b.list.length > 0 ? 'font-medium text-ink-charcoal' : 'text-ink-muted'}>{b.title}</span>
+                <span className={`tabular-nums ${b.list.length > 0 ? 'font-semibold text-amber-900' : 'text-ink-muted'}`}>{b.list.length}</span>
+              </button>
+            );
+          })}
         </div>
         {openInfo && (
-          <div className="mt-2 rounded-xl border border-ink-border bg-white px-3 py-2.5">
-            <h2 className="text-sm font-semibold text-ink-charcoal">{openInfo.title}</h2>
+          <div className="rounded-xl border border-ink-border bg-white px-4 py-3">
             {openInfo.list.length === 0 ? (
-              <p className="mt-1 text-xs text-ink-muted">Không có</p>
+              <p className="text-sm text-ink-muted">Không có {openInfo.title.toLowerCase()}</p>
             ) : (
-              <ul className="mt-1 divide-y divide-ink-border text-xs text-ink-charcoal">
-                {openInfo.list.slice(0, 10).map((t, idx) => <li key={idx} className="py-1.5">{t}</li>)}
+              <ul className="divide-y divide-ink-border text-sm text-ink-charcoal">
+                {openInfo.list.slice(0, 10).map((t, idx) => <li key={idx} className="py-2">{t}</li>)}
               </ul>
             )}
             {openInfo.list.length > 0 && (
-              <button type="button" onClick={() => onNavigate?.(openInfo.tab)} className={`mt-1 min-h-11 text-xs font-semibold text-ink-cobalt underline-offset-2 hover:underline ${focus}`}>
+              <button type="button" onClick={() => onNavigate?.(openInfo.tab)} className={`mt-1 min-h-9 text-sm font-medium text-ink-cobalt hover:underline underline-offset-2 ${focus}`}>
                 {openInfo.list.length > 10 ? `Xem đủ ${openInfo.list.length} mục` : 'Mở màn chi tiết'}
               </button>
             )}
@@ -311,84 +436,105 @@ export function WeekWorkView({ onNavigate }: Props) {
         )}
       </section>
 
-      <div role="group" aria-label="Lọc mã" className="grid grid-cols-2 gap-1 rounded-xl bg-ink-well p-1">
-        {([['TODO', `Chưa chụp (${todoCount})`], ['ALL', `Tất cả (${rows.length})`]] as const).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={filter === id}
-            onClick={() => setFilter(id)}
-            className={`min-h-11 rounded-lg px-3 text-sm font-semibold transition-colors ${focus} ${
-              filter === id ? 'bg-white text-ink-charcoal shadow-2xs' : 'text-ink-muted hover:text-ink-charcoal'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <section aria-label="Lịch chụp theo ngày cần" className="flex flex-col gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-base font-semibold text-ink-charcoal">Lịch chụp theo ngày cần</h2>
+          <div role="group" aria-label="Lọc mã" className="inline-flex rounded-lg bg-ink-well p-0.5">
+            {([['TODO', 'Chưa chụp', todoCount], ['ALL', 'Tất cả', rows.length]] as const).map(([id, label, n]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={filter === id}
+                onClick={() => setFilter(id)}
+                className={`min-h-9 rounded-md px-3 text-sm transition-colors ${focus} ${
+                  filter === id ? 'bg-white font-medium text-ink-charcoal shadow-2xs' : 'text-ink-muted hover:text-ink-charcoal'
+                }`}
+              >
+                {label} <span className="tabular-nums text-ink-muted">{n}</span>
+              </button>
+            ))}
+          </div>
+        </div>
 
-      {days.length === 0 ? (
-        <p className="rounded-xl border border-ink-border bg-white px-4 py-6 text-sm text-ink-muted">
-          {rows.length === 0 ? 'Chưa có mã nào trong lịch Kế hoạch 7 ngày tới.' : filter === 'TODO' ? 'Tất cả mã trong tuần đã chụp.' : 'Không có mã nào.'}
-        </p>
-      ) : (
-        days.map(([day, list]) => (
-          <section key={day} aria-label={`Cần ngày ${ddmm(day)}`} className="min-w-0">
-            <h2 className="mb-1.5 flex items-baseline gap-2 text-sm font-semibold text-ink-charcoal">
-              <span>{dayLabel(day)} · {weekday(day)} {ddmm(day)}</span>
-              <span className="text-xs font-normal text-ink-muted">{list.length} mã</span>
-            </h2>
-            <ul className="grid gap-1.5 md:grid-cols-2 xl:grid-cols-3">
-              {list.map((r) => {
-                const edge = r.status === 'done' ? 'border-l-emerald-500' : r.status === 'missing' ? 'border-l-amber-500' : 'border-l-ink-border';
-                const sizeSummary = r.groupSizes.length > 0
-                  ? `${r.groupSizes.slice(0, 2).join(', ')}${r.groupSizes.length > 2 ? ` +${r.groupSizes.length - 2}` : ''}`
-                  : null;
-                return (
-                  <li key={r.key} className={`min-w-0 rounded-xl border border-l-4 border-ink-border bg-white ${edge}`}>
-                    <button
-                      type="button"
-                      aria-haspopup="dialog"
-                      onClick={() => setOpenKey(r.key)}
-                      className={`flex min-h-14 w-full items-center gap-2 px-3 py-2 text-left ${focus}`}
-                    >
-                      <span className="min-w-0 flex-1">
-                        <span className="block break-all font-mono text-sm font-semibold text-ink-charcoal">{r.ref}</span>
-                        <span className="block truncate text-xs text-ink-muted">
-                          {r.tech} · {r.frames > 0 ? `${r.frames} khung` : 'chưa rõ số khung'}{sizeSummary ? ` · ${sizeSummary}` : ''}
-                        </span>
-                        {r.colorSets.some((s) => s.colors.length > 0) && (
-                          <span className="mt-0.5 flex flex-wrap gap-1">
-                            {r.colorSets.flatMap((s) => s.colors.map((color) => {
-                              const st = s.shots.find((x) => x.color === color)?.status ?? 'unknown';
-                              const tone = st === 'done' ? 'bg-emerald-50 text-emerald-900' : st === 'missing' ? 'bg-amber-50 text-amber-950' : 'bg-ink-well text-ink-charcoal';
-                              return (
-                                <span key={`${s.printId}-${color}`} className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold ${tone}`}>
-                                  {color} · {s.frames > 0 ? `${s.frames} khung` : '? khung'}{st === 'done' ? ' · đã chụp' : st === 'missing' ? ' · chưa' : ''}
-                                </span>
-                              );
-                            }))}
+        {days.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-ink-border px-4 py-8 text-center text-sm text-ink-muted">
+            {rows.length === 0 ? 'Chưa có mã nào trong lịch Kế hoạch 7 ngày tới' : filter === 'TODO' ? 'Tất cả mã trong tuần đã chụp' : 'Không có mã nào'}
+          </p>
+        ) : (
+          days.map(([day, list]) => {
+            const label = dayLabel(day);
+            return (
+              <div key={day} id={`week-day-${day}`} role="group" aria-label={`Cần ngày ${ddmm(day)}`} className="flex min-w-0 scroll-mt-20 flex-col gap-2">
+                <h3 className="flex items-baseline gap-2 border-b border-ink-border pb-2 text-sm">
+                  <span className={`font-semibold ${day === TODAY ? 'text-ink-cobalt' : 'text-ink-charcoal'}`}>{label ?? weekday(day)}</span>
+                  <span className="tabular-nums text-ink-muted">{label ? `${weekday(day)} ` : ''}{ddmm(day)}</span>
+                  <span className="ml-auto text-xs tabular-nums text-ink-muted">{list.length} mã</span>
+                </h3>
+                <ul className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                  {list.map((r) => {
+                    const sizeSummary = r.groupSizes.length > 0
+                      ? `${r.groupSizes.slice(0, 2).join(', ')}${r.groupSizes.length > 2 ? ` +${r.groupSizes.length - 2}` : ''}`
+                      : null;
+                    const chips = r.colorSets.flatMap((s) => s.colors.map((color) => ({
+                      id: `${s.printId}-${color}`, color, frames: s.frames,
+                      st: (s.shots.find((x) => x.color === color)?.status ?? 'unknown') as ShotStatus,
+                    })));
+                    return (
+                      <li key={r.key} className="min-w-0">
+                        <button
+                          type="button"
+                          aria-haspopup="dialog"
+                          onClick={() => setOpenKey(r.key)}
+                          className={`flex h-full w-full flex-col gap-2 rounded-xl border border-ink-border bg-white p-3 text-left transition-colors hover:border-slate-300 hover:bg-ink-paper ${focus}`}
+                        >
+                          <span className="flex w-full items-start gap-2">
+                            <span className="min-w-0 flex-1">
+                              <span className="block break-all text-sm font-semibold text-ink-charcoal">{r.ref}</span>
+                              <span className="mt-0.5 block truncate text-xs text-ink-muted">
+                                {r.tech} · {r.frames > 0 ? `${r.frames} khung` : 'chưa rõ số khung'}{sizeSummary ? ` · ${sizeSummary}` : ''}
+                              </span>
+                              {(() => {
+                                const rap = getRegisterFrame(registerFrames, r.ref);
+                                const need = !rap || rap.status === 'CHUA_CO';
+                                return (
+                                  <span className={`mt-0.5 block truncate text-xs ${need ? 'text-amber-900' : 'text-ink-muted'}`}>
+                                    {need ? 'Cần 1 khung rập' : registerFrameLabel(rap)}
+                                  </span>
+                                );
+                              })()}
+                            </span>
+                            <span className="flex shrink-0 items-center gap-1.5 pt-0.5 text-xs text-ink-charcoal">
+                              <span aria-hidden className={`size-2 rounded-[2px] ${dot[r.status]}`} />
+                              {statusText[r.status]}
+                            </span>
                           </span>
-                        )}
-                      </span>
-                      {r.status === 'done' ? (
-                        <span className="shrink-0 rounded-md bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-900">Đã chụp</span>
-                      ) : r.status === 'missing' ? (
-                        <span className="shrink-0 rounded-md bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">Chưa chụp</span>
-                      ) : (
-                        <span className="shrink-0 rounded-md bg-ink-well px-2 py-1 text-xs text-ink-charcoal">Chưa rõ</span>
-                      )}
-                      <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4 shrink-0 text-ink-muted">
-                        <path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ))
-      )}
+                          {chips.length > 0 && (
+                            <span className="flex flex-wrap gap-1">
+                              {chips.map((c) => (
+                                <span
+                                  key={c.id}
+                                  title={`${c.color}: ${statusText[c.st].toLowerCase()}`}
+                                  className="inline-flex items-center gap-1 rounded-md border border-ink-border px-1.5 py-0.5 text-xs tabular-nums text-ink-charcoal"
+                                >
+                                  <span aria-hidden className={`size-1.5 rounded-[2px] ${dot[c.st]}`} />
+                                  <span className="font-medium">{c.color}</span>
+                                  <span className="text-ink-muted">{c.frames > 0 ? c.frames : '?'}</span>
+                                  <span className="sr-only">khung, {statusText[c.st].toLowerCase()}</span>
+                                </span>
+                              ))}
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            );
+          })
+        )}
+      </section>
+
       {openKey && rows.find((r) => r.key === openKey) && (
         <WeekItemDialog
           item={rows.find((r) => r.key === openKey) as WeekItem}

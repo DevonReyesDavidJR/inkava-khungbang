@@ -59,10 +59,9 @@ export function getDataSourceInfo(): DataSourceInfo {
 export function getDefaultImportSourceUrls(): Record<'ke-hoach' | 'phong-bang' | 'phat-trien-mau', string> {
   return {
     'ke-hoach': 'https://kehoach.inkava.com.vn/api/public/khung-can-chup',
-    'phong-bang': ((import.meta.env.VITE_DEFAULT_PHONG_BANG_URL as string | undefined) ?? '').trim(),
-    'phat-trien-mau': (
-      ((import.meta.env.VITE_DEFAULT_MAU_URL as string | undefined) || (import.meta.env.VITE_SHAREPOINT_SAMPLE_URL as string | undefined)) ?? ''
-    ).trim(),
+    // Link SharePoint không đặt ở biến VITE_ (bị chép vào file JS công khai); server dùng SHAREPOINT_*_URL.
+    'phong-bang': '',
+    'phat-trien-mau': '',
   };
 }
 

@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { getSharePointSourceFile, handleSharePointFile } from './sharepoint.mjs';
+import { assertSharePointUrl, getSharePointSourceFile, handleSharePointFile } from './sharepoint.mjs';
 import { parseScreenRoomWorkbookData } from './screenRoomWorkbook.mjs';
 
 const PORT = Number(process.env.PORT || 8000);
@@ -13,10 +13,27 @@ const SECRET_FILE = path.join(DATA_DIR, '.session-secret');
 const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5 MB (supports full API sync payloads)
 const HASH_SALT = 'inkava-screenops-v1::';
 const MAX_FAILED_LOGINS = 5;
-const LOCKOUT_MS = 30_000;
+const LOCKOUT_STEPS_MS = [30_000, 120_000, 600_000, 1_800_000];
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
-const failedLoginsByIp = new Map();
+function recordAuthFailure(store, key) {
+  const prev = store.get(key) || { count: 0, strikes: 0, lockedUntil: 0 };
+  const nextCount = prev.count + 1;
+  if (nextCount >= MAX_FAILED_LOGINS) {
+    const strikes = Math.min(prev.strikes + 1, LOCKOUT_STEPS_MS.length);
+    const lockMs = LOCKOUT_STEPS_MS[strikes - 1];
+    store.set(key, { count: 0, strikes, lockedUntil: Date.now() + lockMs });
+    return { locked: true, waitSec: Math.ceil(lockMs / 1000) };
+  }
+  store.set(key, { count: nextCount, strikes: prev.strikes, lockedUntil: 0 });
+  return { locked: false, waitSec: 0 };
+}
+
+// Khóa theo tài khoản, không theo IP: IP lấy từ header X-Forwarded-For do người gửi tự đặt được.
+const failedLoginsByUser = new Map();
+// Mọi máy gọi cùng một URL trong 30 giây thì dùng chung một lần gọi API Kế hoạch (giới hạn 30 lần/phút cho cả khóa).
+const KEHOACH_CACHE_MS = 30_000;
+const kehoachCache = new Map();
 let sessionSecret = process.env.SESSION_SECRET || '';
 let db;
 
@@ -24,8 +41,23 @@ function sha256Hex(text) {
   return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
 }
 
-function hashPassword(username, rawPassword) {
+function legacyPasswordHash(username, rawPassword) {
   return sha256Hex(`${HASH_SALT}${String(username).trim().toLowerCase()}::${rawPassword}`);
+}
+
+// scrypt với muối riêng từng tài khoản; hash SHA-256 cũ vẫn đăng nhập được và được băm lại khi đăng nhập đúng.
+function hashPassword(_username, rawPassword) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  return `scrypt$${salt}$${crypto.scryptSync(String(rawPassword), salt, 32).toString('hex')}`;
+}
+
+function verifyPassword(account, rawPassword) {
+  const stored = String(account.passwordHash || '');
+  if (!stored.startsWith('scrypt$')) return legacyPasswordHash(account.username, rawPassword) === stored;
+  const [, salt, hex] = stored.split('$');
+  const expected = Buffer.from(hex || '', 'hex');
+  const actual = crypto.scryptSync(String(rawPassword), salt || '', 32);
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 }
 
 function nowVnLabel() {
@@ -77,6 +109,7 @@ function mapAccountRow(row) {
     role: row.role,
     active: Boolean(row.active),
     isRootAdmin: Boolean(row.is_root_admin),
+    tokenVersion: Number(row.token_version || 1),
     ...(customPermissions ? { customPermissions } : {}),
     createdAt: row.created_at,
     ...(row.last_login_at ? { lastLoginAt: row.last_login_at } : {}),
@@ -84,7 +117,7 @@ function mapAccountRow(row) {
 }
 
 function sanitizeAccountForClient(acc) {
-  const { passwordHash: _omit, ...safe } = acc;
+  const { passwordHash: _omit, tokenVersion: _tv, ...safe } = acc;
   return safe;
 }
 
@@ -101,6 +134,11 @@ function getAccountById(id) {
 function getAccountByUsername(username) {
   const row = db.prepare('SELECT * FROM user_accounts WHERE lower(username) = lower(?)').get(username);
   return mapAccountRow(row);
+}
+
+function getAppStateVersion() {
+  const row = db.prepare("SELECT version, updated_at FROM app_state WHERE key = 'main'").get();
+  return { version: row?.version || 0, updatedAt: row?.updated_at || null };
 }
 
 function getAppState() {
@@ -138,7 +176,70 @@ function getTableCounts() {
  * Mirrors all operational entities from state into normalized relational SQLite tables
  * inside a single ACID transaction so every API import and every user action is directly queryable in SQL.
  */
-function syncRelationalTables(state, nowIso) {
+// shortcut: server chỉ kiểm 3 việc duyệt (hủy NG, hủy OK, tăng ca); các sửa khác vẫn tin trình duyệt. Muốn chặn hết thì phải tách API theo thao tác.
+// Vai trò mặc định chép từ ROLE_PERMISSIONS (src/auth/permissions.ts): đổi ở đó thì đổi ở đây.
+const APPROVER_ROLES = {
+  canApproveNgDisposal: ['ADMIN'],
+  canApproveOkDisposal: ['ADMIN', 'PLANNER'],
+  canApproveOvertime: ['ADMIN', 'MANAGER'],
+};
+
+function accountCan(account, flag) {
+  if (account.role === 'ADMIN') return true;
+  const override = account.customPermissions?.[flag];
+  return typeof override === 'boolean' ? override : APPROVER_ROLES[flag].includes(account.role);
+}
+
+/** Trả bản ghi về như cũ nếu người lưu đổi trạng thái duyệt mà không có quyền. Sửa thẳng next; trả về số chỗ đã trả lại. */
+function revertUnauthorizedApprovals(prevState, next, account) {
+  let reverted = 0;
+  const prevDisposals = new Map((prevState?.disposals ?? []).map((d) => [d?.id, d]));
+  if (Array.isArray(next.disposals)) {
+    next.disposals = next.disposals.map((d) => {
+      const old = prevDisposals.get(d?.id);
+      if (!old) {
+        const pendingStatus = d?.condition === 'NG' ? 'CHO_DUYET_NG' : 'CHO_DUYET_OK';
+        if (d?.status === 'CHO_DUYET_NG' || d?.status === 'CHO_DUYET_OK') return d;
+        const flag = d?.condition === 'NG' ? 'canApproveNgDisposal' : 'canApproveOkDisposal';
+        if (accountCan(account, flag)) return d;
+        reverted += 1;
+        const { approvedBy: _a, approvedAt: _b, executedBy: _c, executedAt: _d, ...rest } = d;
+        return { ...rest, status: pendingStatus };
+      }
+      const flag = old.status === 'CHO_DUYET_NG' ? 'canApproveNgDisposal' : old.status === 'CHO_DUYET_OK' ? 'canApproveOkDisposal' : null;
+      if (!flag || d.status === old.status || accountCan(account, flag)) return d;
+      reverted += 1;
+      return old;
+    });
+  }
+  const prevDays = new Map((prevState?.days ?? []).map((d) => [d?.date, d]));
+  if (Array.isArray(next.days) && !accountCan(account, 'canApproveOvertime')) {
+    next.days = next.days.map((d) => {
+      const old = prevDays.get(d?.date);
+      if (!old) {
+        if (!d?.overtimeApproved) return d;
+        reverted += 1;
+        return { ...d, overtimeApproved: false };
+      }
+      if (Boolean(old.overtimeApproved) === Boolean(d?.overtimeApproved)) return d;
+      reverted += 1;
+      return { ...d, overtimeApproved: old.overtimeApproved };
+    });
+  }
+  return reverted;
+}
+
+// Link SharePoint cố định: lấy link đã đổi bằng mã PIN (lưu trên server) nếu có, không thì theo biến môi trường.
+const SHAREPOINT_LINK_ENV = { 'phong-bang': 'SHAREPOINT_PHONG_BANG_URL', 'phat-trien-mau': 'SHAREPOINT_MAU_URL' };
+const failedPinByUser = new Map();
+
+function getSharePointUrl(source) {
+  if (!SHAREPOINT_LINK_ENV[source]) return '';
+  const row = db.prepare('SELECT secret_value FROM server_secrets WHERE key_name = ?').get(`sharepoint-link:${source}`);
+  return row?.secret_value || process.env[SHAREPOINT_LINK_ENV[source]] || '';
+}
+
+function syncRelationalTables(state, nowIso, caller) {
   const demands = Array.isArray(state.demands) ? state.demands : [];
   const requests = Array.isArray(state.requests) ? state.requests : [];
   const disposals = Array.isArray(state.disposals) ? state.disposals : [];
@@ -225,14 +326,14 @@ function syncRelationalTables(state, nowIso) {
     );
   }
 
-  // Audit logs are append-only in DB (never deleted, retained permanently)
+  // Audit logs are append-only in DB; new rows always record the authenticated caller to prevent actor spoofing
   for (const log of auditLogs) {
     if (!log?.id) continue;
     upsertAudit.run(
       String(log.id),
       String(log.timestamp || nowVnLabel()),
-      String(log.actor || ''),
-      String(log.role || ''),
+      String(caller?.username || log.actor || ''),
+      String(caller?.role || log.role || ''),
       String(log.action || ''),
       String(log.entity || ''),
       String(log.detail || '')
@@ -267,6 +368,7 @@ async function initDatabase() {
       role TEXT NOT NULL,
       active INTEGER NOT NULL DEFAULT 1,
       is_root_admin INTEGER NOT NULL DEFAULT 0,
+      token_version INTEGER NOT NULL DEFAULT 1,
       custom_permissions_json TEXT,
       created_at TEXT NOT NULL,
       last_login_at TEXT
@@ -398,10 +500,20 @@ async function initDatabase() {
     CREATE INDEX IF NOT EXISTS idx_sync_time ON api_sync_records (synced_at);
   `);
 
+  try {
+    db.exec('ALTER TABLE user_accounts ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1');
+  } catch {
+    // Column already exists on upgraded databases
+  }
+
   const hasRoot = db.prepare('SELECT id FROM user_accounts WHERE is_root_admin = 1 LIMIT 1').get();
   if (!hasRoot) {
     const adminUser = (process.env.INITIAL_ADMIN_USER || 'inkava').trim();
-    const adminPass = process.env.INITIAL_ADMIN_PASS || 'inkava';
+    let adminPass = process.env.INITIAL_ADMIN_PASS || '';
+    if (!adminPass) {
+      adminPass = crypto.randomBytes(9).toString('base64url');
+      console.log(`[inkava-screen-ops-api] Chưa đặt INITIAL_ADMIN_PASS: mật khẩu admin "${adminUser}" lần đầu là ${adminPass} (đổi ngay sau khi đăng nhập).`);
+    }
     db.prepare(`
       INSERT OR REPLACE INTO user_accounts
       (id, username, password_hash, display_name, department, role, active, is_root_admin, custom_permissions_json, created_at, last_login_at)
@@ -430,6 +542,7 @@ function signToken(account) {
     sub: account.id,
     username: account.username,
     role: account.role,
+    tv: Number(account.tokenVersion || 1),
     exp: Date.now() + TOKEN_TTL_MS,
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
@@ -458,12 +571,6 @@ function getBearerToken(req) {
   const auth = req.headers.authorization || '';
   if (auth.startsWith('Bearer ')) return auth.slice(7).trim();
   return null;
-}
-
-function getClientIp(req) {
-  const xff = req.headers['x-forwarded-for'];
-  if (typeof xff === 'string' && xff.trim()) return xff.split(',')[0].trim();
-  return req.socket?.remoteAddress || 'unknown';
 }
 
 function sendJson(res, status, body) {
@@ -506,6 +613,7 @@ function authenticateRequest(req) {
   if (!payload) return null;
   const account = getAccountById(payload.sub);
   if (!account || !account.active) return null;
+  if (payload.tv !== account.tokenVersion) return null;
   return account;
 }
 
@@ -520,7 +628,11 @@ const server = http.createServer(async (req, res) => {
       : pathname;
 
     if (route === '/health' && method === 'GET') {
-      const st = getAppState();
+      const caller = authenticateRequest(req);
+      if (caller?.role !== 'ADMIN') {
+        return sendJson(res, 200, { ok: true });
+      }
+      const st = getAppStateVersion();
       return sendJson(res, 200, {
         ok: true,
         database: 'sqlite',
@@ -533,9 +645,16 @@ const server = http.createServer(async (req, res) => {
 
     // Login
     if (route === '/auth/login' && method === 'POST') {
-      const ip = getClientIp(req);
+      const body = await readBody(req);
+      const username = String(body.username || '').trim();
+      const password = String(body.password || '');
+      if (!username || !password) {
+        return sendJson(res, 400, { ok: false, error: 'Vui lòng nhập đầy đủ mã nhân viên và mật khẩu.' });
+      }
+
+      const lockKey = username.toLowerCase();
       const now = Date.now();
-      const guard = failedLoginsByIp.get(ip) || { count: 0, lockedUntil: 0 };
+      const guard = failedLoginsByUser.get(lockKey) || { count: 0, lockedUntil: 0 };
       if (guard.lockedUntil > now) {
         const waitSec = Math.ceil((guard.lockedUntil - now) / 1000);
         return sendJson(res, 429, {
@@ -544,27 +663,20 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
-      const body = await readBody(req);
-      const username = String(body.username || '').trim();
-      const password = String(body.password || '');
-      if (!username || !password) {
-        return sendJson(res, 400, { ok: false, error: 'Vui lòng nhập đầy đủ mã nhân viên và mật khẩu.' });
-      }
-
+      const account = getAccountByUsername(username);
       const recordFail = () => {
-        const nextCount = guard.count + 1;
-        if (nextCount >= MAX_FAILED_LOGINS) {
-          failedLoginsByIp.set(ip, { count: 0, lockedUntil: Date.now() + LOCKOUT_MS });
+        // Chỉ đếm tài khoản có thật, để tên bịa không làm bảng đếm phình ra.
+        if (!account) return sendJson(res, 401, { ok: false, error: 'Mã nhân viên hoặc mật khẩu không đúng.' });
+        const { locked, waitSec } = recordAuthFailure(failedLoginsByUser, lockKey);
+        if (locked) {
           return sendJson(res, 429, {
             ok: false,
-            error: `Nhập sai quá ${MAX_FAILED_LOGINS} lần. Tạm khóa đăng nhập trong ${LOCKOUT_MS / 1000} giây.`,
+            error: `Nhập sai quá ${MAX_FAILED_LOGINS} lần. Tạm khóa đăng nhập trong ${waitSec} giây.`,
           });
         }
-        failedLoginsByIp.set(ip, { count: nextCount, lockedUntil: 0 });
         return sendJson(res, 401, { ok: false, error: 'Mã nhân viên hoặc mật khẩu không đúng.' });
       };
 
-      const account = getAccountByUsername(username);
       if (!account) return recordFail();
       if (!account.active) {
         return sendJson(res, 403, {
@@ -572,11 +684,14 @@ const server = http.createServer(async (req, res) => {
           error: 'Tài khoản này đã bị Admin tạm khóa. Liên hệ quản trị hệ thống.',
         });
       }
-      if (hashPassword(account.username, password) !== account.passwordHash) {
+      if (!verifyPassword(account, password)) {
         return recordFail();
       }
 
-      failedLoginsByIp.delete(ip);
+      failedLoginsByUser.delete(lockKey);
+      if (!account.passwordHash.startsWith('scrypt$')) {
+        db.prepare('UPDATE user_accounts SET password_hash = ? WHERE id = ?').run(hashPassword(account.username, password), account.id);
+      }
       const loginTime = nowVnLabel();
       db.prepare('UPDATE user_accounts SET last_login_at = ? WHERE id = ?').run(loginTime, account.id);
       account.lastLoginAt = loginTime;
@@ -596,6 +711,14 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, user: sanitizeAccountForClient(account) });
     }
 
+    // Logout (revokes current and other tokens for this account)
+    if (route === '/auth/logout' && method === 'POST') {
+      const account = authenticateRequest(req);
+      if (!account) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
+      db.prepare('UPDATE user_accounts SET token_version = token_version + 1 WHERE id = ?').run(account.id);
+      return sendJson(res, 200, { ok: true });
+    }
+
     // Change own password
     if (route === '/auth/password' && method === 'PATCH') {
       const account = authenticateRequest(req);
@@ -606,14 +729,15 @@ const server = http.createServer(async (req, res) => {
       if (newPassword.length < 4) {
         return sendJson(res, 400, { ok: false, error: 'Mật khẩu mới cần tối thiểu 4 ký tự.' });
       }
-      if (hashPassword(account.username, oldPassword) !== account.passwordHash) {
+      if (!verifyPassword(account, oldPassword)) {
         return sendJson(res, 400, { ok: false, error: 'Mật khẩu hiện tại không đúng.' });
       }
-      db.prepare('UPDATE user_accounts SET password_hash = ? WHERE id = ?').run(
+      db.prepare('UPDATE user_accounts SET password_hash = ?, token_version = token_version + 1 WHERE id = ?').run(
         hashPassword(account.username, newPassword),
         account.id
       );
-      return sendJson(res, 200, { ok: true });
+      const refreshed = getAccountById(account.id);
+      return sendJson(res, 200, { ok: true, token: signToken(refreshed) });
     }
 
     // Admin: list accounts
@@ -694,7 +818,7 @@ const server = http.createServer(async (req, res) => {
         if (newPassword.length < 4) {
           return sendJson(res, 400, { ok: false, error: 'Mật khẩu mới cần tối thiểu 4 ký tự.' });
         }
-        db.prepare('UPDATE user_accounts SET password_hash = ? WHERE id = ?').run(
+        db.prepare('UPDATE user_accounts SET password_hash = ?, token_version = token_version + 1 WHERE id = ?').run(
           hashPassword(target.username, newPassword),
           target.id
         );
@@ -705,7 +829,7 @@ const server = http.createServer(async (req, res) => {
         if (target.isRootAdmin) {
           return sendJson(res, 400, { ok: false, error: 'Không thể khóa tài khoản Admin gốc.' });
         }
-        db.prepare('UPDATE user_accounts SET active = ? WHERE id = ?').run(target.active ? 0 : 1, target.id);
+        db.prepare('UPDATE user_accounts SET active = ?, token_version = token_version + 1 WHERE id = ?').run(target.active ? 0 : 1, target.id);
         return sendJson(res, 200, { ok: true, accounts: getAllAccounts().map(sanitizeAccountForClient) });
       }
 
@@ -777,7 +901,7 @@ const server = http.createServer(async (req, res) => {
       const caller = authenticateRequest(req);
       if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
       const rows = db
-        .prepare('SELECT id, source, ref_code, season, sync_run, item_count, imported_by, synced_at FROM api_sync_records ORDER BY synced_at DESC LIMIT 100')
+        .prepare('SELECT id, source, ref_code, season, sync_run, item_count, imported_by, synced_at FROM api_sync_records ORDER BY rowid DESC LIMIT 100')
         .all();
       return sendJson(res, 200, { ok: true, records: rows });
     }
@@ -921,11 +1045,55 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    // Đổi link SharePoint cố định bằng mã PIN (SHAREPOINT_LINK_PIN). Link trống = dùng lại link mặc định của server.
+    if (route === '/sharepoint/source-link' && method === 'PUT') {
+      const caller = authenticateRequest(req);
+      if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
+      if (caller.role !== 'ADMIN') {
+        return sendJson(res, 403, { ok: false, error: 'Chỉ Admin mới có quyền đổi link SharePoint.' });
+      }
+      const body = await readBody(req);
+      const source = String(body?.source || '');
+      if (!SHAREPOINT_LINK_ENV[source]) return sendJson(res, 400, { ok: false, error: 'Nguồn không hợp lệ.' });
+      const pin = String(process.env.SHAREPOINT_LINK_PIN || '');
+      if (!pin) return sendJson(res, 403, { ok: false, error: 'Server chưa đặt mã PIN đổi link (SHAREPOINT_LINK_PIN).' });
+      const guard = failedPinByUser.get(caller.id) || { count: 0, strikes: 0, lockedUntil: 0 };
+      if (guard.lockedUntil > Date.now()) {
+        return sendJson(res, 429, { ok: false, error: `Nhập sai mã PIN quá ${MAX_FAILED_LOGINS} lần. Thử lại sau ${Math.ceil((guard.lockedUntil - Date.now()) / 1000)} giây.` });
+      }
+      const given = crypto.createHash('sha256').update(String(body?.pin ?? '')).digest();
+      const expected = crypto.createHash('sha256').update(pin).digest();
+      if (!crypto.timingSafeEqual(given, expected)) {
+        const { locked, waitSec } = recordAuthFailure(failedPinByUser, caller.id);
+        if (locked) {
+          return sendJson(res, 429, { ok: false, error: `Nhập sai mã PIN quá ${MAX_FAILED_LOGINS} lần. Tạm khóa trong ${waitSec} giây.` });
+        }
+        return sendJson(res, 403, { ok: false, error: 'Mã PIN không đúng.' });
+      }
+      failedPinByUser.delete(caller.id);
+      const url = String(body?.url || '').trim();
+      const keyName = `sharepoint-link:${source}`;
+      if (url) {
+        try {
+          assertSharePointUrl(url);
+        } catch (err) {
+          return sendJson(res, 400, { ok: false, error: err.message });
+        }
+        db.prepare(`
+          INSERT OR REPLACE INTO server_secrets (key_name, secret_value, header_mode, updated_at, updated_by)
+          VALUES (?, ?, 'link', ?, ?)
+        `).run(keyName, url, nowVnLabel(), caller.username);
+      } else {
+        db.prepare('DELETE FROM server_secrets WHERE key_name = ?').run(keyName);
+      }
+      return sendJson(res, 200, { ok: true, configured: Boolean(getSharePointUrl(source)), custom: Boolean(url) });
+    }
+
     if (route === '/sharepoint/source-file' && method === 'POST') {
       const caller = authenticateRequest(req);
       if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
       if (caller.role !== 'ADMIN') return sendJson(res, 403, { ok: false, error: 'Chỉ Admin mới có quyền đồng bộ file SharePoint.' });
-      return await handleSharePointFile(req, res);
+      return await handleSharePointFile(req, res, getSharePointUrl);
     }
 
     // Ép server đọc lại file Phòng Bảng ngay (nút "Đồng bộ ngay"); giãn tối thiểu 60 giây để tránh bị SharePoint chặn.
@@ -1108,6 +1276,12 @@ const server = http.createServer(async (req, res) => {
         }
       }
 
+      const cacheKey = upstreamUrl.toString();
+      const cached = kehoachCache.get(cacheKey);
+      if (cached && Date.now() - cached.at < KEHOACH_CACHE_MS) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        return res.end(cached.text);
+      }
       try {
         const upstreamResp = await fetch(upstreamUrl.toString(), {
           method: 'GET',
@@ -1115,6 +1289,10 @@ const server = http.createServer(async (req, res) => {
           signal: AbortSignal.timeout(15_000),
         });
         const text = await upstreamResp.text();
+        if (upstreamResp.ok) {
+          if (kehoachCache.size >= 300) kehoachCache.clear();
+          kehoachCache.set(cacheKey, { at: Date.now(), text });
+        }
         res.writeHead(upstreamResp.status, {
           'Content-Type': 'application/json; charset=utf-8',
           'Cache-Control': 'no-store',
@@ -1134,6 +1312,12 @@ const server = http.createServer(async (req, res) => {
     if (route === '/state' && method === 'GET') {
       const caller = authenticateRequest(req);
       if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
+      // Máy đã có đúng phiên bản này thì không gửi lại cả khối dữ liệu (khoảng 1,4 MB).
+      const known = url.searchParams.get('v');
+      const current = getAppStateVersion();
+      if (known !== null && Number(known) === current.version) {
+        return sendJson(res, 200, { ok: true, version: current.version, updatedAt: current.updatedAt, unchanged: true });
+      }
       const st = getAppState();
       const safeState = st.state && typeof st.state === 'object' ? { ...st.state } : st.state;
       if (safeState && 'importApiKeys' in safeState) delete safeState.importApiKeys;
@@ -1159,6 +1343,7 @@ const server = http.createServer(async (req, res) => {
       delete sanitizedState.importApiKeys;
 
       const prev = getAppState();
+      const reverted = revertUnauthorizedApprovals(prev.state, sanitizedState, caller);
       const baseVersion = Number.isInteger(body.baseVersion) ? body.baseVersion : null;
       if (baseVersion !== null && baseVersion !== prev.version) {
         return sendJson(res, 409, {
@@ -1180,7 +1365,7 @@ const server = http.createServer(async (req, res) => {
           WHERE key = 'main'
         `).run(nextVersion, nowIso, caller.username, payloadJson);
 
-        syncRelationalTables(body.state, nowIso);
+        syncRelationalTables(sanitizedState, nowIso, caller);
 
         db.prepare(`
           INSERT OR REPLACE INTO state_backups (day_key, version, updated_at, payload_json)
@@ -1198,6 +1383,7 @@ const server = http.createServer(async (req, res) => {
         version: nextVersion,
         updatedAt: nowIso,
         counts: getTableCounts(),
+        ...(reverted ? { reverted } : {}),
       });
     }
 
@@ -1234,7 +1420,7 @@ function storeScreenRoomPlan(sourceName, rows) {
 // Tự đọc file Phòng Bảng trên SharePoint theo chu kỳ. Lỗi thì giữ bản cũ và ghi lại lý do.
 let screenRoomSyncing = false;
 async function syncScreenRoomPlanFromSharePoint() {
-  const url = process.env.SHAREPOINT_PHONG_BANG_URL ?? '';
+  const url = getSharePointUrl('phong-bang');
   if (!url) return 'Server chưa cấu hình link SharePoint Phòng Bảng.';
   if (screenRoomSyncing) return 'Server đang đọc file, vui lòng đợi.';
   screenRoomSyncing = true;
@@ -1258,7 +1444,7 @@ async function syncScreenRoomPlanFromSharePoint() {
 // File đề nghị khung bảng mẫu (Phòng Mẫu): server tải về và giữ bản mới nhất; trình duyệt tự đọc và nạp vào kế hoạch mẫu.
 let sampleSyncing = false;
 async function syncSampleFileFromSharePoint() {
-  const url = process.env.SHAREPOINT_MAU_URL ?? '';
+  const url = getSharePointUrl('phat-trien-mau');
   if (!url || sampleSyncing) return;
   sampleSyncing = true;
   try {
@@ -1278,14 +1464,13 @@ async function syncSampleFileFromSharePoint() {
 
 function startScreenRoomSync() {
   const minutes = Math.max(1, Number(process.env.SCREEN_ROOM_SYNC_MINUTES) || 60);
-  if (process.env.SHAREPOINT_PHONG_BANG_URL) {
-    void syncScreenRoomPlanFromSharePoint();
-    setInterval(() => void syncScreenRoomPlanFromSharePoint(), minutes * 60_000).unref();
-  }
-  if (process.env.SHAREPOINT_MAU_URL) {
+  // Luôn hẹn giờ: link có thể được đặt sau bằng mã PIN; chưa có link thì hàm đồng bộ tự bỏ qua.
+  const run = () => {
+    if (getSharePointUrl('phong-bang')) void syncScreenRoomPlanFromSharePoint();
     void syncSampleFileFromSharePoint();
-    setInterval(() => void syncSampleFileFromSharePoint(), minutes * 60_000).unref();
-  }
+  };
+  run();
+  setInterval(run, minutes * 60_000).unref();
 }
 
 initDatabase()

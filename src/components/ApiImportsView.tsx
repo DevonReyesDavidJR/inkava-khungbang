@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { ArrowSquareOut, ArrowsClockwise, Key, Eye, EyeSlash, Trash, CheckCircle } from '@phosphor-icons/react';
 import { getDataSourceInfo } from '../services/dataAdapter';
+import { isServerApiMode, serverApiRequest } from '../services/serverSync';
 import { fetchKhungCanChupRawJson, KEHOACH_CAN_CHUP_URL } from '../services/kehoachApi';
 import { fetchSharePointFile, normalizeSharePointImportUrl, SHAREPOINT_TIMEOUT_MS } from '../services/sharePointFileApi';
 import { saveScreenRoomPlan } from '../services/screenRoomPlan';
@@ -17,6 +18,7 @@ import { useKhungBan } from '../store/useKhungBanStore';
 import type { ImportSource } from '../types/khungban';
 import { SampleFileImport } from './SampleFileImport';
 import { FeatureIcon } from './FeatureIcon';
+import { PageHeader } from './PageHeader';
 
 function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: () => void }) {
   const [status, setStatus] = useState<ServerApiKeyStatus>({
@@ -97,12 +99,12 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
           </div>
         </div>
         {status.configured ? (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-900">
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-900">
             <CheckCircle size={13} weight="fill" aria-hidden="true" />
             Đã khóa · {status.maskedKey}
           </span>
         ) : (
-          <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
+          <span className="shrink-0 rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
             Chưa gắn khóa API
           </span>
         )}
@@ -112,7 +114,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
       <form onSubmit={(e) => void handleSaveKey(e)} className="space-y-3 rounded-lg border border-ink-border bg-ink-paper/50 p-3.5">
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[1fr_210px]">
           <div>
-            <label htmlFor="api-key-input" className="mb-1 block text-xs font-semibold text-ink-charcoal">
+            <label htmlFor="api-key-input" className="mb-1 block text-xs font-medium text-ink-charcoal">
               Nhập khóa API Key mới (Kế Hoạch)
             </label>
             <div className="relative flex items-center">
@@ -127,27 +129,27 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
                 placeholder={status.configured ? 'Đã lưu khóa trên server - nhập khóa mới nếu cần thay đổi...' : 'Dán API Key vào đây (vd: ink_...)'}
                 autoComplete="off"
                 spellCheck={false}
-                className="h-10 w-full rounded-lg border border-ink-border bg-white pl-3 pr-10 font-mono text-xs text-ink-charcoal"
+                className="h-9 w-full rounded-lg border border-ink-border bg-white pl-3 pr-10 tabular-nums text-xs text-ink-charcoal"
               />
               <button
                 type="button"
                 aria-label={showKey ? 'Ẩn khóa API' : 'Hiện khóa API'}
                 onClick={() => setShowKey((v) => !v)}
-                className="absolute right-2 rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-ink-charcoal"
+                className="absolute right-2 rounded-md p-1 text-ink-muted hover:bg-slate-100 hover:text-ink-charcoal"
               >
                 {showKey ? <EyeSlash size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
               </button>
             </div>
           </div>
           <div>
-            <label htmlFor="api-key-mode" className="mb-1 block text-xs font-semibold text-ink-charcoal">
+            <label htmlFor="api-key-mode" className="mb-1 block text-xs font-medium text-ink-charcoal">
               Cách gửi khóa (server-to-server)
             </label>
             <select
               id="api-key-mode"
               value={headerMode}
               onChange={(e) => setHeaderMode(e.target.value as ApiKeyHeaderMode)}
-              className="h-10 w-full rounded-lg border border-ink-border bg-white px-2.5 font-mono text-xs font-semibold text-ink-charcoal"
+              className="h-9 w-full rounded-lg border border-ink-border bg-white px-2.5 tabular-nums text-xs font-medium text-ink-charcoal"
             >
               <option value="X-API-Key">Header: X-Api-Key</option>
               <option value="Authorization-Bearer">Header: Bearer Token</option>
@@ -157,7 +159,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-[11px] text-ink-muted">
+          <div className="text-xs text-ink-muted">
             {status.updatedAt ? `Nguồn hiện tại: ${status.updatedAt}` : 'Chỉ Admin có quyền thay đổi khóa API trên server.'}
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -166,7 +168,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
                 type="button"
                 disabled={saving}
                 onClick={() => void handleRemoveKey()}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-45"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-45"
               >
                 <Trash size={14} aria-hidden="true" />
                 Xóa khóa
@@ -175,7 +177,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
             <button
               type="submit"
               disabled={saving || !draftKey.trim()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-ink-cobalt px-4 text-xs font-semibold text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-ink-cobalt px-4 text-xs font-medium text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
             >
               <Key size={14} weight="bold" aria-hidden="true" />
               {saving ? 'Đang lưu...' : 'Lưu khóa lên server'}
@@ -186,7 +188,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
         {feedback && (
           <p
             role={feedback.error ? 'alert' : 'status'}
-            className={`text-xs font-semibold ${feedback.error ? 'text-red-700' : 'text-emerald-800'}`}
+            className={`text-xs font-medium ${feedback.error ? 'text-red-700' : 'text-emerald-800'}`}
           >
             {feedback.message}
           </p>
@@ -197,6 +199,111 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
 }
 
 const sourceLinkClass = 'inline-flex min-h-10 items-center gap-2 rounded-lg border border-ink-border bg-white px-3 text-xs font-semibold text-ink-cobalt hover:border-ink-cobalt hover:bg-ink-cobalt-soft';
+
+/** Link cố định trên server; nhập đúng mã PIN (SHAREPOINT_LINK_PIN) mới đổi được. Link không gửi về trình duyệt. */
+function PinLinkEditor({ source, label, disabled }: { source: Exclude<ImportSource, 'ke-hoach'>; label: string; disabled: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [url, setUrl] = useState('');
+  const [pin, setPin] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<{ error: boolean; message: string } | null>(null);
+  const urlId = useId();
+  const pinId = useId();
+
+  const save = async (nextUrl: string) => {
+    const normalized = nextUrl ? normalizeSharePointImportUrl(nextUrl, source) : '';
+    if (normalized === null || (nextUrl && !normalized)) {
+      setFeedback({ error: true, message: 'Dùng link HTTPS SharePoint hợp lệ.' });
+      return;
+    }
+    setSaving(true);
+    setFeedback(null);
+    const res = await serverApiRequest<{ custom: boolean }>('/sharepoint/source-link', {
+      method: 'PUT',
+      body: { source, url: normalized, pin },
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setFeedback({ error: true, message: res.error || 'Không đổi được link.' });
+      return;
+    }
+    setPin('');
+    setUrl('');
+    setOpen(false);
+    setFeedback({ error: false, message: res.data?.custom ? 'Đã đổi link. Bấm Đồng bộ ngay để đọc file mới.' : 'Đã dùng lại link mặc định của server.' });
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-xs text-ink-muted">Link cố định theo cấu hình server.</p>
+        <button
+          type="button"
+          disabled={disabled || saving}
+          aria-expanded={open}
+          onClick={() => {
+            setOpen((v) => !v);
+            setFeedback(null);
+          }}
+          className="min-h-9 rounded-lg border border-ink-border bg-white px-3 text-xs font-medium text-ink-charcoal hover:bg-ink-well disabled:opacity-45"
+        >
+          {open ? 'Đóng' : 'Đổi link (cần mã PIN)'} <span className="sr-only">{label}</span>
+        </button>
+      </div>
+      {open && (
+        <div className="flex flex-wrap items-end gap-2 rounded-lg border border-ink-border bg-white p-2.5">
+          <label htmlFor={urlId} className="w-full text-xs font-medium text-ink-charcoal sm:w-auto sm:flex-1">
+            Link mới
+            <input
+              id={urlId}
+              type="text"
+              inputMode="url"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://...sharepoint.com/..."
+              autoComplete="off"
+              spellCheck={false}
+              className="mt-1 h-9 w-full min-w-0 rounded-lg border border-ink-border bg-white px-3 text-sm"
+            />
+          </label>
+          <label htmlFor={pinId} className="text-xs font-medium text-ink-charcoal">
+            Mã PIN
+            <input
+              id={pinId}
+              type="password"
+              inputMode="numeric"
+              value={pin}
+              onChange={(e) => setPin(e.target.value)}
+              autoComplete="off"
+              className="mt-1 block h-9 w-28 rounded-lg border border-ink-border bg-white px-3 text-sm"
+            />
+          </label>
+          <button
+            type="button"
+            disabled={saving || !pin || !url.trim()}
+            onClick={() => void save(url.trim())}
+            className="min-h-9 rounded-lg bg-ink-cobalt px-3.5 text-xs font-medium text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
+          >
+            {saving ? 'Đang lưu...' : 'Lưu link'}
+          </button>
+          <button
+            type="button"
+            disabled={saving || !pin}
+            onClick={() => void save('')}
+            className="min-h-9 rounded-lg border border-ink-border bg-white px-3 text-xs font-medium text-ink-charcoal hover:bg-ink-well disabled:opacity-45"
+          >
+            Dùng link mặc định
+          </button>
+        </div>
+      )}
+      {feedback && (
+        <p role={feedback.error ? 'alert' : 'status'} className={`text-xs ${feedback.error ? 'text-red-800' : 'text-emerald-800'}`}>
+          {feedback.message}
+        </p>
+      )}
+    </div>
+  );
+}
 
 function SharePointLinkInput({
   source,
@@ -216,7 +323,9 @@ function SharePointLinkInput({
   useServerDefault?: boolean;
 }) {
   const { importSourceUrls, saveImportSourceUrl } = useKhungBan();
-  const savedUrl = importSourceUrls?.[source] ?? initialUrl;
+  // Chế độ server: link cố định theo cấu hình server, không sửa trên app.
+  const fixed = isServerApiMode();
+  const savedUrl = fixed ? '' : importSourceUrls?.[source] ?? initialUrl;
   const [draft, setDraft] = useState<string | null>(null);
   const [localSyncing, setLocalSyncing] = useState(false);
   const [feedback, setFeedback] = useState<{ error: boolean; message: string } | null>(null);
@@ -244,11 +353,11 @@ function SharePointLinkInput({
 
   const handleSyncClick = async () => {
     const candidate = normalizeSharePointImportUrl(draftUrl, source);
-    if (candidate === null || (!candidate && !useServerDefault)) {
+    if (candidate === null || (!candidate && !useServerDefault && !fixed)) {
       setFeedback({ error: true, message: 'Vui lòng gắn link SharePoint hợp lệ trước khi đồng bộ.' });
       return;
     }
-    if (candidate !== savedUrl) {
+    if (!fixed && candidate !== savedUrl) {
       saveImportSourceUrl(source, candidate);
     }
     setDraft(null);
@@ -269,11 +378,12 @@ function SharePointLinkInput({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-2.5 rounded-lg border border-ink-border bg-ink-paper p-3">
-      <label htmlFor={inputId} className="block text-xs font-semibold text-ink-charcoal">
+      <label htmlFor={fixed ? undefined : inputId} className="block text-xs font-medium text-ink-charcoal">
         Link SharePoint <span className="sr-only">{label}</span>
       </label>
+      {fixed && <PinLinkEditor source={source} label={label} disabled={isBusy} />}
       <div className="flex flex-wrap items-center gap-2">
-        <input
+        {!fixed && <input
           id={inputId}
           type="text"
           inputMode="url"
@@ -288,20 +398,20 @@ function SharePointLinkInput({
           spellCheck={false}
           aria-invalid={feedback?.error || undefined}
           aria-describedby={feedback ? `${inputId}-feedback` : undefined}
-          className="h-10 w-full min-w-0 rounded-lg border border-ink-border bg-white px-3 font-mono text-sm sm:w-auto sm:flex-1"
-        />
-        <button
+          className="h-9 w-full min-w-0 rounded-lg border border-ink-border bg-white px-3 tabular-nums text-sm sm:w-auto sm:flex-1"
+        />}
+        {!fixed && <button
           type="submit"
           disabled={isBusy || draftUrl === savedUrl}
-          className="min-h-10 rounded-lg border border-ink-border bg-white px-4 text-xs font-semibold text-ink-charcoal hover:bg-ink-well disabled:opacity-45"
+          className="min-h-9 rounded-lg border border-ink-border bg-white px-4 text-xs font-medium text-ink-charcoal hover:bg-ink-well disabled:opacity-45"
         >
           Lưu <span className="sr-only">link SharePoint {label}</span>
-        </button>
+        </button>}
         <button
           type="button"
-          disabled={isBusy || (!useServerDefault && !draftUrl.trim())}
+          disabled={isBusy || (!useServerDefault && !fixed && !draftUrl.trim())}
           onClick={() => void handleSyncClick()}
-          className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-3.5 text-xs font-semibold text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
+          className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-3.5 text-xs font-medium text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
         >
           <ArrowsClockwise size={15} className={isBusy ? 'animate-spin' : ''} aria-hidden="true" />
           {isBusy ? 'Đang đồng bộ...' : 'Đồng bộ ngay'}
@@ -313,7 +423,7 @@ function SharePointLinkInput({
           </a>
         )}
         {savedUrl && (
-          <button type="button" disabled={isBusy} onClick={() => applyLink('')} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-ink-border bg-white px-3 text-xs font-semibold text-red-800 hover:border-red-300 hover:bg-red-50 disabled:opacity-45">
+          <button type="button" disabled={isBusy} onClick={() => applyLink('')} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-ink-border bg-white px-3 text-xs font-medium text-red-800 hover:border-red-300 hover:bg-red-50 disabled:opacity-45">
             Xóa link <span className="sr-only">SharePoint {label}</span>
           </button>
         )}
@@ -374,10 +484,7 @@ export function ApiImportsView() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-3">
-        <FeatureIcon name="api" />
-        <h1 className="text-2xl font-semibold tracking-tight text-ink-charcoal">API &amp; nhập dữ liệu</h1>
-      </div>
+      <PageHeader icon="api" title="Kết nối API" />
 
       {/* API Key Management */}
       <ApiKeyManagerSection onKeySavedForKehoach={() => void triggerRealtimeSync()} />
@@ -392,7 +499,7 @@ export function ApiImportsView() {
             </h2>
             <p className="text-xs text-ink-muted">
               Mặc định đọc toàn bộ dữ liệu và nạp vào CSDL từ:{' '}
-              <code className="break-all font-mono font-semibold text-ink-cobalt">
+              <code className="break-all tabular-nums font-semibold text-ink-cobalt">
                 {KEHOACH_CAN_CHUP_URL}
               </code>
             </p>
@@ -410,7 +517,7 @@ export function ApiImportsView() {
               type="button"
               disabled={realtimeSync.loading}
               onClick={() => void triggerRealtimeSync()}
-              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-3.5 text-xs font-semibold text-white hover:bg-ink-cobalt-hover disabled:opacity-55"
+              className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-3.5 text-xs font-medium text-white hover:bg-ink-cobalt-hover disabled:opacity-55"
             >
               <ArrowsClockwise size={15} className={realtimeSync.loading ? 'animate-spin' : ''} aria-hidden="true" />
               {realtimeSync.loading ? 'Đang đồng bộ...' : 'Đồng bộ ngay'}
@@ -419,36 +526,36 @@ export function ApiImportsView() {
         </div>
 
         {jsonError && (
-          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
+          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800">
             {jsonError}
           </p>
         )}
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           <div className="rounded-lg border border-ink-border bg-ink-paper px-3 py-2">
-            <div className="text-[11px] text-ink-muted">Phiên bản dữ liệu</div>
-            <div className="font-mono text-sm font-semibold text-ink-charcoal">
+            <div className="text-xs text-ink-muted">Phiên bản dữ liệu</div>
+            <div className="tabular-nums text-sm font-semibold text-ink-charcoal">
               {realtimeSync.datasetVersion ? `v${realtimeSync.datasetVersion} (#${realtimeSync.syncRun ?? 0})` : 'Chưa đồng bộ'}
             </div>
           </div>
           <div className="rounded-lg border border-ink-border bg-ink-paper px-3 py-2">
-            <div className="text-[11px] text-ink-muted">Khoảng ngày API</div>
-            <div className="font-mono text-xs font-semibold text-ink-charcoal">
+            <div className="text-xs text-ink-muted">Khoảng ngày API</div>
+            <div className="tabular-nums text-xs font-medium text-ink-charcoal">
               {realtimeSync.from && realtimeSync.to
                 ? `${formatVnDateFull(realtimeSync.from)} - ${formatVnDateFull(realtimeSync.to)}`
                 : 'Toàn bộ mặc định'}
             </div>
           </div>
           <div className="rounded-lg border border-ink-border bg-ink-paper px-3 py-2">
-            <div className="text-[11px] text-ink-muted">Tổng khung / Chưa chụp</div>
-            <div className="font-mono text-sm font-semibold text-ink-cobalt tabular-nums">
+            <div className="text-xs text-ink-muted">Tổng khung / Chưa chụp</div>
+            <div className="text-sm font-semibold text-ink-cobalt tabular-nums">
               {realtimeSync.totalItems} <span className="text-xs font-normal text-ink-muted">/</span>{' '}
               <span className="text-amber-800">{realtimeSync.chuaCount} chưa</span>
             </div>
           </div>
           <div className="rounded-lg border border-ink-border bg-ink-paper px-3 py-2">
-            <div className="text-[11px] text-ink-muted">Cập nhật gần nhất</div>
-            <div className="font-mono text-xs font-semibold text-emerald-800">
+            <div className="text-xs text-ink-muted">Cập nhật gần nhất</div>
+            <div className="tabular-nums text-xs font-medium text-emerald-800">
               {realtimeSync.lastSyncAt ? realtimeSync.lastSyncAt : 'Đang chờ...'}
             </div>
           </div>
@@ -461,7 +568,7 @@ export function ApiImportsView() {
         )}
 
         {realtimeSync.error && (
-          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
+          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800">
             {realtimeSync.error}
           </p>
         )}

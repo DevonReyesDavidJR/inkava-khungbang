@@ -1,28 +1,34 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter V", "InterVariable", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "Inter V", "InterVariable", "Inter", system-ui, -apple-system, sans-serif;
+  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
 
-  /* Clean Minimalist Swiss Palette */
-  --color-ink-paper: #f8fafc;
+  /* Cỡ chữ: nhỏ nhất 13px để đọc được trên điện thoại ngoài xưởng */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.3125rem;
+
+  /* Nền xám thép để thẻ trắng tách rõ; chữ phụ đạt tương phản >= 7:1 */
+  --color-ink-paper: #edf0f4;
   --color-ink-surface: #ffffff;
-  --color-ink-well: #f1f5f9;
-  --color-ink-border: #e2e8f0;
+  --color-ink-well: #e3e8ee;
+  --color-ink-border: #cdd5df;
   --color-ink-charcoal: #0f172a;
-  --color-ink-muted: #64748b;
-  --color-ink-cobalt: #1e3a8a;
-  --color-ink-cobalt-hover: #172554;
-  --color-ink-cobalt-soft: #eff6ff;
+  --color-ink-muted: #46526a;
+  --color-ink-cobalt: #1d44b8;
+  --color-ink-cobalt-hover: #17369a;
+  --color-ink-cobalt-soft: #e6edfc;
   --color-tech-bar: #ffffff;
-  --color-tech-surface: #f8fafc;
-  --color-tech-border: #e2e8f0;
-  --color-tech-accent: #2563eb;
+  --color-tech-surface: #edf0f4;
+  --color-tech-border: #cdd5df;
+  --color-tech-accent: #1d44b8;
 }
 
 :root {
   color-scheme: light;
-  accent-color: #143a6e;
+  accent-color: #1d44b8;
 }
 
 @layer base {
@@ -32,7 +38,7 @@
     width: 100%;
     max-width: 100%;
     min-height: 100dvh;
-    overflow-x: hidden;
+    overflow-x: clip;
     overscroll-behavior-x: none;
   }
 
@@ -40,7 +46,6 @@
     position: relative;
     font-family: var(--font-sans);
     font-optical-sizing: auto;
-    font-feature-settings: "cv02" 1, "cv03" 1, "cv04" 1, "cv11" 1;
     background-color: var(--color-ink-paper);
     color: var(--color-ink-charcoal);
     -webkit-text-size-adjust: 100%;
@@ -67,11 +72,16 @@
 
   .font-mono {
     font-variant-numeric: tabular-nums;
-    font-feature-settings: "tnum" 1, "zero" 1, "cv02" 1, "cv03" 1, "cv04" 1, "cv11" 1;
+    font-feature-settings: "tnum" 1;
+  }
+
+  ::placeholder {
+    color: #6a7588;
+    opacity: 1;
   }
 
   ::selection {
-    background-color: #143a6e;
+    background-color: #1d44b8;
     color: #ffffff;
   }
 
@@ -92,7 +102,7 @@
   }
 
   :where(button, a, input, select, textarea, [tabindex]):focus-visible {
-    outline: 2px solid #143a6e;
+    outline: 2px solid #1d44b8;
     outline-offset: 2px;
   }
 
@@ -107,6 +117,7 @@
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
   }
 }
 
@@ -120,7 +131,7 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #c4c4cc;
+  background: #a7b1bf;
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -284,5 +295,22 @@ textarea:focus-visible {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Hàng nút lọc: điện thoại cuộn ngang một dòng để danh sách hiện sớm; từ sm trở lên xuống dòng như cũ. */
+@layer components {
+  .chip-row {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .chip-row::-webkit-scrollbar { display: none; }
+  .chip-row > * { flex-shrink: 0; white-space: nowrap; }
+  @media (min-width: 640px) {
+    .chip-row { flex-wrap: wrap; overflow-x: visible; }
   }
 }

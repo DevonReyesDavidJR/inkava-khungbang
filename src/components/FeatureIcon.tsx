@@ -1,29 +1,37 @@
-const iconSources = {
-  dashboard: '/assets/icons/dashboard.png',
-  inspection: '/assets/icons/inspection.png',
-  schedule: '/assets/icons/schedule.png',
-  week: '/assets/icons/schedule.png',
-  disposal: '/assets/frame-recovery.png',
-  reports: '/assets/icons/reports.png',
-  api: '/assets/icons/api.png',
-  production: '/assets/icons/production.png',
-  frames: '/assets/icons/frames.png',
-  samples: '/assets/icons/samples.png',
-  accounts: '/assets/icons/accounts.png',
+import type { Icon } from '@phosphor-icons/react';
+import {
+  ChartBar, ClipboardText, CalendarBlank, CalendarCheck, Flask, FrameCorners, Factory, PlugsConnected, Recycle, SquaresFour, UsersThree,
+} from '@phosphor-icons/react';
+
+// Một bộ biểu tượng (Phosphor, nét thường) cho toàn app; màu theo chữ phụ.
+const icons: Record<string, Icon> = {
+  dashboard: SquaresFour,
+  inspection: ClipboardText,
+  schedule: CalendarBlank,
+  week: CalendarCheck,
+  disposal: Recycle,
+  reports: ChartBar,
+  api: PlugsConnected,
+  production: Factory,
+  frames: FrameCorners,
+  samples: Flask,
+  accounts: UsersThree,
 };
 
-const sizes = {
-  heading: 'h-10 w-10 border border-ink-border p-1 sm:h-14 sm:w-14',
-  section: 'h-7 w-7',
-  navigation: 'h-5 w-5',
-};
+const sizes = { heading: 24, section: 20, navigation: 18 } as const;
 
 export function FeatureIcon({
   name,
   size = 'heading',
+  inherit = false,
+  active = false,
 }: {
-  name: keyof typeof iconSources;
+  name: keyof typeof icons | 'dashboard' | 'inspection' | 'schedule' | 'week' | 'disposal' | 'reports' | 'api' | 'production' | 'frames' | 'samples' | 'accounts';
   size?: keyof typeof sizes;
+  /** Lấy màu chữ của phần tử cha (dùng trong menu để theo trạng thái đang chọn). */
+  inherit?: boolean;
+  active?: boolean;
 }) {
-  return <img src={iconSources[name]} alt="" className={`shrink-0 rounded-lg bg-white object-contain ${sizes[size]}`} />;
+  const Glyph = icons[name] ?? SquaresFour;
+  return <Glyph size={sizes[size]} weight={active ? 'fill' : 'regular'} aria-hidden="true" className={inherit ? 'shrink-0' : 'shrink-0 text-ink-muted'} />;
 }

@@ -354,6 +354,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
+    if (apiMode && getAuthToken()) {
+      void serverApiRequest('/auth/logout', { method: 'POST' });
+    }
     setAuthToken(null);
     setServerUser(null);
     setSessionId(null);
@@ -363,10 +366,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const changeOwnPassword: AuthContextValue['changeOwnPassword'] = async (oldPassword, newPassword) => {
     if (!currentUser) return { ok: false, error: 'Chưa đăng nhập.' };
     if (apiMode) {
-      const res = await serverApiRequest('/auth/password', {
+      const res = await serverApiRequest<{ token?: string }>('/auth/password', {
         method: 'PATCH',
         body: { oldPassword, newPassword },
       });
+      if (res.ok && res.data?.token) setAuthToken(res.data.token);
       return res.ok ? { ok: true } : { ok: false, error: res.error };
     }
     if (newPassword.length < 4) {
