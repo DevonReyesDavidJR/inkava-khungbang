@@ -105,6 +105,10 @@ function normalizeStyleKey(styleCode: string): string {
   return styleCode.trim().normalize('NFC').toUpperCase();
 }
 
+function isNoFrameCodeRequest(r: Pick<PrepRequest, 'kehoachNoFrameCode' | 'groupSize'>): boolean {
+  return Boolean(r.kehoachNoFrameCode) || r.groupSize.trim().toUpperCase() === 'KHÔNG CÓ MÃ KHUNG';
+}
+
 function sharesFrameSet(a: PrepRequest, b: PrepRequest): boolean {
   if (getMachineTechnology(a.machine) !== getMachineTechnology(b.machine)) return false;
 
@@ -112,9 +116,11 @@ function sharesFrameSet(a: PrepRequest, b: PrepRequest): boolean {
   const styleB = normalizeStyleKey(b.styleCode);
   if (styleA && styleA === styleB) return true;
 
-  const gsA = a.groupSize.trim().toUpperCase();
-  const gsB = b.groupSize.trim().toUpperCase();
-  if (gsA && gsA === gsB && !/^GS\d/i.test(gsA)) return true;
+  if (!isNoFrameCodeRequest(a) && !isNoFrameCodeRequest(b)) {
+    const gsA = a.groupSize.trim().toUpperCase();
+    const gsB = b.groupSize.trim().toUpperCase();
+    if (gsA && gsA === gsB && !/^GS\d/i.test(gsA)) return true;
+  }
 
   const noteA = (a.note ?? '').toUpperCase();
   const noteB = (b.note ?? '').toUpperCase();
@@ -355,7 +361,7 @@ function getDayLoadSummaries(
     const backlogReqs = scheduledAll.filter((r) => r.kehoachLate && r.status !== 'DA_XONG');
     const backlogFrames = new Map<string, number>();
     for (const r of backlogReqs) {
-      const k = r.groupSize.trim() ? r.groupSize.trim().toUpperCase() : r.id;
+      const k = !isNoFrameCodeRequest(r) && r.groupSize.trim() ? r.groupSize.trim().toUpperCase() : r.id;
       backlogFrames.set(k, Math.max(backlogFrames.get(k) ?? 0, r.framesCount));
     }
     const backlog = Array.from(backlogFrames.values()).reduce((s, n) => s + n, 0);
@@ -364,7 +370,7 @@ function getDayLoadSummaries(
     const seenSharedFrames = new Map<string, number>();
     const dedupedScheduled: PrepRequest[] = [];
     for (const r of scheduled) {
-      if (r.id.startsWith('KCC-REQ:') && r.type !== 'AD_HOC' && r.groupSize.trim()) {
+      if (r.id.startsWith('KCC-REQ:') && r.type !== 'AD_HOC' && !isNoFrameCodeRequest(r) && r.groupSize.trim()) {
         const frameKey = r.groupSize.trim().toUpperCase();
         const prevIdx = seenSharedFrames.get(frameKey);
         if (prevIdx !== undefined) {

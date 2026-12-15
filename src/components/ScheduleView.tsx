@@ -192,9 +192,9 @@ function parseFrameSizeFamily(groupSize: string): { baseCode: string; sizeTag: s
 }
 
 function isSharedCodeKhung(r: PrepRequest): boolean {
-  if (r.type === 'AD_HOC') return false;
+  if (r.type === 'AD_HOC' || r.kehoachNoFrameCode) return false;
   const gs = r.groupSize.trim();
-  if (!gs) return false;
+  if (!gs || gs.toUpperCase() === 'KHÔNG CÓ MÃ KHUNG') return false;
   return r.id.startsWith('KCC-REQ:') || !/^GS\d/i.test(gs);
 }
 

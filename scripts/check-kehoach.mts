@@ -131,4 +131,24 @@ const item = (o: Record<string, unknown>) => ({
   assert.deepEqual(mergeStates(base, local, remote).requests, [{ id: 'R1', completedFrameIndices: [0], kehoachLate: true }]);
 }
 
+// 9. 12327 K3: tongSoKhung=1 nhưng API cũ gửi soKhungXeo=5 -> chuẩn hóa về 1 khung xéo; lệnh chưa có mã khung vẫn giữ soKhung=1.
+{
+  const resp = api.normalizeKhungCanChupTotals({
+    ...base,
+    items: [item({
+      soKhung: 5, tongSoKhung: 1,
+      prints: [{ printId: 4927, print: 'AW+ILP', ref: '12327', season: 'SS27', soKhung: 5, tongSoKhung: 1, soKhungXeo: 5, khungChiTiet: [
+        row({ soLanIn: 1, soKhung: 1, nhomKhung: '1/1', tongSoKhungNhom: 1 }),
+        row({ codeMuc: 'CHỐNG NHIỄM ĐEN', soLanIn: 1, soKhung: 1, nhomKhung: '1/1', tongSoKhungNhom: 1 }),
+        row({ codeMuc: 'MÀU WHITE', soLanIn: 3, soKhung: 3, nhomKhung: '1/1', tongSoKhungNhom: 1 }),
+      ] }],
+      jobs: [],
+    })],
+    chuaCoMaKhung: [job({ ref: '12327', model: '501', print: 'AW+ILP', soKhung: 5, tongSoKhung: 1 })],
+  } as any);
+  assert.equal(resp.items[0].prints[0].soKhungXeo, 1);
+  const assignments = api.getKehoachScheduledAssignments(resp);
+  assert.equal(assignments[0].soKhung, 1);
+}
+
 console.log('check-kehoach: OK');

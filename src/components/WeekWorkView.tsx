@@ -110,7 +110,8 @@ export function WeekWorkView({ onNavigate }: Props) {
           cur.sets.set(sk, s);
         }
       } else {
-        cur.looseFrames += a.soKhung ?? 0;
+        // Lệnh chưa có mã khung chạy nhiều ngày cùng công nghệ dùng chung bộ khung, không cộng dồn theo ngày.
+        cur.looseFrames = Math.max(cur.looseFrames, a.soKhung ?? 0);
       }
       if (a.machine) cur.mach.add(a.machine);
       if (a.needDate && (!cur.need || a.needDate < cur.need)) cur.need = a.needDate;

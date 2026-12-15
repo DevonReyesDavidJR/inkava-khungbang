@@ -265,10 +265,30 @@ function groupFrameRows(rows: KehoachFrameDetail[] | undefined): KehoachFrameDet
   });
 }
 
+function countAngledRows(rows: KehoachFrameDetail[] | undefined): number {
+  return (rows ?? []).reduce((sum, row) => sum + (row.khungXeo ? getDetailFrameCount(row) || 1 : 0), 0);
+}
+
+function normalizeAngledFrameCount(
+  current: number | null | undefined,
+  totalFrames: number | null | undefined,
+  rows: KehoachFrameDetail[] | undefined,
+  grouped: boolean
+): number | null | undefined {
+  if (grouped) return countAngledRows(rows);
+  const total = positiveFrameCount(totalFrames);
+  const angled = positiveFrameCount(current);
+  // API cũ để soKhungXeo theo số lần in (vd. 12327 K3: tongSoKhung=1 nhưng soKhungXeo=5).
+  return total !== undefined && angled !== undefined && angled > total ? total : current;
+}
+
 function normalizeFrameSummary(summary: KehoachFrameSummary): KehoachFrameSummary {
   const next = withTotalFrameCount(summary);
   const rows = groupFrameRows(summary.khungChiTiet);
-  return rows === summary.khungChiTiet ? next : { ...next, khungChiTiet: rows ?? [] };
+  const grouped = rows !== summary.khungChiTiet;
+  const soKhungXeo = normalizeAngledFrameCount(next.soKhungXeo, next.soKhung, rows, grouped);
+  if (!grouped && soKhungXeo === next.soKhungXeo) return next;
+  return { ...next, ...(grouped ? { khungChiTiet: rows ?? [] } : {}), soKhungXeo };
 }
 
 function normalizeKhungTotals(response: KehoachKhungResponse): KehoachKhungResponse {
@@ -290,7 +310,10 @@ export function normalizeKhungCanChupTotals(response: KhungCanChupResponse): Khu
       prints: (item.prints ?? []).map((print) => {
         const next = withTotalFrameCount(print);
         const rows = groupFrameRows(print.khungChiTiet);
-        return rows === print.khungChiTiet ? next : { ...next, khungChiTiet: rows };
+        const grouped = rows !== print.khungChiTiet;
+        const soKhungXeo = normalizeAngledFrameCount(next.soKhungXeo, next.soKhung, rows, grouped);
+        if (!grouped && soKhungXeo === next.soKhungXeo) return next;
+        return { ...next, ...(grouped ? { khungChiTiet: rows } : {}), soKhungXeo };
       }),
       jobs: (item.jobs ?? []).map(job),
     })),
@@ -645,13 +668,16 @@ export function getKehoachScheduledAssignments(response: KhungCanChupResponse): 
     const requestId = buildKehoachRequestId(job.machineType, season ? `${KEHOACH_NO_FRAME_CODE}:${season}` : KEHOACH_NO_FRAME_CODE, job.ref);
     const jobLate = Boolean(job.tre) || Boolean(job.xDay && response.today && kehoachPlanDay(job.xDay) < response.today);
     const existing = entry.frames.get(requestId);
+    const jobFrames = positiveFrameCount(job.soKhung) ?? null;
     if (existing && jobLate) existing.late = true;
+    if (existing && jobFrames && (!existing.soKhung || jobFrames > existing.soKhung)) existing.soKhung = jobFrames;
     const assignment = existing ?? {
       ...entry.assignment,
       late: jobLate || undefined,
       technologyLabel: response.machines?.[job.machineType] || entry.assignment.technologyLabel,
       frameCode: null,
       requestId,
+      soKhung: jobFrames,
       nhomSize: (job.nhomSize ?? []).filter(Boolean),
       sizes: (job.sizes ?? []).filter(Boolean),
       models: [],
