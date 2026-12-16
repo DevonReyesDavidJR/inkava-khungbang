@@ -20,9 +20,16 @@ export function RegisterFramePicker({ refCode, readOnly = false, title = 'Khung 
 
   if (!canEdit) {
     return (
-      <section aria-labelledby={labelId} className="flex items-center justify-between gap-3">
-        <h3 id={labelId} className="text-xs font-medium text-ink-muted">{title}</h3>
-        <span className={`text-sm ${!rec || rec.status === 'CHUA_CO' ? 'text-amber-900' : 'text-ink-charcoal'}`}>{registerFrameLabel(rec)}</span>
+      <section aria-labelledby={labelId} className="space-y-0.5">
+        <div className="flex items-center justify-between gap-3">
+          <h3 id={labelId} className="text-xs font-medium text-ink-muted">{title}</h3>
+          <span className={`text-sm ${!rec || rec.status === 'CHUA_CO' ? 'text-amber-900' : 'text-ink-charcoal'}`}>{registerFrameLabel(rec)}</span>
+        </div>
+        {rec?.updatedBy && (
+          <p className="text-right text-xs text-ink-muted tabular-nums">
+            Xác nhận: {rec.updatedBy}{rec.updatedAt ? ` · ${rec.updatedAt}` : ''}
+          </p>
+        )}
       </section>
     );
   }
@@ -56,6 +63,11 @@ export function RegisterFramePicker({ refCode, readOnly = false, title = 'Khung 
         />
       )}
       {status === 'CHUA_CO' && <span className="text-xs text-amber-900">Chưa có rập</span>}
+      {rec?.updatedBy && (
+        <span className="w-full text-xs text-ink-muted tabular-nums">
+          Cập nhật gần nhất: {rec.updatedBy}{rec.updatedAt ? ` · ${rec.updatedAt}` : ''}
+        </span>
+      )}
     </fieldset>
   );
 }

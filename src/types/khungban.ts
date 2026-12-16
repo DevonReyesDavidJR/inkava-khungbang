@@ -122,6 +122,7 @@ export interface PrepRequest {
   completedFrameIndices?: number[]; // Vị trí các khung đã chụp xong (xác nhận tạm khi bị gián đoạn)
   partialNote?: string;             // Lý do tạm dừng / ghi chú xác nhận tạm
   partialUpdatedAt?: string;        // Thời điểm lưu xác nhận tạm gần nhất
+  partialUpdatedBy?: string;        // Tài khoản lưu xác nhận tạm gần nhất
   completedAt?: string;
   completedBy?: string;
   artworkLocked: boolean;

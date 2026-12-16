@@ -677,7 +677,8 @@ export const DisposalView: React.FC = () => {
                     <strong>Lý do:</strong> {d.reason}
                   </div>
                   <div className="text-xs text-ink-muted">
-                    Đề nghị bởi {d.requestedBy} ({d.requestedAt})
+                    Đề nghị bởi <strong className="font-medium text-ink-charcoal">{d.requestedBy}</strong>
+                    {d.requestedAt ? <span className="tabular-nums"> · {d.requestedAt}</span> : null}
                   </div>
 
                   {d.condition === 'OK' && (
@@ -712,12 +713,14 @@ export const DisposalView: React.FC = () => {
 
                   {d.approvedBy && (
                     <div className="text-xs text-slate-700">
-                      <strong>Quyết định duyệt:</strong> {d.approvalNote} - <em>{d.approvedBy} ({d.approvedAt})</em>
+                      <strong>Xác nhận duyệt:</strong> {d.approvalNote} — <strong className="font-medium text-ink-charcoal">{d.approvedBy}</strong>
+                      {d.approvedAt ? <span className="tabular-nums text-ink-muted"> · {d.approvedAt}</span> : null}
                     </div>
                   )}
                   {d.executedBy && (
                     <div className="text-xs font-medium text-emerald-900">
-                      <strong>Đã gỡ bản & thu hồi khung:</strong> {d.executionNote} - <em>{d.executedBy} ({d.executedAt})</em>
+                      <strong>Xác nhận gỡ bản &amp; thu hồi khung:</strong> {d.executionNote} — <strong>{d.executedBy}</strong>
+                      {d.executedAt ? <span className="tabular-nums"> · {d.executedAt}</span> : null}
                     </div>
                   )}
                 </div>

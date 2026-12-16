@@ -510,6 +510,33 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     );
   };
 
+  /** Hiển thị người và thời gian xác nhận (đã xong hoặc xác nhận tạm) trên thẻ, bảng và popup duyệt. */
+  const renderConfirmationMeta = (group: StyleRequestGroup) => {
+    const doneReqs = group.requests.filter((r) => r.status === 'DA_XONG' && (r.completedBy || r.completedAt));
+    if (doneReqs.length > 0 && group.doneFrames >= group.totalFrames && group.totalFrames > 0) {
+      const by = Array.from(new Set(doneReqs.map((r) => r.completedBy).filter(Boolean))).join(', ');
+      const at = doneReqs.map((r) => r.completedAt).filter(Boolean).sort().reverse()[0];
+      return (
+        <p className="mt-0.5 text-xs text-emerald-800">
+          Xác nhận xong: <strong className="font-medium">{by || '—'}</strong>
+          {at ? <span className="tabular-nums"> · {at}</span> : null}
+        </p>
+      );
+    }
+    const partialReqs = group.requests.filter((r) => r.status !== 'DA_XONG' && (r.partialUpdatedBy || r.partialUpdatedAt));
+    if (partialReqs.length > 0) {
+      const by = Array.from(new Set(partialReqs.map((r) => r.partialUpdatedBy).filter(Boolean))).join(', ');
+      const at = partialReqs.map((r) => r.partialUpdatedAt).filter(Boolean).sort().reverse()[0];
+      return (
+        <p className="mt-0.5 text-xs text-amber-900">
+          Xác nhận tạm: <strong className="font-medium">{by || '—'}</strong>
+          {at ? <span className="tabular-nums"> · {at}</span> : null}
+        </p>
+      );
+    }
+    return null;
+  };
+
   /** Phiếu có khung bị bỏ tích sau khi đã duyệt: khung đó tính lại là chưa chụp. */
   const renderEditedBadge = (group: StyleRequestGroup) => {
     const edited = group.requests.filter((r) => r.screenEditedAt);
@@ -1634,6 +1661,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                         {g.customer} · {g.machines.join(', ')}
                       </div>
                       {renderColors(g)}
+                      {renderConfirmationMeta(g)}
 
                       <div className="flex flex-wrap gap-1">
                         {g.sizeVariants.length > 1 ? (
@@ -1841,6 +1869,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                               {g.customer} · {g.machines.join(', ')}
                             </div>
                             {renderColors(g)}
+                            {renderConfirmationMeta(g)}
                           </td>
                           <td className="px-3 py-2.5 align-middle">
                             <div className="flex flex-wrap items-center gap-1.5 mb-1">
@@ -2067,6 +2096,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                   <strong className="tabular-nums text-ink-cobalt">{totalConfirmFrames} khung</strong>
                 </p>
                 {renderColors(confirmingGroup)}
+                {renderConfirmationMeta(confirmingGroup)}
                 {confirmingGroup.requests.some((r) => r.screenEditedAt) && (
                   <p className="mt-1 text-xs text-amber-950">
                     {renderEditedBadge(confirmingGroup)}{' '}

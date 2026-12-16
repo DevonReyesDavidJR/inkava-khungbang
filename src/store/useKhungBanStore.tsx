@@ -1008,6 +1008,10 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return () => window.clearTimeout(timer);
   }, [apiMode, currentUser, state, retryTick]);
 
+  // Nhãn tài khoản thực tế đang đăng nhập cho mọi dấu vết xác nhận & nhật ký.
+  const actorLabel = (role: UserRole): string =>
+    currentUser ? `${currentUser.displayName} (@${currentUser.username})` : ROLES[role].userName;
+
   const pushLogAndNotif = (
     prev: KhungBanState,
     log: Omit<AuditLogEntry, 'id' | 'timestamp' | 'actor' | 'role'>,
@@ -1016,7 +1020,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const newLog: AuditLogEntry = {
       id: nextUid('LOG'),
       timestamp: nowFullStr(),
-      actor: ROLES[prev.currentRole].userName,
+      actor: actorLabel(prev.currentRole),
       role: prev.currentRole,
       ...log,
     };
@@ -1079,8 +1083,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                       ...g,
                       inspectionStatus: 'DU_KHUNG' as const,
                       framesToPrep: 0,
-                      inspectedAt: nowStr(),
-                      inspectedBy: ROLES[prev.currentRole].userName,
+                      inspectedAt: nowFullStr(),
+                      inspectedBy: actorLabel(prev.currentRole),
                       inspectionNote: note || 'Đã kiểm tra thực tế tại kho: đủ số lượng & đạt chuẩn OK.',
                       awaitingFinalConfirm: false,
                     }
@@ -1127,8 +1131,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                       ...g,
                       inspectionStatus: 'CAN_CANH' as const,
                       framesToPrep: params.framesCount,
-                      inspectedAt: nowStr(),
-                      inspectedBy: ROLES[prev.currentRole].userName,
+                      inspectedAt: nowFullStr(),
+                      inspectedBy: actorLabel(prev.currentRole),
                       inspectionNote: params.note,
                       frameInUseAtMachine: params.frameInUseAtMachine,
                       expectedReturnTime: params.expectedReturnTime,
@@ -1162,8 +1166,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         status: 'DA_XEP',
         plannedDate: plannedDay,
         plannedShift: 'CA_1',
-        createdBy: ROLES[prev.currentRole].userName,
-        createdAt: nowStr(),
+        createdBy: actorLabel(prev.currentRole),
+        createdAt: nowFullStr(),
         artworkLocked: demand.artworkLocked,
       };
 
@@ -1180,9 +1184,9 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             framesCount: params.framesCount,
             condition: 'NG',
             reason: `Sản xuất kiểm kho báo hỏng khung${params.note ? `: ${params.note}` : ''}`,
-            requestedBy: ROLES[prev.currentRole].userName,
+            requestedBy: actorLabel(prev.currentRole),
             requestedRole: prev.currentRole,
-            requestedAt: nowStr(),
+            requestedAt: nowFullStr(),
             status: 'DA_DUYET_CHO_HUY',
             lastRunDate: demand.productionDate || nowStr(),
             openPOs: [],
@@ -1347,7 +1351,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         new Set(completedFrameIndices.filter((i) => Number.isInteger(i) && i >= 0 && i < req.framesCount))
       ).sort((a, b) => a - b);
       const trimmedNote = partialNote?.trim() || undefined;
-      const ts = nowStr();
+      const ts = nowFullStr();
+      const actor = actorLabel(prev.currentRole);
 
       const requests = prev.requests.map((r) =>
         r.id !== requestId
@@ -1357,9 +1362,10 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               completedFrameIndices: cleanIndices,
               partialNote: trimmedNote,
               partialUpdatedAt: ts,
+              partialUpdatedBy: actor,
               // Bỏ tích khung đã tích trước đó (vd. tự tích theo file Phòng Bảng) thì không tự tích lại nữa.
               ...((r.completedFrameIndices ?? []).some((i) => !cleanIndices.includes(i))
-                ? { screenTickManual: true, screenEditedBy: ROLES[prev.currentRole].userName, screenEditedAt: ts }
+                ? { screenTickManual: true, screenEditedBy: actor, screenEditedAt: ts }
                 : {}),
             }
       );
@@ -1394,8 +1400,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!req || req.status !== 'DA_XONG' || req.orderCancelled || !getPermissions(prev.currentRole).canConfirmPrep) return prev;
       const indices = Array.from(new Set(keepIndices.filter((i) => Number.isInteger(i) && i >= 0 && i < req.framesCount))).sort((a, b) => a - b);
       if (indices.length >= req.framesCount) return prev;
-      const ts = nowStr();
-      const actor = ROLES[prev.currentRole].userName;
+      const ts = nowFullStr();
+      const actor = actorLabel(prev.currentRole);
       const requests = prev.requests.map((r) => r.id !== requestId ? r : {
         ...r,
         status: r.plannedDate ? ('DA_XEP' as const) : ('CHO_XEP' as const),
@@ -1404,6 +1410,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         completedBy: undefined,
         partialNote: `Đã chỉnh sửa: bỏ tích ${req.framesCount - indices.length} khung, tính lại là chưa chụp`,
         partialUpdatedAt: ts,
+        partialUpdatedBy: actor,
         screenTickManual: true,
         screenEditedBy: actor,
         screenEditedAt: ts,
@@ -1424,8 +1431,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           getFrameApprovalVersion(req) !== expectedVersion) return prev;
 
       const isDamagedReq = isDamagedOrReplacementRequest(req);
-      const completedAtTs = nowStr();
-      const actorName = ROLES[prev.currentRole].userName;
+      const completedAtTs = nowFullStr();
+      const actorName = actorLabel(prev.currentRole);
 
       // Hoàn tất theo số khung thực tế đã chụp (vd K3 chụp 2 khung thay vì 4 khung theo công thức mực).
       // Áp cho phiếu chính và cả các phiếu dùng chung bộ khung, để không phiếu nào bị đóng với đủ số khung API.
@@ -1601,8 +1608,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         status: 'DA_XEP',
         plannedDate: params.urgent ? prev.days[0]?.date ?? params.neededDate : params.neededDate || prev.days[0]?.date,
         plannedShift: 'CA_1',
-        createdBy: ROLES[prev.currentRole].userName,
-        createdAt: nowStr(),
+        createdBy: actorLabel(prev.currentRole),
+        createdAt: nowFullStr(),
         artworkLocked: true,
       };
 
@@ -1619,9 +1626,9 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             framesCount: params.framesCount,
             condition: 'NG',
             reason: `Sản xuất báo hỏng khung: ${params.adHocReason}${params.note ? ` (${params.note})` : ''}`,
-            requestedBy: ROLES[prev.currentRole].userName,
+            requestedBy: actorLabel(prev.currentRole),
             requestedRole: prev.currentRole,
-            requestedAt: nowStr(),
+            requestedAt: nowFullStr(),
             status: 'DA_DUYET_CHO_HUY',
             lastRunDate: params.neededDate || nowStr(),
             openPOs: [],
@@ -1682,9 +1689,9 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const newDisp: DisposalRequest = {
         id,
         ...params,
-        requestedBy: ROLES[prev.currentRole].userName,
+        requestedBy: actorLabel(prev.currentRole),
         requestedRole: prev.currentRole,
-        requestedAt: nowStr(),
+        requestedAt: nowFullStr(),
         status: isOk ? 'CHO_DUYET_OK' : 'CHO_DUYET_NG',
         lastRunDate: 'Chưa có dữ liệu KHSX',
         openPOs: [],
@@ -1724,8 +1731,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           : {
               ...d,
               status: approve ? ('DA_DUYET_CHO_HUY' as const) : ('TU_CHOI_GIU_KHUNG' as const),
-              approvedBy: ROLES[prev.currentRole].userName,
-              approvedAt: nowStr(),
+              approvedBy: actorLabel(prev.currentRole),
+              approvedAt: nowFullStr(),
               approvalNote: note || (approve ? 'Xác nhận khung NG không sửa được, đồng ý gỡ bản.' : 'Khung còn sửa/căng lại được, giữ lại.'),
             }
       );
@@ -1770,8 +1777,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               status: isApprove ? ('DA_DUYET_CHO_HUY' as const) : ('TU_CHOI_GIU_KHUNG' as const),
               okDecision: decision,
               keepUntilDate,
-              approvedBy: ROLES[prev.currentRole].userName,
-              approvedAt: nowStr(),
+              approvedBy: actorLabel(prev.currentRole),
+              approvedAt: nowFullStr(),
               approvalNote:
                 note ||
                 (isApprove
@@ -1818,8 +1825,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           : {
               ...d,
               status: 'DA_HUY' as const,
-              executedBy: ROLES[prev.currentRole].userName,
-              executedAt: nowStr(),
+              executedBy: actorLabel(prev.currentRole),
+              executedAt: nowFullStr(),
               executionNote: note || 'Đã gỡ bản sạch, trả khung nhôm về giá khung trống.',
             }
       );
@@ -1829,11 +1836,11 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         {
           action: 'Xác nhận Đã hủy (Gỡ bản thu hồi khung)',
           entity: `${target.id} / ${target.styleCode}`,
-          detail: `${ROLES[prev.currentRole].userName} xác nhận đã gỡ bản và giữ lại khung nhôm tái sử dụng.`,
+          detail: `${actorLabel(prev.currentRole)} xác nhận đã gỡ bản và giữ lại khung nhôm tái sử dụng.`,
         },
         {
           title: `Đã gỡ bản thu hồi khung: ${target.styleCode} (${target.id})`,
-          message: `${ROLES[prev.currentRole].userName} xác nhận đã gỡ bản và đưa khung nhôm về giá khung trống.`,
+          message: `${actorLabel(prev.currentRole)} xác nhận đã gỡ bản và đưa khung nhôm về giá khung trống.`,
           severity: 'SUCCESS',
           targetRoles: ['PLANNER', 'SX_LEAD', 'MANAGER'],
           category: 'DISPOSAL',
@@ -2182,7 +2189,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (old && old.status === status && (old.sharedWith ?? null) === shared) return prev;
       const rec: RegisterFrameRecord = {
         id, ref: ref.trim(), status, sharedWith: shared,
-        updatedAt: new Date().toISOString(), updatedBy: ROLES[prev.currentRole].userName,
+        updatedAt: nowFullStr(), updatedBy: actorLabel(prev.currentRole),
       };
       const label = status === 'DA_CO' ? 'Đã có' : status === 'CHUA_CO' ? 'Chưa có' : `Dùng chung rập${shared ? ` với ${shared}` : ''}`;
       return {
@@ -2222,8 +2229,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         quantityNeeded: qty,
         approvedFrames: 0,
         note: cleanNote,
-        reportedBy: ROLES[prev.currentRole].userName,
-        reportedAt: nowStr(),
+        reportedBy: actorLabel(prev.currentRole),
+        reportedAt: nowFullStr(),
         status: 'OPEN',
       };
       const extra = pushLogAndNotif(
@@ -2268,8 +2275,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           okDecision: 'KHONG_REORDER_HUY' as const,
           machineTech: d.machineTech || matched?.machineTech || targetAlert.machineTech,
           frameSize: d.frameSize || matched?.frameSize || targetAlert.frameSize,
-          approvedBy: ROLES[prev.currentRole].userName,
-          approvedAt: nowStr(),
+          approvedBy: actorLabel(prev.currentRole),
+          approvedAt: nowFullStr(),
           approvalNote: `Kế hoạch đề xuất hủy theo báo thiếu ${targetAlert.id} (${targetAlert.machineTech} · ${targetAlert.frameSize}).`,
         };
       });
@@ -2290,16 +2297,16 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           framesCount: p.framesCount,
           condition: 'OK',
           reason: `Kế hoạch lọc kho khung (${p.machineTech} · ${p.frameSize}) đề xuất hủy bổ sung cho ${targetAlert.id}`,
-          requestedBy: ROLES[prev.currentRole].userName,
+          requestedBy: actorLabel(prev.currentRole),
           requestedRole: prev.currentRole,
-          requestedAt: nowStr(),
+          requestedAt: nowFullStr(),
           status: 'DA_DUYET_CHO_HUY',
           lastRunDate: p.lastRunDate || 'Quá 3 tháng',
           openPOs: [],
           reorderForecast3M: 'Kế hoạch xác nhận thu hồi khung nhôm',
           autoSuggested: true,
-          approvedBy: ROLES[prev.currentRole].userName,
-          approvedAt: nowStr(),
+          approvedBy: actorLabel(prev.currentRole),
+          approvedAt: nowFullStr(),
           okDecision: 'KHONG_REORDER_HUY',
           approvalNote: `Đề xuất hủy đủ khung cho yêu cầu ${targetAlert.id}.`,
         });
@@ -2314,8 +2321,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               ...a,
               approvedFrames: nextApprovedTotal,
               status: isResolved ? ('RESOLVED' as const) : ('OPEN' as const),
-              resolvedAt: isResolved ? nowStr() : a.resolvedAt,
-              resolvedBy: isResolved ? ROLES[prev.currentRole].userName : a.resolvedBy,
+              resolvedAt: isResolved ? nowFullStr() : a.resolvedAt,
+              resolvedBy: isResolved ? actorLabel(prev.currentRole) : a.resolvedBy,
             }
       );
 
@@ -2350,7 +2357,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       shortageAlerts: (prev.shortageAlerts ?? []).map((a) =>
         a.id !== alertId
           ? a
-          : { ...a, status: 'RESOLVED' as const, resolvedAt: nowStr(), resolvedBy: ROLES[prev.currentRole].userName }
+          : { ...a, status: 'RESOLVED' as const, resolvedAt: nowFullStr(), resolvedBy: actorLabel(prev.currentRole) }
       ),
     }));
   };

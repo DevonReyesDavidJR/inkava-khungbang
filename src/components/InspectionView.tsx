@@ -639,6 +639,18 @@ export const InspectionView: React.FC = () => {
                             <span className="truncate max-w-[240px]">{group.artworkCodes.join(' / ')}</span>
                           )}
                         </div>
+                        {(() => {
+                          const inspected = activeGs.filter((g) => g.inspectedBy || g.inspectedAt);
+                          if (inspected.length === 0) return null;
+                          const by = Array.from(new Set(inspected.map((g) => g.inspectedBy).filter(Boolean))).join(', ');
+                          const at = inspected.map((g) => g.inspectedAt).filter(Boolean).sort().reverse()[0];
+                          return (
+                            <p className={`text-xs ${status.kind === 'DONE' ? 'text-emerald-800' : 'text-ink-muted'}`}>
+                              Xác nhận kiểm: <strong className="font-medium text-ink-charcoal">{by || '—'}</strong>
+                              {at ? <span className="tabular-nums"> · {at}</span> : null}
+                            </p>
+                          );
+                        })()}
                       </div>
 
                       {!group.allCancelled && canInspect && (
@@ -714,6 +726,21 @@ export const InspectionView: React.FC = () => {
                     Đa công nghệ ({Array.from(styleTechMap.get(inspectingGroup.styleCode) ?? []).join(' + ')}) - đang kiểm loại khung của {inspectingTech}.
                   </p>
                 )}
+                {(() => {
+                  const inspected = inspectingGroup.demands
+                    .filter((d) => !d.orderCancelled)
+                    .flatMap((d) => d.groupSizes)
+                    .filter((g) => g.inspectedBy || g.inspectedAt);
+                  if (inspected.length === 0) return null;
+                  const by = Array.from(new Set(inspected.map((g) => g.inspectedBy).filter(Boolean))).join(', ');
+                  const at = inspected.map((g) => g.inspectedAt).filter(Boolean).sort().reverse()[0];
+                  return (
+                    <p className="mt-1 text-xs text-emerald-800">
+                      Xác nhận gần nhất: <strong className="font-medium">{by || '—'}</strong>
+                      {at ? <span className="tabular-nums"> · {at}</span> : null}
+                    </p>
+                  );
+                })()}
                 {(() => {
                   const activeGs = inspectingGroup.demands.filter((d) => !d.orderCancelled).flatMap((d) => d.groupSizes);
                   const allNhom = Array.from(new Set(activeGs.flatMap((g) => g.nhomSize ?? []).filter(Boolean)));
