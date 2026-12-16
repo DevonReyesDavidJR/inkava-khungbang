@@ -8,7 +8,6 @@ import React, { useRef, useState } from 'react';
  */
 export const LOAD_BAR_NORMAL_SEGMENTS = 10;
 export const LOAD_BAR_OVER_SEGMENTS = 4;
-export const LOAD_BAR_TOTAL_SEGMENTS = LOAD_BAR_NORMAL_SEGMENTS + LOAD_BAR_OVER_SEGMENTS;
 export const LOAD_BAR_THRESHOLD_LABEL = '100%';
 
 interface TechLoadBarProps {

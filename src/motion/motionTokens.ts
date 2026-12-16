@@ -1,36 +1,4 @@
-import { useEffect, useState } from 'react';
-
-/**
- * Motion tokens calibrated for Dashboard Productivity (cinematic-ui-ux §3):
- * 160-280ms, compositor-only (transform + opacity), zero vestibular fatigue.
- */
-export const MOTION = {
-  EASE_OUT: 'power3.out',
-  EASE_SNAP: 'power2.out',
-  DURATION_FAST: 0.16,
-  DURATION_VIEW: 0.22,
-  DURATION_BAR: 0.32,
-  DURATION_MODAL: 0.2,
-  STAGGER_TIGHT: 0.035,
-} as const;
-
-export function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return false;
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  });
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const onChange = (e: MediaQueryListEvent) => setReduced(e.matches);
-    setReduced(mq.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, []);
-
-  return reduced;
-}
+import { useEffect } from 'react';
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',

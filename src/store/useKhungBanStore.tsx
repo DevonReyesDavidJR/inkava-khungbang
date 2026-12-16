@@ -226,7 +226,6 @@ interface KhungBanContextValue extends KhungBanState {
     frameInUseAtMachine?: string;
     expectedReturnTime?: string;
   }) => { requestId: string; duplicateWarning?: string };
-  confirmFinalReadyAfterPrep: (demandId: string, gsId: string) => void;
   // F-KB-03 & F-KB-04: Scheduling & Capacity
   scheduleRequest: (requestId: string, plannedDate: string, plannedShift: ShiftType) => { ok: boolean; error?: string; warning?: string };
   unscheduleRequest: (requestId: string) => void;
@@ -1390,10 +1389,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         ? `Lưu ý: Đã có phiếu mở ${duplicate.id} cho cùng mã ${demand.styleCode} - ${gs.groupSize} (${duplicate.framesCount} khung). Hệ thống không tự gộp; tổ căng khung sẽ kiểm tra để tránh làm trùng.`
         : undefined,
     };
-  };
-
-  const confirmFinalReadyAfterPrep = (demandId: string, gsId: string) => {
-    markGroupSizeReady(demandId, gsId, 'Đã kiểm tra thực tế khung vừa căng xong: đạt chuẩn OK, xác nhận Đủ khung.');
   };
 
   const scheduleRequest: KhungBanContextValue['scheduleRequest'] = (requestId, plannedDate, plannedShift) => {
@@ -2600,7 +2595,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     dayLoadSummaries,
     markGroupSizeReady,
     submitInspectionNeedPrep,
-    confirmFinalReadyAfterPrep,
     scheduleRequest,
     unscheduleRequest,
     savePartialProgress,
