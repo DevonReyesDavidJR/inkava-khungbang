@@ -2410,7 +2410,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const id = registerFrameKey(ref);
     if (!id) return;
     setState((prev) => {
-      if (!getPermissions(prev.currentRole).canConfirmPrep) return prev;
+      const p = getPermissions(prev.currentRole);
+      if (!p.canConfirmPrep && !p.canInspectWarehouse) return prev;
       const list = prev.registerFrames ?? [];
       const old = list.find((r) => r.id === id);
       const shared = status === 'DUNG_CHUNG' ? (sharedWith ?? '').trim() || null : null;

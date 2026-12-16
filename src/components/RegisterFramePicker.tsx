@@ -10,7 +10,8 @@ const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 /** Khung rập của một mã: Chưa có / Đã có / Dùng chung rập (kèm mã dùng chung). */
 export function RegisterFramePicker({ refCode, readOnly = false, title = 'Khung rập' }: { refCode: string; readOnly?: boolean; title?: string }) {
   const { registerFrames, setRegisterFrame, currentRole } = useKhungBan();
-  const canEdit = !readOnly && getPermissions(currentRole).canConfirmPrep;
+  const perms = getPermissions(currentRole);
+  const canEdit = !readOnly && (perms.canConfirmPrep || perms.canInspectWarehouse);
   const rec = getRegisterFrame(registerFrames, refCode);
   const status: RegisterFrameStatus = rec?.status ?? 'CHUA_CO';
   const [shared, setShared] = useState(rec?.sharedWith ?? '');

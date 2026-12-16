@@ -27,6 +27,8 @@ import { FeatureIcon } from './FeatureIcon';
 import { PageHeader } from './PageHeader';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
+import { RegisterFramePicker } from './RegisterFramePicker';
+import { getRegisterFrame } from '../utils/registerFrame';
 import { KehoachMachineSchedule } from './KehoachMachineSchedule';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
 import { findKehoachAssignmentsForStyle, formatKehoachSizeSummary, projectKehoachDemandForSearch, sortSizesNaturally, syncDemandMachineWithKehoach } from '../services/kehoachApi';
@@ -144,17 +146,20 @@ export const InspectionView: React.FC = () => {
     currentRole,
     demands,
     requests,
+    registerFrames,
     kehoachAssignments,
     realtimeSync,
     markGroupSizeReady,
     submitInspectionNeedPrep,
   } = useKhungBan();
 
+  const [inspectionTab, setInspectionTab] = useState<'FRAMES' | 'RAP'>('FRAMES');
   const [search, setSearch] = useState('');
   const [frameListRef, setFrameListRef] = useState<string | null>(null);
   const closeFrameList = useCallback(() => setFrameListRef(null), []);
   const [filterMode, setFilterMode] = useState<'THIS_WEEK' | 'UNCHECKED' | 'WAITING_SHOOT' | 'DONE'>('THIS_WEEK');
   const [showDoneSection, setShowDoneSection] = useState(false);
+  const [showDoneRapSection, setShowDoneRapSection] = useState(false);
   const [selectedWeekDay, setSelectedWeekDay] = useState<string | null>(null);
   const [selectedTech, setSelectedTech] = useState<string>('ALL');
   const [selectedMachine, setSelectedMachine] = useState<string>('ALL');
@@ -397,9 +402,94 @@ export const InspectionView: React.FC = () => {
     }, new Map<string, DemandOrder[]>())
   );
 
+  const rapStyles = useMemo(() => {
+    const byStyle = new Map<string, { styleCode: string; customers: Set<string>; machines: Set<string>; earliestDate: string }>();
+    for (const d of scopedAll) {
+      if (d.orderCancelled) continue;
+      const key = styleKey(d.styleCode);
+      const cur = byStyle.get(key) ?? {
+        styleCode: d.styleCode,
+        customers: new Set<string>(),
+        machines: new Set<string>(),
+        earliestDate: d.productionDate || d.neededDate || '',
+      };
+      if (d.customer) cur.customers.add(d.customer);
+      if (d.machine) cur.machines.add(d.machine);
+      const dt = d.productionDate || d.neededDate || '';
+      if (dt && (!cur.earliestDate || dt < cur.earliestDate)) cur.earliestDate = dt;
+      byStyle.set(key, cur);
+    }
+    return Array.from(byStyle.values())
+      .map((item) => {
+        const rec = getRegisterFrame(registerFrames, item.styleCode);
+        const needRap = !rec || rec.status === 'CHUA_CO';
+        return {
+          styleCode: item.styleCode,
+          customers: Array.from(item.customers),
+          machines: Array.from(item.machines),
+          earliestDate: item.earliestDate,
+          rec,
+          needRap,
+        };
+      })
+      .sort((a, b) => (a.earliestDate || '9999').localeCompare(b.earliestDate || '9999') || a.styleCode.localeCompare(b.styleCode));
+  }, [scopedAll, registerFrames]);
+
+  const rapNeedTotal = rapStyles.filter((s) => s.needRap).length;
+  const frameNeedTotal = countStyles(scopedAll.filter((d) => isUnchecked(d, openShootKeys)));
+  const filteredRapStyles = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rapStyles.filter((s) => {
+      if (selectedTech !== 'ALL' || selectedMachine !== 'ALL') {
+        if (!s.machines.some((m) => matchesMachineSelection(m, selectedTech, selectedMachine))) return false;
+      }
+      if (!q) return true;
+      return (
+        s.styleCode.toLowerCase().includes(q) ||
+        s.customers.some((c) => c.toLowerCase().includes(q)) ||
+        s.machines.some((m) => m.toLowerCase().includes(q))
+      );
+    });
+  }, [rapStyles, search, selectedTech, selectedMachine]);
+
   return (
-    <div className="w-full min-w-0 max-w-full space-y-5 overflow-x-hidden">
-      <PageHeader icon="inspection" title="Kiểm kho khung" meta={`Lịch sản xuất tuần ${formatVnDateFull(weekStart)} – ${formatVnDateFull(weekEnd)}`} />
+    <div className="w-full min-w-0 max-w-full space-y-4 overflow-x-hidden">
+      <PageHeader icon="inspection" title="Kiểm kho khung" meta={`Lịch sản xuất tuần ${formatVnDateFull(weekStart)} – ${formatVnDateFull(weekEnd)}`}>
+        <div role="tablist" aria-label="Phân mục kiểm kho" className="grid grid-cols-2 gap-1 rounded-[10px] bg-ink-well p-1 sm:inline-flex">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={inspectionTab === 'FRAMES'}
+            onClick={() => setInspectionTab('FRAMES')}
+            className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[6px] px-3 py-1 text-xs font-medium transition-colors ${
+              inspectionTab === 'FRAMES' ? 'bg-white text-ink-cobalt shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
+            }`}
+          >
+            Kiểm khung
+            {frameNeedTotal > 0 && (
+              <span className={`rounded px-1.5 py-0.5 text-[11px] tabular-nums ${inspectionTab === 'FRAMES' ? 'bg-amber-100 text-amber-950' : 'bg-white/70 text-ink-charcoal'}`}>
+                {frameNeedTotal}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={inspectionTab === 'RAP'}
+            onClick={() => setInspectionTab('RAP')}
+            className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[6px] px-3 py-1 text-xs font-medium transition-colors ${
+              inspectionTab === 'RAP' ? 'bg-white text-ink-cobalt shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
+            }`}
+          >
+            Kiểm rập
+            {rapNeedTotal > 0 && (
+              <span className={`rounded px-1.5 py-0.5 text-[11px] tabular-nums ${inspectionTab === 'RAP' ? 'bg-amber-100 text-amber-950' : 'bg-white/70 text-ink-charcoal'}`}>
+                {rapNeedTotal}
+              </span>
+            )}
+          </button>
+        </div>
+      </PageHeader>
 
       {feedbackBanner && (
         <div
@@ -453,10 +543,11 @@ export const InspectionView: React.FC = () => {
               </button>
             )}
           </div>
+          {inspectionTab === 'FRAMES' ? (
           <div className="chip-row items-center">
             {[
               { id: 'THIS_WEEK', label: `Cả tuần (${countStyles(weeklyDemands)})` },
-              { id: 'UNCHECKED', label: `Cần kiểm kho (${countStyles(scopedAll.filter((d) => isUnchecked(d, openShootKeys)))})` },
+              { id: 'UNCHECKED', label: `Cần kiểm kho (${frameNeedTotal})` },
               { id: 'WAITING_SHOOT', label: `Đang chờ chụp (${countStyles(scopedAll.filter(isDemandWaitingShoot))})` },
               { id: 'DONE', label: `Đủ khung (${countStyles(scopedAll.filter(isDemandDone))})` },
             ].map((f) => (
@@ -490,9 +581,19 @@ export const InspectionView: React.FC = () => {
               </button>
             )}
           </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+              <span className="rounded-md bg-amber-100 px-2 py-1 font-medium text-amber-950 tabular-nums">
+                Cần kiểm rập: {filteredRapStyles.filter((s) => s.needRap).length} mã
+              </span>
+              <span className="rounded-md bg-emerald-100 px-2 py-1 font-medium text-emerald-900 tabular-nums">
+                Đã đủ rập: {filteredRapStyles.filter((s) => !s.needRap).length} mã
+              </span>
+            </div>
+          )}
         </div>
 
-        {filterMode === 'THIS_WEEK' && (
+        {inspectionTab === 'FRAMES' && filterMode === 'THIS_WEEK' && (
           <div
             className={`chip-row border-t border-ink-border pt-3 sm:grid sm:grid-cols-3 sm:gap-2 ${
               weekDays.length === 7 ? 'lg:grid-cols-7' : 'lg:grid-cols-6'
@@ -552,7 +653,111 @@ export const InspectionView: React.FC = () => {
       />}
       {frameListRef && <KehoachFrameListDialog key={frameListRef} styleCode={frameListRef} onClose={closeFrameList} />}
 
-      {/* Compact List Grouped by Printing Machine Technology */}
+      {/* Dedicated Register Frame (Rập) Inspection Tab */}
+      {inspectionTab === 'RAP' ? (
+        <div className="space-y-4">
+          {(() => {
+            const needRapList = filteredRapStyles.filter((s) => s.needRap);
+            const doneRapList = filteredRapStyles.filter((s) => !s.needRap);
+            const renderRapRow = (item: (typeof filteredRapStyles)[number]) => {
+              const shortDate = item.earliestDate ? `${item.earliestDate.slice(8, 10)}/${item.earliestDate.slice(5, 7)}` : '';
+              return (
+                <div
+                  key={item.styleCode}
+                  className={`flex flex-col gap-2 border-l-2 px-3.5 py-2.5 lg:flex-row lg:items-center lg:justify-between ${
+                    item.needRap
+                      ? 'border-l-amber-500 bg-amber-50/25 hover:bg-amber-50/45'
+                      : 'border-l-emerald-600 bg-emerald-50/15 hover:bg-emerald-50/35'
+                  }`}
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label={`Xem chi tiết khung mã ${item.styleCode}`}
+                        aria-haspopup="dialog"
+                        onClick={() => setFrameListRef(item.styleCode)}
+                        className="text-left tabular-nums text-sm font-semibold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt"
+                      >
+                        {item.styleCode}
+                      </button>
+                      {shortDate && (
+                        <span className="text-xs font-medium tabular-nums text-ink-charcoal">
+                          · In {shortDate}
+                        </span>
+                      )}
+                    </div>
+                    <div className="truncate text-xs text-ink-muted">
+                      {item.customers.join(' / ')} · {item.machines.join(', ')}
+                    </div>
+                  </div>
+                  <div className="shrink-0">
+                    <RegisterFramePicker refCode={item.styleCode} readOnly={!canInspect} title="Rập" />
+                  </div>
+                </div>
+              );
+            };
+
+            if (filteredRapStyles.length === 0) {
+              return (
+                <div className="rounded-xl border border-ink-border bg-white p-8 text-center text-sm text-ink-muted">
+                  Không có mã hàng nào trong lịch tuần này khớp bộ lọc.
+                </div>
+              );
+            }
+
+            return (
+              <>
+                {needRapList.length === 0 ? (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm font-medium text-emerald-900">
+                    Tất cả {doneRapList.length} mã trong tuần đã có khung rập.
+                  </div>
+                ) : (
+                  <section className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
+                    <div className="flex items-center justify-between border-b border-ink-border bg-ink-paper/75 px-3.5 py-2">
+                      <h2 className="text-sm font-semibold text-ink-charcoal">Cần kiểm rập</h2>
+                      <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium tabular-nums text-amber-950">
+                        {needRapList.length} mã chưa có rập
+                      </span>
+                    </div>
+                    <div className="divide-y divide-ink-border">
+                      {needRapList.map(renderRapRow)}
+                    </div>
+                  </section>
+                )}
+
+                {doneRapList.length > 0 && (
+                  <section className="overflow-hidden rounded-xl border border-emerald-200 bg-white shadow-2xs">
+                    <button
+                      type="button"
+                      aria-expanded={showDoneRapSection}
+                      onClick={() => setShowDoneRapSection((v) => !v)}
+                      className="flex min-h-11 w-full items-center justify-between gap-2 bg-emerald-50/55 px-4 py-2.5 text-left transition-colors hover:bg-emerald-50"
+                    >
+                      <span className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-950">
+                        <CheckCircle size={16} weight="fill" className="text-emerald-700" aria-hidden="true" />
+                        Đã đủ khung rập
+                        <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-xs font-medium tabular-nums text-emerald-900">
+                          {doneRapList.length} mã
+                        </span>
+                      </span>
+                      <span className="text-xs font-medium text-emerald-800">
+                        {showDoneRapSection ? 'Thu gọn' : 'Mở xem'}
+                      </span>
+                    </button>
+                    {showDoneRapSection && (
+                      <div className="divide-y divide-ink-border border-t border-emerald-200">
+                        {doneRapList.map(renderRapRow)}
+                      </div>
+                    )}
+                  </section>
+                )}
+              </>
+            );
+          })()}
+        </div>
+      ) : (
+      /* Compact List Grouped by Printing Machine Technology */
       <div className="space-y-4">
         {filteredDemands.length === 0 && demands.length === 0 && (
           <div className="rounded-xl border border-dashed border-ink-border bg-white p-8 text-center space-y-1.5">
@@ -776,6 +981,7 @@ export const InspectionView: React.FC = () => {
           );
         })()}
       </div>
+      )}
 
       {/* Checklist Popup Modal (Same clean UX as Screen Room confirmation popup) */}
       {inspectingGroup && createPortal(
