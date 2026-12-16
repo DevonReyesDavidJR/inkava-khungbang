@@ -154,6 +154,7 @@ export const InspectionView: React.FC = () => {
   const [frameListRef, setFrameListRef] = useState<string | null>(null);
   const closeFrameList = useCallback(() => setFrameListRef(null), []);
   const [filterMode, setFilterMode] = useState<'THIS_WEEK' | 'UNCHECKED' | 'WAITING_SHOOT' | 'DONE'>('THIS_WEEK');
+  const [showDoneSection, setShowDoneSection] = useState(false);
   const [selectedWeekDay, setSelectedWeekDay] = useState<string | null>(null);
   const [selectedTech, setSelectedTech] = useState<string>('ALL');
   const [selectedMachine, setSelectedMachine] = useState<string>('ALL');
@@ -577,164 +578,203 @@ export const InspectionView: React.FC = () => {
           </div>
         )}
 
-        {groupedByTech.map(([techName, techDemands]) => {
-          const styleGroups = groupDemandsByStyle(techDemands, techName);
-          const techUnchecked = styleGroups.filter((g) =>
-            g.demands.some((d) => isUnchecked(d, openShootKeys))
-          ).length;
-
-          return (
-            <section
-              key={techName}
-              className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper/75 px-4 py-2.5">
-                <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-semibold text-ink-charcoal">{techName}</h2>
-                  <span className="rounded-md border border-ink-border bg-white px-2 py-0.5 tabular-nums text-xs font-medium text-ink-cobalt">
-                    {styleGroups.length} mã
-                  </span>
+        {(() => {
+          const renderStyleRow = (group: StyleDemandGroup, techName: string, showTechPill = false) => {
+            const totalFrames = buildGroupFrameItems(group).length;
+            const activeGs = group.demands.filter((d) => !d.orderCancelled).flatMap((d) => d.groupSizes);
+            const groupSizeSummary = formatKehoachSizeSummary(
+              activeGs.flatMap((g) => g.nhomSize ?? []),
+              activeGs.flatMap((g) => g.sizes ?? [])
+            );
+            const status = getGroupStatus(group, openShootKeys);
+            const inspected = activeGs.filter((g) => g.inspectedBy || g.inspectedAt);
+            const verifiedBy = inspected.length ? Array.from(new Set(inspected.map((g) => g.inspectedBy).filter(Boolean))).join(', ') : '';
+            const verifiedAt = inspected.length ? inspected.map((g) => g.inspectedAt).filter(Boolean).sort().reverse()[0] : '';
+            const shortDate = group.earliestDate ? `${group.earliestDate.slice(8, 10)}/${group.earliestDate.slice(5, 7)}` : '';
+            return (
+              <div
+                key={`${techName}::${group.key}`}
+                className={`flex flex-col gap-2 border-l-2 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between ${
+                  group.allCancelled
+                    ? 'border-l-transparent opacity-60'
+                    : status.kind === 'UNCHECKED'
+                      ? 'border-l-amber-500 bg-amber-50/25 hover:bg-amber-50/45'
+                      : status.kind === 'DONE'
+                        ? 'border-l-emerald-600 bg-emerald-50/15 hover:bg-emerald-50/35'
+                        : 'border-l-ink-cobalt hover:bg-ink-paper/50'
+                }`}
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      aria-label={`Xem chi tiết khung mã ${group.styleCode}`}
+                      aria-haspopup="dialog"
+                      onClick={() => setFrameListRef(group.styleCode)}
+                      className="text-left tabular-nums text-sm font-semibold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt"
+                    >
+                      {group.styleCode}
+                    </button>
+                    {showTechPill && (
+                      <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-700">
+                        {techName}
+                      </span>
+                    )}
+                    <span className="rounded-md bg-ink-cobalt-soft px-1.5 py-0.5 text-xs font-medium text-ink-cobalt tabular-nums">
+                      {totalFrames} khung
+                    </span>
+                    {groupSizeSummary && (
+                      <span className="rounded-md border border-ink-border bg-white px-1.5 py-0.5 tabular-nums text-xs text-ink-charcoal">
+                        {groupSizeSummary}
+                      </span>
+                    )}
+                    <span className={`rounded-md px-1.5 py-0.5 text-xs font-medium ${status.cls}`}>
+                      {status.label}
+                    </span>
+                    {shortDate && (
+                      <span className="text-xs font-medium tabular-nums text-ink-charcoal">
+                        · In {shortDate}
+                      </span>
+                    )}
+                    {!group.allArtworkLocked && !group.allCancelled && (
+                      <span className="inline-flex items-center gap-0.5 rounded-md bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-950">
+                        <LockKeyOpen size={11} aria-hidden="true" /> Chưa chốt rập
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-muted">
+                    <span className="truncate font-medium text-slate-700">
+                      {group.customers.join(' / ')} · {group.machines.join(', ')}
+                    </span>
+                    {status.kind === 'DONE' && (verifiedBy || verifiedAt) && (
+                      <span className="text-emerald-800">
+                        · {verifiedBy || 'Đủ khung'}{verifiedAt ? ` (${verifiedAt})` : ''}
+                      </span>
+                    )}
+                  </div>
                 </div>
-                {techUnchecked > 0 && (
-                  <span className="rounded-md bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-950">
-                    {techUnchecked} mã cần kiểm
-                  </span>
-                )}
-              </div>
 
-              <div className="divide-y divide-ink-border">
-                {styleGroups.map((group) => {
-                  const totalFrames = buildGroupFrameItems(group).length;
-                  const activeGs = group.demands.filter((d) => !d.orderCancelled).flatMap((d) => d.groupSizes);
-                  const totalSets = activeGs.length;
-                  const groupSizeSummary = formatKehoachSizeSummary(
-                    activeGs.flatMap((g) => g.nhomSize ?? []),
-                    activeGs.flatMap((g) => g.sizes ?? [])
-                  );
-                  const status = getGroupStatus(group, openShootKeys);
-                  const allTechsForStyle = Array.from(styleTechMap.get(group.styleCode) ?? []);
-                  const isMultiTech = allTechsForStyle.length > 1;
-                  return (
-                    <div
-                      key={group.key}
-                      className={`flex flex-col gap-2.5 border-l-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
-                        group.allCancelled
-                          ? 'border-l-transparent opacity-60'
-                          : status.kind === 'UNCHECKED'
-                            ? 'border-l-amber-500 bg-amber-50/25 hover:bg-amber-50/45'
-                            : status.kind === 'DONE'
-                              ? 'border-l-emerald-600 bg-emerald-50/20 hover:bg-emerald-50/40'
-                              : 'border-l-ink-cobalt hover:bg-ink-paper/50'
+                {!group.allCancelled && canInspect && (
+                  <div className="flex items-center shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openInspectModal(group, techName)}
+                      className={`inline-flex min-h-10 sm:min-h-8 w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                        status.kind === 'UNCHECKED'
+                          ? 'bg-ink-cobalt text-white hover:bg-ink-cobalt-hover'
+                          : status.kind === 'DONE'
+                            ? 'border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+                            : 'border border-ink-border bg-white text-ink-cobalt hover:bg-ink-paper'
                       }`}
                     >
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            aria-label={`Xem chi tiết khung mã ${group.styleCode}`}
-                            aria-haspopup="dialog"
-                            onClick={() => setFrameListRef(group.styleCode)}
-                            className="text-left tabular-nums text-sm sm:text-base font-semibold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt"
-                          >
-                            {group.styleCode}
-                          </button>
-                          <span className="rounded-md bg-ink-cobalt-soft px-2 py-0.5 text-xs font-medium text-ink-cobalt tabular-nums">
-                            {totalFrames} khung
-                          </span>
-                          {groupSizeSummary && (
-                            <span className="rounded-md border border-ink-border bg-ink-cobalt-soft px-2 py-0.5 tabular-nums text-xs font-medium text-ink-cobalt">
-                              Size: {groupSizeSummary}
-                            </span>
-                          )}
-                          {totalSets > 1 && (
-                            <span className="rounded-md bg-ink-cobalt-soft px-2 py-0.5 tabular-nums text-xs font-medium text-ink-cobalt">
-                              {totalSets} bộ khung · duyệt 1 lần
-                            </span>
-                          )}
-                          <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${status.cls}`}>
-                            {status.label}
-                          </span>
-                          {isMultiTech && (
-                            <span
-                              title={`Mã này chạy ${allTechsForStyle.length} công nghệ: ${allTechsForStyle.join(', ')}`}
-                              className="rounded-md bg-ink-cobalt-soft px-2 py-0.5 text-xs font-medium text-ink-cobalt"
-                            >
-                              {allTechsForStyle.length} công nghệ ({allTechsForStyle.join(' · ')})
-                            </span>
-                          )}
-                          {!group.allArtworkLocked && !group.allCancelled && (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-950">
-                              <LockKeyOpen size={11} aria-hidden="true" /> Chưa chốt rập
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-muted">
-                          <span className="truncate font-medium text-slate-700">
-                            {group.customers.join(' / ')} · {group.machines.join(', ')}
-                          </span>
-                          <span>
-                            Lên máy:{' '}
-                            <strong className="tabular-nums text-ink-charcoal">
-                              {formatVnDateFull(group.earliestDate) || 'Chưa gắn ngày'}
-                            </strong>
-                          </span>
-                          {group.artworkCodes.length > 0 && (
-                            <span className="truncate max-w-[240px]">{group.artworkCodes.join(' / ')}</span>
-                          )}
-                        </div>
-                        {(() => {
-                          const inspected = activeGs.filter((g) => g.inspectedBy || g.inspectedAt);
-                          if (inspected.length === 0) return null;
-                          const by = Array.from(new Set(inspected.map((g) => g.inspectedBy).filter(Boolean))).join(', ');
-                          const at = inspected.map((g) => g.inspectedAt).filter(Boolean).sort().reverse()[0];
-                          return (
-                            <p className={`text-xs ${status.kind === 'DONE' ? 'text-emerald-800' : 'text-ink-muted'}`}>
-                              Xác nhận kiểm: <strong className="font-medium text-ink-charcoal">{by || '—'}</strong>
-                              {at ? <span className="tabular-nums"> · {at}</span> : null}
-                            </p>
-                          );
-                        })()}
-                      </div>
+                      {status.kind === 'UNCHECKED' ? (
+                        <>
+                          <ListChecks size={14} weight="bold" aria-hidden="true" />
+                          Kiểm khung
+                        </>
+                      ) : status.kind === 'DONE' ? (
+                        <>
+                          <CheckCircle size={14} weight="fill" aria-hidden="true" />
+                          Kiểm lại
+                        </>
+                      ) : (
+                        <>Xem</>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          };
 
-                      {!group.allCancelled && canInspect && (
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => openInspectModal(group, techName)}
-                            className={`inline-flex min-h-11 sm:min-h-9 w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 sm:py-1.5 text-xs font-medium transition-colors ${
-                              status.kind === 'DONE'
-                                ? 'border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
-                                : status.kind === 'WAITING_SHOOT'
-                                  ? 'border border-ink-border bg-white text-ink-cobalt hover:bg-ink-paper'
-                                  : 'bg-ink-cobalt text-white hover:bg-ink-cobalt-hover'
-                            }`}
-                          >
-                            {status.kind === 'DONE' ? (
-                              <>
-                                <CheckCircle size={14} weight="fill" aria-hidden="true" />
-                                Xem / kiểm lại
-                              </>
-                            ) : status.kind === 'WAITING_SHOOT' ? (
-                              <>
-                                <ListChecks size={14} weight="bold" aria-hidden="true" />
-                                Xem chi tiết
-                              </>
-                            ) : (
-                              <>
-                                <ListChecks size={15} weight="bold" aria-hidden="true" />
-                                Kiểm khung{totalSets > 1 ? ` (${totalSets} bộ)` : ''}
-                              </>
-                            )}
-                          </button>
-                        </div>
+          const separateDone = filterMode !== 'DONE';
+          const doneEntries: Array<{ techName: string; group: StyleDemandGroup }> = [];
+          const activeSections = groupedByTech
+            .map(([techName, techDemands]) => {
+              const allGroups = groupDemandsByStyle(techDemands, techName);
+              const active: StyleDemandGroup[] = [];
+              for (const g of allGroups) {
+                const st = getGroupStatus(g, openShootKeys);
+                if (separateDone && st.kind === 'DONE') {
+                  doneEntries.push({ techName, group: g });
+                } else {
+                  active.push(g);
+                }
+              }
+              // Ưu tiên "Cần kiểm kho" lên trên, rồi theo ngày lên máy trong tuần.
+              active.sort((a, b) => {
+                const sa = getGroupStatus(a, openShootKeys).kind === 'UNCHECKED' ? 0 : 1;
+                const sb = getGroupStatus(b, openShootKeys).kind === 'UNCHECKED' ? 0 : 1;
+                return sa - sb || (a.earliestDate || '9999').localeCompare(b.earliestDate || '9999') || a.styleCode.localeCompare(b.styleCode);
+              });
+              return { techName, groups: active };
+            })
+            .filter((sec) => sec.groups.length > 0);
+
+          return (
+            <>
+              {activeSections.length === 0 && doneEntries.length > 0 && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm font-medium text-emerald-900">
+                  Tất cả {doneEntries.length} mã theo bộ lọc hiện tại đã đủ khung.
+                </div>
+              )}
+
+              {activeSections.map(({ techName, groups }) => {
+                const techUnchecked = groups.filter((g) => getGroupStatus(g, openShootKeys).kind === 'UNCHECKED').length;
+                return (
+                  <section
+                    key={techName}
+                    className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper/75 px-3.5 py-2">
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-sm font-semibold text-ink-charcoal">{techName}</h2>
+                        <span className="rounded-md border border-ink-border bg-white px-2 py-0.5 tabular-nums text-xs font-medium text-ink-cobalt">
+                          {groups.length} mã
+                        </span>
+                      </div>
+                      {techUnchecked > 0 && (
+                        <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-950">
+                          {techUnchecked} cần kiểm
+                        </span>
                       )}
                     </div>
-                  );
-                })}
-              </div>
-            </section>
+                    <div className="divide-y divide-ink-border">
+                      {groups.map((group) => renderStyleRow(group, techName))}
+                    </div>
+                  </section>
+                );
+              })}
+
+              {doneEntries.length > 0 && (
+                <section className="overflow-hidden rounded-xl border border-emerald-200 bg-white shadow-2xs">
+                  <button
+                    type="button"
+                    aria-expanded={showDoneSection}
+                    onClick={() => setShowDoneSection((v) => !v)}
+                    className="flex min-h-11 w-full items-center justify-between gap-2 bg-emerald-50/55 px-4 py-2.5 text-left transition-colors hover:bg-emerald-50"
+                  >
+                    <span className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-950">
+                      <CheckCircle size={16} weight="fill" className="text-emerald-700" aria-hidden="true" />
+                      Đã kiểm đủ khung
+                      <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-xs font-medium tabular-nums text-emerald-900">
+                        {doneEntries.length} mã
+                      </span>
+                    </span>
+                    <span className="text-xs font-medium text-emerald-800">
+                      {showDoneSection ? 'Thu gọn' : 'Mở xem'}
+                    </span>
+                  </button>
+                  {showDoneSection && (
+                    <div className="divide-y divide-ink-border border-t border-emerald-200">
+                      {doneEntries.map(({ techName, group }) => renderStyleRow(group, techName, true))}
+                    </div>
+                  )}
+                </section>
+              )}
+            </>
           );
-        })}
+        })()}
       </div>
 
       {/* Checklist Popup Modal (Same clean UX as Screen Room confirmation popup) */}
