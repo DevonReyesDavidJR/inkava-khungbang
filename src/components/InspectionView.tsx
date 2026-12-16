@@ -1,12 +1,12 @@
-import { countStyles, getInspectionWeekRange, getWeekPlannedStyles, inInspectionScope, styleKey } from '../utils/demandScope';
+import { countStyles, getInspectionWeekRange, getOpenShootKeys, getWeekPlannedStyles, inInspectionScope, isGroupSizeWaitingShoot, isUnchecked, styleKey } from '../utils/demandScope';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   CheckCircle,
   Wrench,
   Warning,
   MagnifyingGlass,
   LockKeyOpen,
-  CheckFat,
   Siren,
   ListChecks,
   X,
@@ -108,22 +108,33 @@ function buildGroupFrameItems(group: StyleDemandGroup): InspectionFrameItem[] {
   return items;
 }
 
-function getGroupStatus(group: StyleDemandGroup): {
+function getGroupStatus(
+  group: StyleDemandGroup,
+  openShootKeys: Set<string>
+): {
   label: string;
   cls: string;
-  kind: 'DONE' | 'AWAITING' | 'NEED_PREP' | 'UNCHECKED';
+  kind: 'DONE' | 'WAITING_SHOOT' | 'UNCHECKED';
 } {
-  const allGs = group.demands.filter((d) => !d.orderCancelled).flatMap((d) => d.groupSizes);
-  if (allGs.some((g) => g.awaitingFinalConfirm)) {
-    return { label: 'Chờ xác nhận đủ', cls: 'bg-ink-cobalt text-white', kind: 'AWAITING' };
+  const activeDemands = group.demands.filter((d) => !d.orderCancelled);
+  const pairs = activeDemands.flatMap((d) => d.groupSizes.map((g) => ({ d, g })));
+  const needCheckCount = pairs.filter(
+    ({ d, g }) => g.inspectionStatus === 'CHUA_KIEM' && !isGroupSizeWaitingShoot(d, g, openShootKeys)
+  ).length;
+  const waitingShootCount = pairs.filter(({ d, g }) => isGroupSizeWaitingShoot(d, g, openShootKeys)).length;
+  if (needCheckCount > 0) {
+    return {
+      label: pairs.length > 1 ? `Cần kiểm (${needCheckCount}/${pairs.length})` : 'Cần kiểm kho',
+      cls: 'bg-amber-100 text-amber-950 border border-amber-200',
+      kind: 'UNCHECKED',
+    };
   }
-  const needPrepCount = allGs.reduce((s, g) => s + (g.inspectionStatus === 'CAN_CANH' ? g.framesToPrep : 0), 0);
-  const uncheckedCount = allGs.filter((g) => g.inspectionStatus === 'CHUA_KIEM').length;
-  if (needPrepCount > 0) {
-    return { label: `Đã báo phòng bảng (${needPrepCount})`, cls: 'bg-ink-cobalt-soft text-ink-cobalt', kind: 'NEED_PREP' };
-  }
-  if (uncheckedCount > 0) {
-    return { label: `Chưa kiểm (${uncheckedCount}/${allGs.length})`, cls: 'bg-amber-100 text-amber-900', kind: 'UNCHECKED' };
+  if (waitingShootCount > 0) {
+    return {
+      label: pairs.length > 1 ? `Đang chờ chụp (${waitingShootCount}/${pairs.length})` : 'Đang chờ chụp',
+      cls: 'bg-ink-cobalt-soft text-ink-cobalt',
+      kind: 'WAITING_SHOOT',
+    };
   }
   return { label: 'Đủ khung', cls: 'bg-emerald-100 text-emerald-900', kind: 'DONE' };
 }
@@ -132,17 +143,17 @@ export const InspectionView: React.FC = () => {
   const {
     currentRole,
     demands,
+    requests,
     kehoachAssignments,
     realtimeSync,
     markGroupSizeReady,
     submitInspectionNeedPrep,
-    confirmFinalReadyAfterPrep,
   } = useKhungBan();
 
   const [search, setSearch] = useState('');
   const [frameListRef, setFrameListRef] = useState<string | null>(null);
   const closeFrameList = useCallback(() => setFrameListRef(null), []);
-  const [filterMode, setFilterMode] = useState<'THIS_WEEK' | 'UNCHECKED' | 'NEED_PREP' | 'AWAITING_CONFIRM' | 'ALL'>('THIS_WEEK');
+  const [filterMode, setFilterMode] = useState<'THIS_WEEK' | 'UNCHECKED' | 'WAITING_SHOOT' | 'DONE'>('THIS_WEEK');
   const [selectedWeekDay, setSelectedWeekDay] = useState<string | null>(null);
   const [selectedTech, setSelectedTech] = useState<string>('ALL');
   const [selectedMachine, setSelectedMachine] = useState<string>('ALL');
@@ -211,11 +222,7 @@ export const InspectionView: React.FC = () => {
     for (const demand of inspectingGroup.demands) {
       if (demand.orderCancelled) continue;
       for (const gs of demand.groupSizes) {
-        if (gs.awaitingFinalConfirm) {
-          confirmFinalReadyAfterPrep(demand.id, gs.id);
-        } else {
-          markGroupSizeReady(demand.id, gs.id);
-        }
+        markGroupSizeReady(demand.id, gs.id);
         totalSets += 1;
       }
     }
@@ -239,9 +246,7 @@ export const InspectionView: React.FC = () => {
         const gsItems = modalItems.filter((it) => it.demandId === demand.id && it.gsId === gs.id);
         const missingItems = gsItems.filter((it) => !checkedOkMap[it.key]);
         if (missingItems.length === 0) {
-          if (gs.awaitingFinalConfirm) {
-            confirmFinalReadyAfterPrep(demand.id, gs.id);
-          } else if (gs.inspectionStatus !== 'DU_KHUNG') {
+          if (gs.inspectionStatus !== 'DU_KHUNG' || gs.awaitingFinalConfirm) {
             markGroupSizeReady(demand.id, gs.id);
           }
           readyGroups += 1;
@@ -299,6 +304,27 @@ export const InspectionView: React.FC = () => {
     return projected ? [projected] : [];
   }) : syncedDemands;
 
+  const openShootKeys = useMemo(() => getOpenShootKeys(requests), [requests]);
+  const isDemandWaitingShoot = useCallback(
+    (d: DemandOrder) => d.groupSizes.some((g) => isGroupSizeWaitingShoot(d, g, openShootKeys)),
+    [openShootKeys]
+  );
+  const isDemandDone = useCallback(
+    (d: DemandOrder) =>
+      d.groupSizes.length > 0 &&
+      d.groupSizes.every((g) => g.inspectionStatus === 'DU_KHUNG' && !isGroupSizeWaitingShoot(d, g, openShootKeys)),
+    [openShootKeys]
+  );
+
+  const hasActiveFilters = Boolean(search.trim() || selectedTech !== 'ALL' || selectedMachine !== 'ALL' || selectedWeekDay || filterMode !== 'THIS_WEEK');
+  const clearAllFilters = () => {
+    setSearch('');
+    setFilterMode('THIS_WEEK');
+    setSelectedTech('ALL');
+    setSelectedMachine('ALL');
+    setSelectedWeekDay(null);
+  };
+
   // Chỉ thu thập trong tuần hiện tại (T2→CN) và khớp mã đang có lịch sản xuất tuần này.
   const baseFilteredDemands = scopedDemands
     .filter((d) => {
@@ -318,9 +344,9 @@ export const InspectionView: React.FC = () => {
         }
         return true;
       }
-      if (filterMode === 'UNCHECKED') return d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM');
-      if (filterMode === 'NEED_PREP') return d.groupSizes.some((g) => g.inspectionStatus === 'CAN_CANH');
-      if (filterMode === 'AWAITING_CONFIRM') return d.groupSizes.some((g) => g.awaitingFinalConfirm);
+      if (filterMode === 'UNCHECKED') return isUnchecked(d, openShootKeys);
+      if (filterMode === 'WAITING_SHOOT') return isDemandWaitingShoot(d);
+      if (filterMode === 'DONE') return isDemandDone(d);
       return true;
     })
     .sort((a, b) => {
@@ -372,7 +398,7 @@ export const InspectionView: React.FC = () => {
 
   return (
     <div className="w-full min-w-0 max-w-full space-y-5 overflow-x-hidden">
-      <PageHeader icon="inspection" title="Kiểm kho khung" meta={`Lịch sản xuất T2–T7, ${formatVnDateFull(weekStart)} – ${formatVnDateFull(weekEnd)}`} />
+      <PageHeader icon="inspection" title="Kiểm kho khung" meta={`Lịch sản xuất tuần ${formatVnDateFull(weekStart)} – ${formatVnDateFull(weekEnd)}`} />
 
       {feedbackBanner && (
         <div
@@ -409,20 +435,29 @@ export const InspectionView: React.FC = () => {
             />
             <input
               id="inspection-search"
-              type="search"
+              type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Tìm mã hàng, khách hàng, máy..."
-              className="w-full rounded-lg border border-ink-border bg-ink-paper/50 py-2 pl-9 pr-3 text-base sm:text-sm"
+              className="w-full rounded-lg border border-ink-border bg-ink-paper/50 py-2 pl-9 pr-8 text-base sm:text-sm"
             />
+            {search && (
+              <button
+                type="button"
+                aria-label="Xóa từ khóa tìm kiếm"
+                onClick={() => setSearch('')}
+                className="absolute right-1.5 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-ink-muted hover:bg-ink-well hover:text-ink-charcoal"
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            )}
           </div>
-          <div className="chip-row">
+          <div className="chip-row items-center">
             {[
-              { id: 'THIS_WEEK', label: `Tuần này (${countStyles(weeklyDemands)})` },
-              { id: 'UNCHECKED', label: `Chưa kiểm (${countStyles(scopedAll.filter((d) => d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM')))})` },
-              { id: 'NEED_PREP', label: `Đã báo phòng bảng (${countStyles(scopedAll.filter((d) => d.groupSizes.some((g) => g.inspectionStatus === 'CAN_CANH')))})` },
-              { id: 'AWAITING_CONFIRM', label: `Chờ xác nhận đủ (${countStyles(scopedAll.filter((d) => d.groupSizes.some((g) => g.awaitingFinalConfirm)))})` },
-              { id: 'ALL', label: `Tất cả (${countStyles(scopedAll)})` },
+              { id: 'THIS_WEEK', label: `Cả tuần (${countStyles(weeklyDemands)})` },
+              { id: 'UNCHECKED', label: `Cần kiểm kho (${countStyles(scopedAll.filter((d) => isUnchecked(d, openShootKeys)))})` },
+              { id: 'WAITING_SHOOT', label: `Đang chờ chụp (${countStyles(scopedAll.filter(isDemandWaitingShoot))})` },
+              { id: 'DONE', label: `Đủ khung (${countStyles(scopedAll.filter(isDemandDone))})` },
             ].map((f) => (
               <button
                 key={f.id}
@@ -433,13 +468,26 @@ export const InspectionView: React.FC = () => {
                 }}
                 className={`min-h-10 sm:min-h-9 rounded-lg border px-3 py-1 text-xs font-medium transition-colors ${
                   filterMode === f.id
-                    ? 'border-ink-cobalt bg-ink-cobalt text-white'
+                    ? f.id === 'UNCHECKED'
+                      ? 'border-amber-600 bg-amber-600 text-white'
+                      : f.id === 'DONE'
+                        ? 'border-emerald-700 bg-emerald-700 text-white'
+                        : 'border-ink-cobalt bg-ink-cobalt text-white'
                     : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
                 }`}
               >
                 {f.label}
               </button>
             ))}
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearAllFilters}
+                className="inline-flex min-h-10 sm:min-h-9 items-center gap-1 rounded-lg border border-ink-border bg-ink-paper px-2.5 text-xs font-medium text-ink-charcoal hover:bg-ink-well"
+              >
+                <X size={13} aria-hidden="true" /> Xóa lọc
+              </button>
+            )}
           </div>
         </div>
 
@@ -451,9 +499,7 @@ export const InspectionView: React.FC = () => {
           >
             {weekDays.map((wd) => {
               const dayOrders = weeklyDemands.filter((d) => (d.productionDate || d.neededDate) === wd.date);
-              const dayUnchecked = countStyles(dayOrders.filter((d) =>
-                d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM')
-              ));
+              const dayUnchecked = countStyles(dayOrders.filter((d) => isUnchecked(d, openShootKeys)));
               const active = selectedWeekDay === wd.date;
               return (
                 <button
@@ -462,18 +508,18 @@ export const InspectionView: React.FC = () => {
                   onClick={() => setSelectedWeekDay((prev) => (prev === wd.date ? null : wd.date))}
                   className={`min-h-11 rounded-lg border px-3 py-2 text-left transition-colors sm:px-2.5 ${
                     active
-                      ? 'border-ink-cobalt bg-ink-cobalt text-white'
+                      ? 'border-ink-cobalt bg-ink-cobalt text-white shadow-xs'
                       : dayUnchecked > 0
-                        ? 'border-amber-200 bg-amber-50/50 text-ink-charcoal hover:bg-amber-50'
+                        ? 'border-amber-300 bg-amber-50/60 text-ink-charcoal hover:bg-amber-50'
                         : 'border-ink-border bg-ink-paper/50 text-ink-charcoal hover:bg-ink-well'
                   }`}
                 >
                   <div className="truncate text-xs font-medium">{wd.shortLabel}</div>
-                  <div className={`mt-0.5 text-xs tabular-nums ${active ? 'text-white/70' : 'text-ink-muted'}`}>
+                  <div className={`mt-0.5 text-xs tabular-nums ${active ? 'text-white/80' : 'text-ink-muted'}`}>
                     {countStyles(dayOrders)} mã
                     {dayUnchecked > 0 && (
                       <span className={`ml-1 font-semibold ${active ? 'text-amber-200' : 'text-amber-800'}`}>
-                        · {dayUnchecked} chưa kiểm
+                        · {dayUnchecked} cần kiểm
                       </span>
                     )}
                   </div>
@@ -523,16 +569,10 @@ export const InspectionView: React.FC = () => {
             </div>
             <button
               type="button"
-              onClick={() => {
-                setSearch('');
-                setFilterMode('ALL');
-                setSelectedTech('ALL');
-                setSelectedMachine('ALL');
-                setSelectedWeekDay(null);
-              }}
+              onClick={clearAllFilters}
               className="rounded-lg border border-ink-border bg-ink-paper px-3.5 py-1.5 text-xs font-medium text-ink-charcoal hover:bg-ink-well"
             >
-              Xem tất cả mã
+              Xem cả tuần
             </button>
           </div>
         )}
@@ -540,7 +580,7 @@ export const InspectionView: React.FC = () => {
         {groupedByTech.map(([techName, techDemands]) => {
           const styleGroups = groupDemandsByStyle(techDemands, techName);
           const techUnchecked = styleGroups.filter((g) =>
-            g.demands.some((d) => d.groupSizes.some((gs) => gs.inspectionStatus === 'CHUA_KIEM'))
+            g.demands.some((d) => isUnchecked(d, openShootKeys))
           ).length;
 
           return (
@@ -556,8 +596,8 @@ export const InspectionView: React.FC = () => {
                   </span>
                 </div>
                 {techUnchecked > 0 && (
-                  <span className="rounded-md bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-900">
-                    {techUnchecked} mã chưa kiểm
+                  <span className="rounded-md bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-950">
+                    {techUnchecked} mã cần kiểm
                   </span>
                 )}
               </div>
@@ -571,14 +611,20 @@ export const InspectionView: React.FC = () => {
                     activeGs.flatMap((g) => g.nhomSize ?? []),
                     activeGs.flatMap((g) => g.sizes ?? [])
                   );
-                  const status = getGroupStatus(group);
+                  const status = getGroupStatus(group, openShootKeys);
                   const allTechsForStyle = Array.from(styleTechMap.get(group.styleCode) ?? []);
                   const isMultiTech = allTechsForStyle.length > 1;
                   return (
                     <div
                       key={group.key}
-                      className={`flex flex-col gap-2.5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
-                        group.allCancelled ? 'opacity-60' : 'hover:bg-ink-paper/50'
+                      className={`flex flex-col gap-2.5 border-l-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
+                        group.allCancelled
+                          ? 'border-l-transparent opacity-60'
+                          : status.kind === 'UNCHECKED'
+                            ? 'border-l-amber-500 bg-amber-50/25 hover:bg-amber-50/45'
+                            : status.kind === 'DONE'
+                              ? 'border-l-emerald-600 bg-emerald-50/20 hover:bg-emerald-50/40'
+                              : 'border-l-ink-cobalt hover:bg-ink-paper/50'
                       }`}
                     >
                       <div className="min-w-0 space-y-1">
@@ -656,22 +702,22 @@ export const InspectionView: React.FC = () => {
                             type="button"
                             onClick={() => openInspectModal(group, techName)}
                             className={`inline-flex min-h-11 sm:min-h-9 w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 sm:py-1.5 text-xs font-medium transition-colors ${
-                              status.kind === 'AWAITING'
-                                ? 'bg-ink-cobalt text-white hover:bg-ink-cobalt-hover'
-                                : status.kind === 'DONE'
-                                  ? 'border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+                              status.kind === 'DONE'
+                                ? 'border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+                                : status.kind === 'WAITING_SHOOT'
+                                  ? 'border border-ink-border bg-white text-ink-cobalt hover:bg-ink-paper'
                                   : 'bg-ink-cobalt text-white hover:bg-ink-cobalt-hover'
                             }`}
                           >
-                            {status.kind === 'AWAITING' ? (
-                              <>
-                                <CheckFat size={14} weight="fill" aria-hidden="true" />
-                                Xác nhận đủ khung
-                              </>
-                            ) : status.kind === 'DONE' ? (
+                            {status.kind === 'DONE' ? (
                               <>
                                 <CheckCircle size={14} weight="fill" aria-hidden="true" />
                                 Xem / kiểm lại
+                              </>
+                            ) : status.kind === 'WAITING_SHOOT' ? (
+                              <>
+                                <ListChecks size={14} weight="bold" aria-hidden="true" />
+                                Xem chi tiết
                               </>
                             ) : (
                               <>
@@ -692,18 +738,21 @@ export const InspectionView: React.FC = () => {
       </div>
 
       {/* Checklist Popup Modal (Same clean UX as Screen Room confirmation popup) */}
-      {inspectingGroup && (
+      {inspectingGroup && createPortal(
         <div
           className="ink-backdrop-in fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/55 p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="inspect-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setInspectingGroup(null);
+          }}
         >
           <div
             ref={modalRef}
-            className="ink-modal-in w-full max-w-lg overflow-hidden rounded-t-2xl sm:rounded-2xl border border-ink-border bg-white shadow-2xl"
+            className="ink-modal-in flex max-h-[94dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-ink-border bg-white shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-ink-border bg-white px-5 py-4">
+            <div className="flex max-h-[38dvh] items-start justify-between gap-2 overflow-y-auto border-b border-ink-border bg-white px-4 py-3.5 sm:px-5 sm:py-4">
               <div className="min-w-0">
                 <h2 id="inspect-modal-title" className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink-charcoal">
                   <FeatureIcon name="inspection" size="section" />
@@ -919,7 +968,8 @@ export const InspectionView: React.FC = () => {
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

@@ -1,4 +1,4 @@
-import { countStyles, getInspectionWeekRange, getWeekPlannedStyles, inInspectionScope, isOpenUrgentRequest, isUnchecked, isWaitingRequest } from '../utils/demandScope';
+import { countStyles, getInspectionWeekRange, getOpenShootKeys, getWeekPlannedStyles, inInspectionScope, isOpenUrgentRequest, isUnchecked, isWaitingRequest } from '../utils/demandScope';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
@@ -104,8 +104,9 @@ export const Layout: React.FC<LayoutProps> = ({
     ).length + openShortageCount;
   const { weekStart: inspectionWeekStart, weekEnd: inspectionWeekEnd } = getInspectionWeekRange();
   const weekPlannedStyles = getWeekPlannedStyles(kehoachAssignments, inspectionWeekStart, inspectionWeekEnd);
+  const openShootKeys = getOpenShootKeys(requests);
   const uncheckedCount = countStyles(
-    demands.filter((d) => inInspectionScope(d, inspectionWeekStart, inspectionWeekEnd, weekPlannedStyles) && isUnchecked(d))
+    demands.filter((d) => inInspectionScope(d, inspectionWeekStart, inspectionWeekEnd, weekPlannedStyles) && isUnchecked(d, openShootKeys))
   );
 
   const perms = getPermissions(currentRole);

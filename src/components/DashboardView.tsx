@@ -1,5 +1,5 @@
 import { KehoachWeekByMachine } from './KehoachWeekByMachine';
-import { countStyles, getInspectionWeekRange, getWeekPlannedStyles, inInspectionScope, isWaitingRequest, styleKey } from '../utils/demandScope';
+import { countStyles, getInspectionWeekRange, getOpenShootKeys, getWeekPlannedStyles, inInspectionScope, isUnchecked, isWaitingRequest, styleKey } from '../utils/demandScope';
 import React, { useCallback, useState } from 'react';
 import {
   WarningOctagon,
@@ -142,6 +142,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const allActiveDemands = demands.filter((d) => !d.orderCancelled);
   const { weekStart: weekStartDate, weekEnd: weekEndDate } = getInspectionWeekRange();
   const weekPlannedStyles = getWeekPlannedStyles(kehoachAssignments, weekStartDate, weekEndDate);
+  const openShootKeys = getOpenShootKeys(requests);
   // Chỉ tính trong tuần hiện tại T2→CN và khớp mã có lịch sản xuất tuần này (khớp badge menu và trang Kiểm kho khung).
   const activeDemands = allActiveDemands.filter((d) => inInspectionScope(d, weekStartDate, weekEndDate, weekPlannedStyles));
   const weeklyDemands = activeDemands
@@ -151,12 +152,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       return target >= weekStartDate && target <= weekEndDate;
     })
     .sort((a, b) => (a.productionDate || a.neededDate || '9999-99-99').localeCompare(b.productionDate || b.neededDate || '9999-99-99'));
-  const uncheckedDemands = activeDemands.filter((d) =>
-    d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM')
-  );
-  const weeklyUncheckedDemands = weeklyDemands.filter((d) =>
-    d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM')
-  );
+  const uncheckedDemands = activeDemands.filter((d) => isUnchecked(d, openShootKeys));
+  const weeklyUncheckedDemands = weeklyDemands.filter((d) => isUnchecked(d, openShootKeys));
   const awaitingFinalConfirmItems = activeDemands.flatMap((d) =>
     d.groupSizes
       .filter((g) => g.awaitingFinalConfirm)

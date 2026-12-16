@@ -17,6 +17,7 @@ import {
   UserRole,
   RegisterFrameRecord,
   RegisterFrameStatus,
+  VerifiedFrameRecord,
 } from '../types/khungban';
 import {
   buildRollingDays,
@@ -37,6 +38,7 @@ import {
 } from '../data/seedData';
 import { mergeStates, newRecordId, MAX_AUDIT_LOGS, MAX_NOTIFICATIONS } from '../utils/stateMerge';
 import { registerFrameKey } from '../utils/registerFrame';
+import { getOpenShootKeys, isGroupSizeWaitingShoot, styleKey, verifiedFrameKey } from '../utils/demandScope';
 import { SCREEN_ROOM_SHOT_MIN_DATE, type SampleExcelRow, type SampleParseMeta } from '../utils/excelUtils';
 import {
   fetchKhungCanChup,
@@ -143,6 +145,48 @@ export interface KhungBanState {
   auditLogs: AuditLogEntry[];
   importSourceUrls?: Partial<Record<ImportSource, string>>;
   registerFrames?: RegisterFrameRecord[];
+  verifiedFrames?: VerifiedFrameRecord[];
+}
+
+function upsertVerifiedFrames(
+  existing: VerifiedFrameRecord[] | undefined,
+  additions: Array<{ styleCode: string; machine: string; groupSize: string; verifiedAt: string; verifiedBy: string; source: 'INSPECTION' | 'SHOT'; note?: string }>
+): VerifiedFrameRecord[] {
+  const map = new Map<string, VerifiedFrameRecord>((existing ?? []).map((v) => [v.id, v]));
+  for (const item of additions) {
+    const id = verifiedFrameKey(item.styleCode, item.machine, item.groupSize);
+    if (!id) continue;
+    map.set(id, {
+      id,
+      styleCode: item.styleCode.trim(),
+      machineTech: getMachineTechnology(item.machine),
+      groupSize: item.groupSize.trim(),
+      verifiedAt: item.verifiedAt,
+      verifiedBy: item.verifiedBy,
+      source: item.source,
+      note: item.note,
+    });
+  }
+  return Array.from(map.values());
+}
+
+function removeVerifiedForStyleFrame(
+  existing: VerifiedFrameRecord[] | undefined,
+  styleCode: string,
+  groupSize?: string,
+  machine?: string
+): VerifiedFrameRecord[] {
+  const list = existing ?? [];
+  if (list.length === 0) return list;
+  const sKey = styleKey(styleCode || '');
+  const gKey = String(groupSize || '').trim().normalize('NFC').toUpperCase();
+  const techKey = machine ? getMachineTechnology(machine).trim().toUpperCase() : '';
+  return list.filter((v) => {
+    if (styleKey(v.styleCode) !== sKey) return true;
+    if (gKey && gKey !== 'KHÔNG CÓ MÃ KHUNG' && v.groupSize.trim().normalize('NFC').toUpperCase() !== gKey) return true;
+    if (techKey && v.machineTech.trim().toUpperCase() !== techKey) return true;
+    return false;
+  });
 }
 
 interface DayLoadSummary {
@@ -605,17 +649,51 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           });
           const requestsByGroup = new Map(mergedKccReqs.map((req) => [req.groupSizeId, req]));
           const existingById = new Map(prev.demands.map((d) => [d.id, d]));
+          const verifiedById = new Map((prev.verifiedFrames ?? []).map((v) => [v.id, v]));
+          const openShootKeys = getOpenShootKeys(mergedKccReqs);
+          const disposedKeys = new Set(
+            prev.disposals
+              .filter((dp) => dp.status === 'CHO_DUYET_NG' || dp.status === 'CHO_DUYET_OK' || dp.status === 'DA_DUYET_CHO_HUY' || dp.status === 'DA_HUY')
+              .map((dp) => `${styleKey(dp.styleCode)}|${String(dp.groupSize || '').trim().normalize('NFC').toUpperCase()}`)
+          );
+          const applyVerifiedReorder = (inc: DemandOrder, gs: GroupSizeDemand): GroupSizeDemand => {
+            if (gs.inspectionStatus !== 'CHUA_KIEM') return gs;
+            if (isGroupSizeWaitingShoot(inc, gs, openShootKeys)) return gs;
+            const dKey = `${styleKey(inc.styleCode)}|${String(gs.groupSize || '').trim().normalize('NFC').toUpperCase()}`;
+            if (disposedKeys.has(dKey)) return gs;
+            const fk = verifiedFrameKey(inc.styleCode, inc.machine, gs.groupSize);
+            const vf = fk ? verifiedById.get(fk) : undefined;
+            if (!vf) return gs;
+            return {
+              ...gs,
+              inspectionStatus: 'DU_KHUNG' as const,
+              framesToPrep: 0,
+              inspectedAt: vf.verifiedAt,
+              inspectedBy: vf.verifiedBy,
+              inspectionNote:
+                vf.source === 'SHOT'
+                  ? 'Đã chụp xong trước đó (reorder) — tự động báo đủ khung.'
+                  : 'Đã kiểm kho đạt trước đó (reorder) — tự động báo đủ khung.',
+              awaitingFinalConfirm: false,
+            };
+          };
+
           const mergedIncoming: DemandOrder[] = incomingOrders.map((inc) => {
             const old = existingById.get(inc.id);
-            if (!old) return inc;
+            if (!old) {
+              return {
+                ...inc,
+                groupSizes: inc.groupSizes.map((gs) => applyVerifiedReorder(inc, gs)),
+              };
+            }
             const oldGsById = new Map(old.groupSizes.map((g) => [g.id, g]));
             const mergedGroupSizes = inc.groupSizes.map((newGs) => {
               const oldGs = oldGsById.get(newGs.id);
-              if (!oldGs) return newGs;
+              if (!oldGs) return applyVerifiedReorder(inc, newGs);
               const request = requestsByGroup.get(newGs.id);
               const reopened = request && request.status !== 'DA_XONG' && existingReqById.get(request.id)?.status === 'DA_XONG';
               // Preserve local warehouse inspection state while refreshing API specs
-              return {
+              const preserved: GroupSizeDemand = {
                 ...newGs,
                 ...(request?.frameApprovalKeys && { framesRequired: request.framesCount, colorLayers: request.selectedLayers }),
                 inspectionStatus: oldGs.inspectionStatus,
@@ -628,6 +706,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 expectedReturnTime: oldGs.expectedReturnTime,
                 awaitingFinalConfirm: reopened ? false : oldGs.awaitingFinalConfirm,
               };
+              return applyVerifiedReorder(inc, preserved);
             });
             return {
               ...inc,
@@ -1075,6 +1154,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const targetGs = targetDemand?.groupSizes.find((g) => g.id === gsId);
       if (!targetDemand || !targetGs) return prev;
 
+      const inspectedAt = nowFullStr();
+      const inspectedBy = actorLabel(prev.currentRole);
       const demands = prev.demands.map((d) =>
         d.id !== demandId
           ? d
@@ -1087,8 +1168,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                       ...g,
                       inspectionStatus: 'DU_KHUNG' as const,
                       framesToPrep: 0,
-                      inspectedAt: nowFullStr(),
-                      inspectedBy: actorLabel(prev.currentRole),
+                      inspectedAt,
+                      inspectedBy,
                       inspectionNote: note || 'Đã kiểm tra thực tế tại kho: đủ số lượng & đạt chuẩn OK.',
                       awaitingFinalConfirm: false,
                     }
@@ -1096,13 +1177,25 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             }
       );
 
+      const verifiedFrames = upsertVerifiedFrames(prev.verifiedFrames, [
+        {
+          styleCode: targetDemand.styleCode,
+          machine: targetDemand.machine,
+          groupSize: targetGs.groupSize,
+          verifiedAt: inspectedAt,
+          verifiedBy: inspectedBy,
+          source: 'INSPECTION',
+          note: note || undefined,
+        },
+      ]);
+
       const extra = pushLogAndNotif(prev, {
         action: 'Xác nhận Đủ khung (Kiểm thực tế)',
         entity: `${targetDemand.styleCode} / ${targetGs.groupSize}`,
         detail: `Tất cả ${targetGs.framesRequired} khung đạt chuẩn OK tại kho.`,
       });
 
-      return { ...prev, demands, ...extra };
+      return { ...prev, demands, verifiedFrames, ...extra };
     });
   };
 
@@ -1234,9 +1327,12 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ]
         : [];
 
+      const verifiedFrames = removeVerifiedForStyleFrame(prev.verifiedFrames, demand.styleCode, gs.groupSize, demand.machine);
+
       return {
         ...prev,
         demands,
+        verifiedFrames,
         requests: [newReq, ...prev.requests],
         disposals: autoDisposal ? [autoDisposal, ...prev.disposals] : prev.disposals,
         auditLogs: extra.auditLogs,
@@ -1419,12 +1515,27 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         screenEditedBy: actor,
         screenEditedAt: ts,
       });
+      const verifiedFrames = removeVerifiedForStyleFrame(prev.verifiedFrames, req.styleCode, req.groupSize, req.machine);
+      const demands = req.demandOrderId && req.groupSizeId
+        ? prev.demands.map((d) =>
+            d.id !== req.demandOrderId
+              ? d
+              : {
+                  ...d,
+                  groupSizes: d.groupSizes.map((g) =>
+                    g.id !== req.groupSizeId
+                      ? g
+                      : { ...g, inspectionStatus: 'CHUA_KIEM' as const, awaitingFinalConfirm: false }
+                  ),
+                }
+          )
+        : prev.demands;
       const extra = pushLogAndNotif(prev, {
         action: 'Sửa duyệt khung đã xong',
         entity: `${req.id} / ${req.styleCode} (${req.groupSize})`,
         detail: `Mở lại: còn tích ${indices.length}/${req.framesCount} khung (trước đó ${req.completedBy ?? 'đã xong'}).`,
       });
-      return { ...prev, requests, ...extra };
+      return { ...prev, requests, demands, verifiedFrames, ...extra };
     });
   };
 
@@ -1522,19 +1633,45 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return r;
       });
 
-      const confirmedDemandPairs = [req, ...sharedSiblings].filter((r) => r.demandOrderId && r.groupSizeId);
+      const confirmedReqs = [req, ...sharedSiblings];
+      const confirmedDemandPairs = confirmedReqs.filter((r) => r.demandOrderId && r.groupSizeId);
+      const confirmedFrameKeys = new Set(
+        confirmedReqs
+          .map((r) => verifiedFrameKey(r.styleCode, r.machine, r.groupSize))
+          .filter((k): k is string => Boolean(k))
+      );
       const demands = prev.demands.map((d) => {
         const matchedGsIds = new Set(
           confirmedDemandPairs.filter((r) => r.demandOrderId === d.id).map((r) => r.groupSizeId)
         );
-        if (matchedGsIds.size === 0) return d;
-        return {
-          ...d,
-          groupSizes: d.groupSizes.map((g) =>
-            matchedGsIds.has(g.id) ? { ...g, awaitingFinalConfirm: true } : g
-          ),
-        };
+        let changed = false;
+        const groupSizes = d.groupSizes.map((g) => {
+          const fk = verifiedFrameKey(d.styleCode, d.machine, g.groupSize);
+          if (!matchedGsIds.has(g.id) && !(fk && confirmedFrameKeys.has(fk))) return g;
+          changed = true;
+          return {
+            ...g,
+            inspectionStatus: 'DU_KHUNG' as const,
+            framesToPrep: 0,
+            inspectedAt: completedAtTs,
+            inspectedBy: actorName,
+            inspectionNote: 'Phòng Bảng vừa chụp xong — tự động tích đủ khung.',
+            awaitingFinalConfirm: false,
+          };
+        });
+        return changed ? { ...d, groupSizes } : d;
       });
+      const verifiedFrames = upsertVerifiedFrames(
+        prev.verifiedFrames,
+        confirmedReqs.map((r) => ({
+          styleCode: r.styleCode,
+          machine: r.machine,
+          groupSize: r.groupSize,
+          verifiedAt: completedAtTs,
+          verifiedBy: actorName,
+          source: 'SHOT' as const,
+        }))
+      );
 
       const siblingNote =
         sharedSiblings.length > 0
@@ -1546,18 +1683,18 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         {
           action: 'Báo Đã xong căng khung',
           entity: `${req.id} / ${req.styleCode} (${req.groupSize})`,
-          detail: `Hoàn tất ${finalFramesCount} khung${actualTag ? ` (${actualTag})` : ''}.${siblingNote} Chờ Tổ trưởng SX kiểm thực tế & xác nhận đủ khung.`,
+          detail: `Hoàn tất ${finalFramesCount} khung${actualTag ? ` (${actualTag})` : ''}.${siblingNote} Đã tự động tích Đủ khung trên Kiểm kho.`,
         },
         {
           title: `Đã căng xong: ${req.styleCode} (${req.groupSize})`,
-          message: `Tổ căng khung đã báo hoàn tất ${finalFramesCount} khung${actualTag ? ` (${actualTag})` : ''}.${siblingNote} Vui lòng kiểm tra thực tế tại kho trước khi xác nhận Đủ khung.`,
+          message: `Tổ căng khung đã báo hoàn tất ${finalFramesCount} khung${actualTag ? ` (${actualTag})` : ''}.${siblingNote} Hệ thống đã tự động tích Đủ khung trong kho.`,
           severity: 'SUCCESS',
           targetRoles: ['SX_LEAD', 'PLANNER', 'SAMPLE_TEAM'],
           category: 'PROGRESS',
         }
       );
 
-      return { ...prev, requests, demands, ...extra };
+      return { ...prev, requests, demands, verifiedFrames, ...extra };
     });
   };
 
@@ -1721,7 +1858,9 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
       );
 
-      return { ...prev, disposals: [newDisp, ...prev.disposals], ...extra };
+      const verifiedFrames = removeVerifiedForStyleFrame(prev.verifiedFrames, params.styleCode, params.groupSize);
+
+      return { ...prev, disposals: [newDisp, ...prev.disposals], verifiedFrames, ...extra };
     });
   };
 
@@ -1759,7 +1898,11 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           : undefined
       );
 
-      return { ...prev, disposals, ...extra };
+      const verifiedFrames = approve
+        ? removeVerifiedForStyleFrame(prev.verifiedFrames, target.styleCode, target.groupSize)
+        : prev.verifiedFrames;
+
+      return { ...prev, disposals, verifiedFrames, ...extra };
     });
   };
 
@@ -1815,7 +1958,11 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
       );
 
-      return { ...prev, disposals, ...extra };
+      const verifiedFrames = isApprove
+        ? removeVerifiedForStyleFrame(prev.verifiedFrames, target.styleCode, target.groupSize)
+        : prev.verifiedFrames;
+
+      return { ...prev, disposals, verifiedFrames, ...extra };
     });
   };
 
@@ -1851,7 +1998,27 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
       );
 
-      return { ...prev, disposals, ...extra };
+      const verifiedFrames = removeVerifiedForStyleFrame(prev.verifiedFrames, target.styleCode, target.groupSize);
+      const tStyle = styleKey(target.styleCode);
+      const tGs = String(target.groupSize || '').trim().normalize('NFC').toUpperCase();
+      const demands = prev.demands.map((d) => {
+        if (styleKey(d.styleCode) !== tStyle) return d;
+        let changed = false;
+        const groupSizes = d.groupSizes.map((g) => {
+          if (g.inspectionStatus !== 'DU_KHUNG') return g;
+          if (tGs && g.groupSize.trim().normalize('NFC').toUpperCase() !== tGs) return g;
+          changed = true;
+          return {
+            ...g,
+            inspectionStatus: 'CHUA_KIEM' as const,
+            awaitingFinalConfirm: false,
+            inspectionNote: `Khung đã gỡ bản hủy (${target.id}) — cần kiểm lại trước khi chạy.`,
+          };
+        });
+        return changed ? { ...d, groupSizes } : d;
+      });
+
+      return { ...prev, disposals, demands, verifiedFrames, ...extra };
     });
   };
 
@@ -2023,6 +2190,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     // chụp trong 30 ngày trước ngày lên máy và không sau hôm nay.
     const applyDemandChecks = (source: DemandOrder[]) => {
       let count = 0;
+      const verifiedAdds: Array<{ styleCode: string; machine: string; groupSize: string; verifiedAt: string; verifiedBy: string; source: 'SHOT'; note?: string }> = [];
       const stamp = nowStr();
       const next = source.map((demand) => {
         const unchecked = demand.groupSizes.filter((g) => g.inspectionStatus === 'CHUA_KIEM');
@@ -2051,19 +2219,30 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const groupSizes = demand.groupSizes.map((g) => {
           if (g.inspectionStatus !== 'CHUA_KIEM' || !covers(g)) return g;
           changed = true;
+          const note = `Đã chụp ngày ${formatVnDateFull(hit.date)} theo file Phòng Bảng`;
+          verifiedAdds.push({
+            styleCode: demand.styleCode,
+            machine: demand.machine,
+            groupSize: g.groupSize,
+            verifiedAt: stamp,
+            verifiedBy: 'Phòng Bảng (tích xanh, tự xác nhận)',
+            source: 'SHOT',
+            note,
+          });
           return {
             ...g,
             inspectionStatus: 'DU_KHUNG' as const,
             inspectedAt: stamp,
             inspectedBy: 'Phòng Bảng (tích xanh, tự xác nhận)',
-            inspectionNote: `Đã chụp ngày ${formatVnDateFull(hit.date)} theo file Phòng Bảng`,
+            inspectionNote: note,
+            awaitingFinalConfirm: false,
           };
         });
         if (!changed) return demand;
         count += 1;
         return { ...demand, groupSizes };
       });
-      return { next, count };
+      return { next, count, verifiedAdds };
     };
 
     const baseState = stateRef.current ?? state;
@@ -2073,14 +2252,15 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     setState((prev) => {
       const { next: requests, count } = applyMatches(prev.requests);
-      const { next: demands, count: checked } = applyDemandChecks(prev.demands);
+      const { next: demands, count: checked, verifiedAdds } = applyDemandChecks(prev.demands);
       if (count === 0 && checked === 0) return prev;
+      const verifiedFrames = verifiedAdds.length > 0 ? upsertVerifiedFrames(prev.verifiedFrames, verifiedAdds) : prev.verifiedFrames;
       const extra = pushLogAndNotif(prev, {
         action: 'Đối chiếu tích xanh Phòng Bảng',
         entity: 'NANG-LUC-CHUP-BANG',
         detail: `Chuyển Đã xong cho ${count} lệnh và tự xác nhận đã kiểm cho ${checked} mã khớp các ô tích xanh đã chụp trong file Phòng Bảng.`,
       });
-      return { ...prev, requests, demands, ...extra };
+      return { ...prev, requests, demands, verifiedFrames, ...extra };
     });
 
     return matchedCount;

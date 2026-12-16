@@ -1,7 +1,41 @@
-import { addIsoDays, getWeekMonday, TODAY } from '../data/seedData';
-import type { DemandOrder, PrepRequest } from '../types/khungban';
+import { addIsoDays, getMachineTechnology, getWeekMonday, TODAY } from '../data/seedData';
+import type { GroupSizeDemand, DemandOrder, PrepRequest } from '../types/khungban';
 
 export const styleKey = (code: string) => code.trim().normalize('NFC').toUpperCase();
+
+/** Khóa định danh bộ khung bền vững theo Mã hàng + Công nghệ + Mã khung (dùng để nhớ khung đã kiểm khi reorder). */
+export function verifiedFrameKey(styleCode: string, machine: string, groupSize: string): string | null {
+  const s = styleKey(styleCode || '');
+  const g = String(groupSize || '').trim().normalize('NFC').toUpperCase();
+  if (!s || !g || g === 'KHÔNG CÓ MÃ KHUNG') return null;
+  const tech = getMachineTechnology(machine || '').trim().toUpperCase();
+  return `${s}|${tech}|${g}`;
+}
+
+/** Tập khóa (groupSizeId và khóa mã+công nghệ+khung) của các phiếu đang chờ chụp bên Kế hoạch chụp. */
+export function getOpenShootKeys(requests: PrepRequest[]): Set<string> {
+  const keys = new Set<string>();
+  for (const r of requests) {
+    if (r.orderCancelled || r.status === 'DA_XONG') continue;
+    if (r.groupSizeId) keys.add(r.groupSizeId);
+    const fk = verifiedFrameKey(r.styleCode, r.machine, r.groupSize);
+    if (fk) keys.add(fk);
+  }
+  return keys;
+}
+
+/** Bộ khung này đang chờ Phòng Bảng chụp mới (đã có phiếu mở bên Kế hoạch chụp hoặc đã báo phòng bảng). */
+export function isGroupSizeWaitingShoot(
+  d: Pick<DemandOrder, 'styleCode' | 'machine'>,
+  gs: Pick<GroupSizeDemand, 'id' | 'groupSize' | 'inspectionStatus'>,
+  openShootKeys?: Set<string>
+): boolean {
+  if (gs.inspectionStatus === 'CAN_CANH') return true;
+  if (!openShootKeys || openShootKeys.size === 0) return false;
+  if (openShootKeys.has(gs.id)) return true;
+  const fk = verifiedFrameKey(d.styleCode, d.machine, gs.groupSize);
+  return Boolean(fk && openShootKeys.has(fk));
+}
 
 /** Số mã hàng khác nhau. Mọi con số kiểm khung đều đếm theo mã hàng, không đếm theo lệnh hay công nghệ. */
 export function countStyles(demands: DemandOrder[]): number {
@@ -45,8 +79,9 @@ export function inInspectionScope(
   return true;
 }
 
-export const isUnchecked = (d: DemandOrder) =>
-  d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM' || g.awaitingFinalConfirm);
+/** Cần Tổ SX kiểm kho: khung cũ chưa kiểm và KHÔNG đang chờ Phòng Bảng chụp mới. */
+export const isUnchecked = (d: DemandOrder, openShootKeys?: Set<string>) =>
+  d.groupSizes.some((g) => g.inspectionStatus === 'CHUA_KIEM' && !isGroupSizeWaitingShoot(d, g, openShootKeys));
 
 /** Phiếu chờ app xếp máy. Phiếu API (KCC-REQ) do Kế hoạch xếp nên không tính. */
 export const isWaitingRequest = (r: PrepRequest) =>

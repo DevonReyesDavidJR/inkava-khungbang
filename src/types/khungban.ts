@@ -249,6 +249,18 @@ export interface AuditLogEntry {
   detail: string;
 }
 
+export interface VerifiedFrameRecord {
+  /** Khóa duy nhất theo Mã hàng + Công nghệ + Mã khung để tự báo đủ khung khi reorder. */
+  id: string;
+  styleCode: string;
+  machineTech: string;
+  groupSize: string;
+  verifiedAt: string;
+  verifiedBy: string;
+  source: 'INSPECTION' | 'SHOT';
+  note?: string;
+}
+
 export interface SystemSettings {
   defaultDailyCapacity: number; // 50 khung/ngày (BR-KB-04)
   sampleMaxPercent: number;     // Giới hạn năng lực cho mẫu (BR-KB-12), vd 20% = 10 khung

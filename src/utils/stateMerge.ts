@@ -4,7 +4,7 @@
 // remote = latest snapshot on the server (may contain edits by other users)
 // A record changed locally wins over the remote copy; everything else follows the server.
 
-const KEYED = ['demands', 'requests', 'disposals', 'shortageAlerts', 'notifications', 'auditLogs', 'registerFrames'] as const;
+const KEYED = ['demands', 'requests', 'disposals', 'shortageAlerts', 'notifications', 'auditLogs', 'registerFrames', 'verifiedFrames'] as const;
 
 export const MAX_AUDIT_LOGS = 1000;
 export const MAX_NOTIFICATIONS = 300;
