@@ -325,7 +325,8 @@ export function WeekWorkView({ onNavigate }: Props) {
     rowsByDay.set(d, [...(rowsByDay.get(d) ?? []), r]);
   }
   const rapNeeded = new Set(rows.filter((r) => { const x = getRegisterFrame(registerFrames, r.ref); return !x || x.status === 'CHUA_CO'; }).map((r) => refKey(r.ref))).size;
-  const overdue = rows.filter((r) => (r.need ?? r.firstDay) < TODAY && r.status !== 'done').length;
+  const isPastMissing = (day: string, status: ShotStatus) => planReady && day < TODAY && status === 'missing';
+  const overdue = rows.filter((r) => isPastMissing(r.need ?? r.firstDay, r.status)).length;
   const later = rows.filter((r) => (r.need ?? r.firstDay) > dates[dates.length - 1]).length;
   const jumpToDay = (d: string) => {
     if (filter === 'TODO' && !(rowsByDay.get(d) ?? []).some((r) => r.status !== 'done')) setFilter('ALL');
@@ -335,7 +336,7 @@ export function WeekWorkView({ onNavigate }: Props) {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <header className="flex flex-col gap-4">
-        <PageHeader icon="week" title="Việc tuần này" meta={`${ddmm(TODAY)} – ${ddmm(dates[dates.length - 1])}`}>
+        <PageHeader icon="week" title="Việc tuần này" meta={`${ddmm(dates[0])} – ${ddmm(dates[dates.length - 1])}`}>
           {canForceSync && (
             <button
               type="button"
@@ -354,6 +355,7 @@ export function WeekWorkView({ onNavigate }: Props) {
               const list = rowsByDay.get(d) ?? [];
               const todo = list.filter((r) => r.status !== 'done').length;
               const isToday = d === TODAY;
+              const isPastTodo = list.some((r) => isPastMissing(d, r.status));
               return (
                 <li key={d} className="min-w-0">
                   <button
@@ -361,23 +363,30 @@ export function WeekWorkView({ onNavigate }: Props) {
                     disabled={list.length === 0}
                     onClick={() => jumpToDay(d)}
                     aria-current={isToday ? 'date' : undefined}
-                    aria-label={`${isToday ? 'Hôm nay, ' : ''}${weekday(d)} ${ddmm(d)}: ${list.length} mã, ${todo} chưa chụp`}
+                    aria-label={`${isToday ? 'Hôm nay, ' : isPastTodo ? 'Tồn ngày trước, ' : ''}${weekday(d)} ${ddmm(d)}: ${list.length} mã, ${todo} chưa chụp`}
                     className={`flex h-full w-full flex-col gap-2 rounded-lg px-1 pb-2 pt-1.5 text-left transition-colors sm:px-2 ${focus} ${
-                      isToday ? 'bg-ink-cobalt-soft' : 'enabled:hover:bg-ink-well'
+                      isToday
+                        ? 'bg-ink-cobalt-soft'
+                        : isPastTodo
+                          ? 'bg-red-50/75 ring-1 ring-inset ring-red-200 enabled:hover:bg-red-50'
+                          : 'enabled:hover:bg-ink-well'
                     } disabled:cursor-default`}
                   >
                     <span className="flex flex-col leading-tight">
-                      <span className={`text-xs font-medium ${isToday ? 'text-ink-cobalt' : 'text-ink-charcoal'}`}>{weekday(d)}</span>
-                      <span className="text-xs tabular-nums text-ink-muted">{ddmm(d)}</span>
+                      <span className={`text-xs font-medium ${isToday ? 'text-ink-cobalt' : isPastTodo ? 'text-red-800' : 'text-ink-charcoal'}`}>{weekday(d)}</span>
+                      <span className={`text-xs tabular-nums ${isPastTodo ? 'text-red-700' : 'text-ink-muted'}`}>{ddmm(d)}</span>
                     </span>
                     <span aria-hidden className="flex min-h-8 flex-wrap content-start gap-[3px]">
                       {list.slice(0, 24).map((r) => (
-                        <span key={r.key} className={`size-2 rounded-[2px] sm:size-2.5 ${tile[r.status]}`} />
+                        <span
+                          key={r.key}
+                          className={`size-2 rounded-[2px] sm:size-2.5 ${isPastMissing(d, r.status) ? 'bg-red-500' : tile[r.status]}`}
+                        />
                       ))}
                       {list.length > 24 && <span className="text-xs leading-none text-ink-muted">+{list.length - 24}</span>}
                     </span>
                     <span className="text-xs tabular-nums text-ink-muted">
-                      {list.length === 0 ? 'Trống' : todo > 0 ? <><span className="font-semibold text-amber-900">{todo}</span>/{list.length}</> : <span className="text-emerald-800">Xong</span>}
+                      {list.length === 0 ? 'Trống' : todo > 0 ? <><span className={`font-semibold ${isPastTodo ? 'text-red-700' : 'text-amber-900'}`}>{todo}</span>/{list.length}</> : <span className="text-emerald-800">Xong</span>}
                     </span>
                   </button>
                 </li>
@@ -388,10 +397,11 @@ export function WeekWorkView({ onNavigate }: Props) {
             <span className="tabular-nums"><span className="font-semibold text-ink-charcoal">{doneCount}/{rows.length}</span> bộ đã chụp, {total} mã hàng</span>
             <span className="flex items-center gap-1.5"><span aria-hidden className={`size-2 rounded-[2px] ${tile.done}`} />Đã chụp</span>
             <span className="flex items-center gap-1.5"><span aria-hidden className={`size-2 rounded-[2px] ${tile.missing}`} />Chưa chụp</span>
+            <span className="flex items-center gap-1.5"><span aria-hidden className="size-2 rounded-[2px] bg-red-500" />Tồn ngày trước</span>
             <span className="flex items-center gap-1.5"><span aria-hidden className={`size-2 rounded-[2px] ${tile.unknown}`} />Chưa rõ</span>
             {(overdue > 0 || later > 0) && (
-              <span className="text-amber-900">
-                {overdue > 0 ? `${overdue} mã quá ngày cần` : ''}{overdue > 0 && later > 0 ? ', ' : ''}{later > 0 ? `${later} mã cần sau tuần` : ''}
+              <span className={overdue > 0 ? 'font-medium text-red-700' : 'text-amber-900'}>
+                {overdue > 0 ? `${overdue} mã tồn ngày trước` : ''}{overdue > 0 && later > 0 ? ', ' : ''}{later > 0 ? `${later} mã cần sau tuần` : ''}
               </span>
             )}
           </div>
@@ -468,16 +478,18 @@ export function WeekWorkView({ onNavigate }: Props) {
           </p>
         ) : (
           days.map(([day, list]) => {
-            const label = dayLabel(day);
+            const hasPastTodo = list.some((r) => isPastMissing(day, r.status));
+            const label = hasPastTodo ? 'Tồn ngày trước' : dayLabel(day);
             return (
               <div key={day} id={`week-day-${day}`} role="group" aria-label={`Cần ngày ${ddmm(day)}`} className="flex min-w-0 scroll-mt-20 flex-col gap-2">
-                <h3 className="flex items-baseline gap-2 border-b border-ink-border pb-2 text-sm">
-                  <span className={`font-semibold ${day === TODAY ? 'text-ink-cobalt' : 'text-ink-charcoal'}`}>{label ?? weekday(day)}</span>
-                  <span className="tabular-nums text-ink-muted">{label ? `${weekday(day)} ` : ''}{ddmm(day)}</span>
-                  <span className="ml-auto text-xs tabular-nums text-ink-muted">{list.length} mã</span>
+                <h3 className={`flex items-baseline gap-2 border-b pb-2 text-sm ${hasPastTodo ? 'border-red-200' : 'border-ink-border'}`}>
+                  <span className={`font-semibold ${hasPastTodo ? 'text-red-700' : day === TODAY ? 'text-ink-cobalt' : 'text-ink-charcoal'}`}>{label ?? weekday(day)}</span>
+                  <span className={`tabular-nums ${hasPastTodo ? 'text-red-700/80' : 'text-ink-muted'}`}>{label ? `${weekday(day)} ` : ''}{ddmm(day)}</span>
+                  <span className={`ml-auto text-xs tabular-nums ${hasPastTodo ? 'font-medium text-red-700' : 'text-ink-muted'}`}>{list.length} mã</span>
                 </h3>
                 <ul className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
                   {list.map((r) => {
+                    const isOverdueCard = isPastMissing(day, r.status);
                     const sizeSummary = r.groupSizes.length > 0
                       ? `${r.groupSizes.slice(0, 2).join(', ')}${r.groupSizes.length > 2 ? ` +${r.groupSizes.length - 2}` : ''}`
                       : null;
@@ -491,7 +503,11 @@ export function WeekWorkView({ onNavigate }: Props) {
                           type="button"
                           aria-haspopup="dialog"
                           onClick={() => setOpenKey(r.key)}
-                          className={`flex h-full w-full flex-col gap-2 rounded-xl border border-ink-border bg-white p-3 text-left transition-colors hover:border-slate-300 hover:bg-ink-paper ${focus}`}
+                          className={`flex h-full w-full flex-col gap-2 rounded-xl border p-3 text-left transition-colors ${focus} ${
+                            isOverdueCard
+                              ? 'border-red-300 bg-red-50/45 hover:border-red-400 hover:bg-red-50/70'
+                              : 'border-ink-border bg-white hover:border-slate-300 hover:bg-ink-paper'
+                          }`}
                         >
                           <span className="flex w-full items-start gap-2">
                             <span className="min-w-0 flex-1">
@@ -516,9 +532,9 @@ export function WeekWorkView({ onNavigate }: Props) {
                                 );
                               })()}
                             </span>
-                            <span className="flex shrink-0 items-center gap-1.5 pt-0.5 text-xs text-ink-charcoal">
-                              <span aria-hidden className={`size-2 rounded-[2px] ${dot[r.status]}`} />
-                              {statusText[r.status]}
+                            <span className={`flex shrink-0 items-center gap-1.5 pt-0.5 text-xs ${isOverdueCard ? 'font-semibold text-red-700' : 'text-ink-charcoal'}`}>
+                              <span aria-hidden className={`size-2 rounded-[2px] ${isOverdueCard ? 'bg-red-600' : dot[r.status]}`} />
+                              {isOverdueCard ? 'Tồn ngày trước' : statusText[r.status]}
                             </span>
                           </span>
                           {chips.length > 0 && (

@@ -832,6 +832,14 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     }
   };
 
+  const isGroupOverdue = (g: StyleRequestGroup, allDone: boolean) =>
+    !allDone &&
+    g.requests.some((r) => {
+      if (r.status === 'DA_XONG') return false;
+      const d = r.plannedDate || r.neededDate;
+      return Boolean((d && d < TODAY) || r.kehoachLate);
+    });
+
   const typeBadge = (t: WorkOrderType) => {
     if (t === 'SAN_XUAT') {
       return <span className="rounded-lg bg-ink-cobalt-soft px-1.5 py-0.5 text-xs font-medium text-ink-cobalt whitespace-nowrap">SX</span>;
@@ -1283,6 +1291,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
             </button>
             {dayLoadSummaries.map((d) => {
               const active = d.date === selectedDay;
+              const isPastPending = d.date < TODAY && d.remaining > 0;
               return (
                 <button
                   key={d.date}
@@ -1290,8 +1299,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                   onClick={() => setSelectedDay(d.date)}
                   className={`flex min-h-11 items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors sm:px-2.5 ${
                     active
-                      ? 'border-ink-cobalt bg-ink-cobalt text-white shadow-xs'
-                      : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-paper'
+                      ? isPastPending
+                        ? 'border-red-700 bg-red-700 text-white shadow-xs'
+                        : 'border-ink-cobalt bg-ink-cobalt text-white shadow-xs'
+                      : isPastPending
+                        ? 'border-red-300 bg-red-50/75 text-red-900 hover:bg-red-50'
+                        : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-paper'
                   }`}
                 >
                   <span className="truncate text-xs font-medium tabular-nums">
@@ -1299,7 +1312,11 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                   </span>
                   <span
                     className={`shrink-0 rounded-md px-1.5 py-0.5 text-xs font-medium tabular-nums ${
-                      active ? 'bg-white/20 text-white' : 'bg-ink-cobalt-soft text-ink-cobalt'
+                      active
+                        ? 'bg-white/20 text-white'
+                        : isPastPending
+                          ? 'bg-red-100 text-red-800'
+                          : 'bg-ink-cobalt-soft text-ink-cobalt'
                     }`}
                   >
                     {d.remaining}
@@ -1340,6 +1357,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               ) : (
                 dayGroups.map((g) => {
                   const allDone = g.doneFrames >= g.totalFrames && g.totalFrames > 0;
+                  const isOverdue = isGroupOverdue(g, allDone);
                   const isPartial = !allDone && g.doneFrames > 0;
                   const firstPending = g.requests.find((req) => req.status !== 'DA_XONG');
                   const isExpanded = Boolean(expandedReqIds[g.key]);
@@ -1353,13 +1371,20 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                       className={`p-3.5 space-y-2 border-l-2 ${
                         allDone
                           ? 'border-l-emerald-700 bg-emerald-50/30'
-                          : isPartial
-                            ? 'border-l-amber-500 bg-amber-50/30'
-                            : 'border-l-ink-cobalt'
+                          : isOverdue
+                            ? 'border-l-red-600 bg-red-50/45'
+                            : isPartial
+                              ? 'border-l-amber-500 bg-amber-50/30'
+                              : 'border-l-ink-cobalt'
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          {isOverdue && (
+                            <span className="rounded-lg bg-red-600 px-1.5 py-0.5 text-xs font-medium text-white whitespace-nowrap">
+                              Tồn ngày trước
+                            </span>
+                          )}
                           {typeBadge(g.type)}
                           {renderStyleCode(g)}
 {renderEditedBadge(g)}
@@ -1373,14 +1398,14 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                             </span>
                           )}
                         </div>
-                        <span className="shrink-0 text-sm font-semibold text-ink-cobalt tabular-nums">
+                        <span className={`shrink-0 text-sm font-semibold tabular-nums ${isOverdue ? 'text-red-700' : 'text-ink-cobalt'}`}>
                           {g.doneFrames}/{g.totalFrames} khung
                         </span>
                       </div>
 
                       <div className="text-xs text-ink-muted">
                         {selectedDay === 'WEEK' && g.requests[0]?.plannedDate && (
-                          <span className="mr-1.5 tabular-nums font-semibold text-ink-cobalt">
+                          <span className={`mr-1.5 tabular-nums font-semibold ${isOverdue ? 'text-red-700' : 'text-ink-cobalt'}`}>
                             [{formatVnDateFull(g.requests[0].plannedDate)}]
                           </span>
                         )}
@@ -1537,6 +1562,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                   ) : (
                     dayGroups.map((g) => {
                       const allDone = g.doneFrames >= g.totalFrames && g.totalFrames > 0;
+                      const isOverdue = isGroupOverdue(g, allDone);
                       const isPartial = !allDone && g.doneFrames > 0;
                       const firstPending = g.requests.find((req) => req.status !== 'DA_XONG');
                       const isExpanded = Boolean(expandedReqIds[g.key]);
@@ -1556,13 +1582,20 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                           className={
                             allDone
                               ? 'bg-emerald-50/35'
-                              : isPartial
-                                ? 'bg-amber-50/35'
-                                : 'hover:bg-ink-paper/50'
+                              : isOverdue
+                                ? 'bg-red-50/45 hover:bg-red-50/70'
+                                : isPartial
+                                  ? 'bg-amber-50/35'
+                                  : 'hover:bg-ink-paper/50'
                           }
                         >
-                          <td className="px-3 py-2.5 align-middle">
+                          <td className={`px-3 py-2.5 align-middle ${isOverdue ? 'border-l-2 border-l-red-600' : ''}`}>
                             <div className="flex flex-wrap items-center gap-1">
+                              {isOverdue && (
+                                <span className="rounded-lg bg-red-600 px-1.5 py-0.5 text-xs font-medium text-white whitespace-nowrap">
+                                  Tồn ngày trước
+                                </span>
+                              )}
                               {g.urgent && (
                                 <span className="rounded-lg bg-red-700 px-1.5 py-0.5 text-xs font-medium text-white">Khẩn</span>
                               )}
@@ -1589,7 +1622,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                               className="mt-1 truncate text-xs text-ink-muted"
                             >
                               {selectedDay === 'WEEK' && g.requests[0]?.plannedDate && (
-                                <span className="mr-1.5 tabular-nums font-semibold text-ink-cobalt">
+                                <span className={`mr-1.5 tabular-nums font-semibold ${isOverdue ? 'text-red-700' : 'text-ink-cobalt'}`}>
                                   [{formatVnDateFull(g.requests[0].plannedDate)}]
                                 </span>
                               )}
@@ -1600,7 +1633,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                           </td>
                           <td className="px-3 py-2.5 align-middle">
                             <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                              <span className="rounded-lg bg-ink-cobalt-soft px-1.5 py-0.5 text-xs font-medium text-ink-cobalt tabular-nums">
+                              <span className={`rounded-lg px-1.5 py-0.5 text-xs font-medium tabular-nums ${isOverdue ? 'bg-red-100 text-red-800' : 'bg-ink-cobalt-soft text-ink-cobalt'}`}>
                                 {g.doneFrames}/{g.totalFrames} khung
                               </span>
                               {g.requests.length > 5 && (
