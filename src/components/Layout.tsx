@@ -1,7 +1,5 @@
 import { countStyles, getInspectionWeekStart, inInspectionScope, isOpenUrgentRequest, isUnchecked, isWaitingRequest } from '../utils/demandScope';
 import React, { useEffect, useRef, useState } from 'react';
-import gsap from 'gsap';
-import { useGSAP } from '@gsap/react';
 import {
   Bell,
   Siren,
@@ -14,11 +12,9 @@ import {
 import { useKhungBan } from '../store/useKhungBanStore';
 import { useAuth } from '../auth/authStore';
 import { formatVnDateFull, ROLES, TODAY } from '../data/seedData';
-import { MOTION, useFocusTrap, useReducedMotion } from '../motion/motionTokens';
+import { useFocusTrap } from '../motion/motionTokens';
 import { getPermissions } from '../auth/permissions';
 import { FeatureIcon } from './FeatureIcon';
-
-gsap.registerPlugin(useGSAP);
 
 export type NavTab = 'dashboard' | 'week' | 'inspection' | 'schedule' | 'disposal' | 'reports' | 'api' | 'accounts';
 
@@ -57,7 +53,6 @@ export const Layout: React.FC<LayoutProps> = ({
   const mobileDrawerRef = useRef<HTMLElement | null>(null);
   const bellButtonRef = useRef<HTMLButtonElement | null>(null);
   const notifContainerRef = useRef<HTMLDivElement | null>(null);
-  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
     const onOnline = () => setIsOffline(false);
@@ -71,22 +66,6 @@ export const Layout: React.FC<LayoutProps> = ({
   }, []);
 
   useFocusTrap(mobileNavOpen, mobileDrawerRef, () => setMobileNavOpen(false));
-
-  useGSAP(
-    () => {
-      if (!mobileNavOpen || !mobileDrawerRef.current) return;
-      if (reducedMotion) {
-        gsap.set(mobileDrawerRef.current, { xPercent: 0, clearProps: 'transform' });
-        return;
-      }
-      gsap.fromTo(
-        mobileDrawerRef.current,
-        { xPercent: -100 },
-        { xPercent: 0, duration: MOTION.DURATION_MODAL, ease: MOTION.EASE_OUT, clearProps: 'transform' }
-      );
-    },
-    { scope: mobileDrawerRef, dependencies: [mobileNavOpen, reducedMotion], revertOnUpdate: true }
-  );
 
   useEffect(() => {
     if (!notifOpen) return;

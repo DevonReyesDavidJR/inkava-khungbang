@@ -37,7 +37,7 @@ export function dedupeRecordIds<S extends object>(state: S): S {
   return (out ?? state) as S;
 }
 
-function mergeFields<T extends Rec>(base: T, local: T, remote: T): T {
+function mergeFields<T extends object>(base: T, local: T, remote: T): T {
   const b = base as unknown as Loose;
   const l = local as unknown as Loose;
   const out: Loose = { ...(remote as unknown as Loose) };
@@ -49,15 +49,21 @@ function mergeFields<T extends Rec>(base: T, local: T, remote: T): T {
   return out as unknown as T;
 }
 
-function mergeById<T extends Rec>(base: T[] = [], local: T[] = [], remote: T[] = []): T[] {
-  const baseMap = new Map(base.map((x) => [x.id, x]));
-  const localMap = new Map(local.map((x) => [x.id, x]));
-  const remoteIds = new Set(remote.map((x) => x.id));
+function mergeByKey<T extends object>(
+  base: T[] = [],
+  local: T[] = [],
+  remote: T[] = [],
+  keyOf: (item: T) => string
+): T[] {
+  const baseMap = new Map(base.map((x) => [keyOf(x), x]));
+  const localMap = new Map(local.map((x) => [keyOf(x), x]));
+  const remoteKeys = new Set(remote.map(keyOf));
 
   const merged: T[] = [];
   for (const r of remote) {
-    const b = baseMap.get(r.id);
-    const l = localMap.get(r.id);
+    const k = keyOf(r);
+    const b = baseMap.get(k);
+    const l = localMap.get(k);
     if (!l) {
       // Deleted locally: honour it unless someone else changed the record meanwhile.
       if (b && same(b, r)) continue;
@@ -71,7 +77,10 @@ function mergeById<T extends Rec>(base: T[] = [], local: T[] = [], remote: T[] =
       merged.push(r);
     }
   }
-  const added = local.filter((l) => !remoteIds.has(l.id) && (!baseMap.has(l.id) || !same(l, baseMap.get(l.id))));
+  const added = local.filter((l) => {
+    const k = keyOf(l);
+    return !remoteKeys.has(k) && (!baseMap.has(k) || !same(l, baseMap.get(k)));
+  });
   return [...added, ...merged];
 }
 
@@ -84,10 +93,18 @@ export function mergeStates<S extends object>(base: S | null, local: S, remote: 
 
   for (const key of Object.keys({ ...r, ...l })) {
     if ((KEYED as readonly string[]).includes(key)) {
-      out[key] = mergeById(
+      out[key] = mergeByKey(
         (b[key] as Rec[]) ?? [],
         (l[key] as Rec[]) ?? [],
-        (r[key] as Rec[]) ?? []
+        (r[key] as Rec[]) ?? [],
+        (item) => item.id
+      );
+    } else if (key === 'days' && Array.isArray(l[key]) && Array.isArray(r[key])) {
+      out[key] = mergeByKey(
+        (b[key] as Array<{ date: string }>) ?? [],
+        (l[key] as Array<{ date: string }>) ?? [],
+        (r[key] as Array<{ date: string }>) ?? [],
+        (item) => item.date
       );
     } else if (!same(l[key], b[key])) {
       out[key] = l[key];

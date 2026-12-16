@@ -9,16 +9,14 @@
     "server": "node server/index.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "check": "npx --yes vite-node scripts/check-kehoach.mts"
+    "check": "npx --yes vite-node scripts/check-kehoach.mts && node --test scripts/check-server.mjs"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
     "@fontsource/be-vietnam-pro": "^5.3.1",
-    "@gsap/react": "^2.1.2",
     "@phosphor-icons/react": "^2.1.10",
-    "gsap": "^3.15.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "xlsx": "^0.18.5"

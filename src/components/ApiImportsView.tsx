@@ -200,15 +200,13 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
 
 const sourceLinkClass = 'inline-flex min-h-10 items-center gap-2 rounded-lg border border-ink-border bg-white px-3 text-xs font-semibold text-ink-cobalt hover:border-ink-cobalt hover:bg-ink-cobalt-soft';
 
-/** Link cố định trên server; nhập đúng mã PIN (SHAREPOINT_LINK_PIN) mới đổi được. Link không gửi về trình duyệt. */
+/** Link cố định trên server; Admin đổi trực tiếp không cần mã PIN. Link không gửi về trình duyệt. */
 function PinLinkEditor({ source, label, disabled }: { source: Exclude<ImportSource, 'ke-hoach'>; label: string; disabled: boolean }) {
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState('');
-  const [pin, setPin] = useState('');
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ error: boolean; message: string } | null>(null);
   const urlId = useId();
-  const pinId = useId();
 
   const save = async (nextUrl: string) => {
     const normalized = nextUrl ? normalizeSharePointImportUrl(nextUrl, source) : '';
@@ -220,14 +218,13 @@ function PinLinkEditor({ source, label, disabled }: { source: Exclude<ImportSour
     setFeedback(null);
     const res = await serverApiRequest<{ custom: boolean }>('/sharepoint/source-link', {
       method: 'PUT',
-      body: { source, url: normalized, pin },
+      body: { source, url: normalized },
     });
     setSaving(false);
     if (!res.ok) {
       setFeedback({ error: true, message: res.error || 'Không đổi được link.' });
       return;
     }
-    setPin('');
     setUrl('');
     setOpen(false);
     setFeedback({ error: false, message: res.data?.custom ? 'Đã đổi link. Bấm Đồng bộ ngay để đọc file mới.' : 'Đã dùng lại link mặc định của server.' });
@@ -247,7 +244,7 @@ function PinLinkEditor({ source, label, disabled }: { source: Exclude<ImportSour
           }}
           className="min-h-9 rounded-lg border border-ink-border bg-white px-3 text-xs font-medium text-ink-charcoal hover:bg-ink-well disabled:opacity-45"
         >
-          {open ? 'Đóng' : 'Đổi link (cần mã PIN)'} <span className="sr-only">{label}</span>
+          {open ? 'Đóng' : 'Đổi link'} <span className="sr-only">{label}</span>
         </button>
       </div>
       {open && (
@@ -266,21 +263,9 @@ function PinLinkEditor({ source, label, disabled }: { source: Exclude<ImportSour
               className="mt-1 h-9 w-full min-w-0 rounded-lg border border-ink-border bg-white px-3 text-sm"
             />
           </label>
-          <label htmlFor={pinId} className="text-xs font-medium text-ink-charcoal">
-            Mã PIN
-            <input
-              id={pinId}
-              type="password"
-              inputMode="numeric"
-              value={pin}
-              onChange={(e) => setPin(e.target.value)}
-              autoComplete="off"
-              className="mt-1 block h-9 w-28 rounded-lg border border-ink-border bg-white px-3 text-sm"
-            />
-          </label>
           <button
             type="button"
-            disabled={saving || !pin || !url.trim()}
+            disabled={saving || !url.trim()}
             onClick={() => void save(url.trim())}
             className="min-h-9 rounded-lg bg-ink-cobalt px-3.5 text-xs font-medium text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
           >
@@ -288,7 +273,7 @@ function PinLinkEditor({ source, label, disabled }: { source: Exclude<ImportSour
           </button>
           <button
             type="button"
-            disabled={saving || !pin}
+            disabled={saving}
             onClick={() => void save('')}
             className="min-h-9 rounded-lg border border-ink-border bg-white px-3 text-xs font-medium text-ink-charcoal hover:bg-ink-well disabled:opacity-45"
           >

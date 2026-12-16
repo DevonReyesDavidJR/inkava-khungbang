@@ -1,0 +1,299 @@
+import { getMachineTechnology } from '../data/seedData';
+import { formatKehoachSizeSummary, sortSizesNaturally } from '../services/kehoachApi';
+import type { PrepRequest, ShiftType, WorkOrderType } from '../types/khungban';
+
+export interface ItemizedFrame {
+  globalIndex: number;
+  label: string;
+}
+
+export interface FrameGroup {
+  key: string;
+  label: string;
+  items: ItemizedFrame[];
+}
+
+export interface SizeVariantBucket {
+  sizeTag: string;
+  frameCode: string;
+  requests: PrepRequest[];
+  totalFrames: number;
+  doneFrames: number;
+}
+
+export interface StyleRequestGroup {
+  key: string;
+  styleCode: string;
+  styleCodes: string[];
+  sharedFrameCode?: string;
+  sizeFamilyBase?: string;
+  sizeVariants: SizeVariantBucket[];
+  machineTech: string;
+  shift?: ShiftType;
+  customer: string;
+  poNumber: string;
+  machines: string[];
+  requests: PrepRequest[];
+  totalFrames: number;
+  doneFrames: number;
+  urgent: boolean;
+  type: WorkOrderType;
+  earliestNeededDate: string;
+  earliestNeededTime?: string;
+  earliestProdDate: string;
+  allArtworkLocked: boolean;
+  anyCancelled: boolean;
+}
+
+export function getFramesByGroupSize(req: PrepRequest): FrameGroup[] {
+  if (req.selectedLayers.length === req.framesCount) {
+    const groupsMap = new Map<string, ItemizedFrame[]>();
+    let hasGsPrefix = false;
+    // Nhãn từ API dạng "Màu GH0 · CA SAU #5582 · Film 1/5 · …": nhóm theo màu (mỗi màu một TLKT).
+    const colorMatches = req.selectedLayers.map((raw) => raw.match(/^(Màu [^·]+·\s*[^·]+?)\s*·\s*(.+)$/));
+    if (colorMatches.every(Boolean)) {
+      const byColor = new Map<string, ItemizedFrame[]>();
+      colorMatches.forEach((m, idx) => {
+        const gKey = m![1].trim();
+        byColor.set(gKey, [...(byColor.get(gKey) ?? []), { globalIndex: idx, label: m![2].trim() }]);
+      });
+      return Array.from(byColor.entries()).map(([key, items]) => ({ key: `${req.groupSize}|${key}`, label: `${req.groupSize} · ${key}`, items }));
+    }
+    req.selectedLayers.forEach((raw, idx) => {
+      const match = raw.match(/^(GS\d+)\s*[·-]\s*(.+)$/i);
+      if (match) {
+        hasGsPrefix = true;
+        const gKey = match[1].toUpperCase();
+        const cleanLabel = match[2].trim();
+        const arr = groupsMap.get(gKey) ?? [];
+        arr.push({ globalIndex: idx, label: cleanLabel });
+        groupsMap.set(gKey, arr);
+      } else {
+        const gKey = req.groupSize;
+        const arr = groupsMap.get(gKey) ?? [];
+        arr.push({ globalIndex: idx, label: raw });
+        groupsMap.set(gKey, arr);
+      }
+    });
+    if (hasGsPrefix && groupsMap.size > 1) {
+      return Array.from(groupsMap.entries()).map(([key, items]) => ({
+        key,
+        label: key,
+        items,
+      }));
+    }
+    return [
+      {
+        key: req.groupSize,
+        label: req.groupSize,
+        items: req.selectedLayers.map((label, idx) => ({ globalIndex: idx, label })),
+      },
+    ];
+  }
+
+  const rangeMatch = req.groupSize.match(/GS(\d+)\s*-\s*GS(\d+)/i);
+  if (rangeMatch) {
+    const start = parseInt(rangeMatch[1], 10);
+    const end = parseInt(rangeMatch[2], 10);
+    if (end > start && end - start <= 10) {
+      const gsKeys = Array.from({ length: end - start + 1 }, (_, i) => `GS${start + i}`);
+      const baseCount = Math.floor(req.framesCount / gsKeys.length);
+      const remainder = req.framesCount % gsKeys.length;
+      const baseDesc = req.selectedLayers.join(' · ') || req.artworkCode;
+      let cursor = 0;
+      return gsKeys.map((gKey, gIdx) => {
+        const count = baseCount + (gIdx < remainder ? 1 : 0);
+        const items: ItemizedFrame[] = [];
+        for (let i = 0; i < count; i++) {
+          const num = String(i + 1).padStart(2, '0');
+          items.push({
+            globalIndex: cursor++,
+            label: `Khung #${num} (${baseDesc})`,
+          });
+        }
+        return { key: gKey, label: gKey, items };
+      });
+    }
+  }
+
+  const baseDesc = req.selectedLayers.join(' · ') || req.artworkCode;
+  return [
+    {
+      key: req.groupSize,
+      label: req.groupSize,
+      items: Array.from({ length: req.framesCount }, (_, i) => ({
+        globalIndex: i,
+        label: `Khung #${String(i + 1).padStart(2, '0')} (${baseDesc})`,
+      })),
+    },
+  ];
+}
+
+export function parseFrameSizeFamily(groupSize: string): { baseCode: string; sizeTag: string } | null {
+  const trimmed = groupSize.trim();
+  const sizeMatch = trimmed.match(/^(.+?)[\s_]+(SIZE\s*[\w+\-/]+)$/i);
+  if (sizeMatch && sizeMatch[1].trim().length >= 3) {
+    return { baseCode: sizeMatch[1].trim(), sizeTag: sizeMatch[2].trim() };
+  }
+  const sNumMatch = trimmed.match(/^(.+?)_(S\d+)$/i);
+  if (sNumMatch && sNumMatch[1].trim().length >= 3) {
+    return { baseCode: sNumMatch[1].trim(), sizeTag: sNumMatch[2].trim().toUpperCase() };
+  }
+  return null;
+}
+
+export function isSharedCodeKhung(r: PrepRequest): boolean {
+  if (r.type === 'AD_HOC' || r.kehoachNoFrameCode) return false;
+  const gs = r.groupSize.trim();
+  if (!gs || gs.toUpperCase() === 'KHÔNG CÓ MÃ KHUNG') return false;
+  return r.id.startsWith('KCC-REQ:') || !/^GS\d/i.test(gs);
+}
+
+export function getRepresentativeSharedRequest(reqs: PrepRequest[]): PrepRequest {
+  return [...reqs].sort(
+    (a, b) =>
+      b.framesCount - a.framesCount ||
+      (b.status === 'DA_XONG' ? 1 : 0) - (a.status === 'DA_XONG' ? 1 : 0) ||
+      (b.completedFrameIndices?.length ?? 0) - (a.completedFrameIndices?.length ?? 0)
+  )[0];
+}
+
+function buildSizeVariants(reqs: PrepRequest[]): SizeVariantBucket[] {
+  const byFrame = new Map<string, PrepRequest[]>();
+  for (const r of reqs) {
+    const fc = r.groupSize.trim();
+    const arr = byFrame.get(fc) ?? [];
+    arr.push(r);
+    byFrame.set(fc, arr);
+  }
+  return Array.from(byFrame.entries())
+    .map(([frameCode, list]) => {
+      const parsed = parseFrameSizeFamily(frameCode);
+      const rep = getRepresentativeSharedRequest(list);
+      const apiSize = formatKehoachSizeSummary(rep.nhomSize, rep.sizes);
+      const allDone = list.every((req) => req.status === 'DA_XONG');
+      const maxDone = Math.max(
+        ...list.map((req) => (req.status === 'DA_XONG' ? rep.framesCount : (req.completedFrameIndices?.length ?? 0)))
+      );
+      return {
+        // Nhãn theo size của khung (vd. SIZE 2XL → 2XL); nhóm size của lệnh API có thể gộp nhiều size (XL, 2XL) nên chỉ dùng khi mã khung không có size.
+        sizeTag: parsed?.sizeTag.replace(/^SIZE\s*/i, '') || apiSize || frameCode,
+        frameCode,
+        requests: list,
+        totalFrames: rep.framesCount,
+        doneFrames: allDone ? rep.framesCount : Math.min(rep.framesCount, maxDone),
+      };
+    })
+    .sort((a, b) => {
+      const order = sortSizesNaturally([a.sizeTag, b.sizeTag]);
+      return a.sizeTag === b.sizeTag ? 0 : order[0] === a.sizeTag ? -1 : 1;
+    });
+}
+
+export function groupRequestsByStyle(items: PrepRequest[], includeShift = false): StyleRequestGroup[] {
+  const map = new Map<string, StyleRequestGroup>();
+  for (const r of items) {
+    const shift: ShiftType = r.plannedShift === 'CA_2' ? 'CA_2' : 'CA_1';
+    const tech = getMachineTechnology(r.machine);
+    const useSharedFrame = isSharedCodeKhung(r);
+    const family = useSharedFrame ? parseFrameSizeFamily(r.groupSize) : null;
+    const frameCodeKey = useSharedFrame ? r.groupSize.trim().toUpperCase() : '';
+    const baseKey = family
+      ? `${tech}::SIZE_FAMILY::${family.baseCode.toUpperCase()}`
+      : useSharedFrame
+        ? `${tech}::FRAME::${frameCodeKey}`
+        : `${tech}::${r.styleCode}`;
+    const key = includeShift ? `${shift}::${baseKey}` : baseKey;
+    const doneCount = r.status === 'DA_XONG' ? r.framesCount : (r.completedFrameIndices?.length ?? 0);
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, {
+        key,
+        styleCode: r.styleCode,
+        styleCodes: [r.styleCode],
+        sharedFrameCode: family ? undefined : useSharedFrame ? r.groupSize.trim() : undefined,
+        sizeFamilyBase: family ? family.baseCode : undefined,
+        sizeVariants: [],
+        machineTech: tech,
+        shift: includeShift ? shift : undefined,
+        customer: r.customer,
+        poNumber: r.poNumber,
+        machines: r.machine ? [r.machine] : [],
+        requests: [r],
+        totalFrames: r.framesCount,
+        doneFrames: doneCount,
+        urgent: r.urgent,
+        type: r.type,
+        earliestNeededDate: r.neededDate,
+        earliestNeededTime: r.neededTime,
+        earliestProdDate: r.productionDate,
+        allArtworkLocked: r.artworkLocked,
+        anyCancelled: Boolean(r.orderCancelled),
+      });
+    } else {
+      existing.requests.push(r);
+      if (!existing.styleCodes.includes(r.styleCode)) {
+        existing.styleCodes.push(r.styleCode);
+      }
+      if (r.urgent) existing.urgent = true;
+      if (r.type === 'AD_HOC' || (r.type === 'SAN_XUAT' && existing.type === 'MAU')) {
+        existing.type = r.type;
+      }
+      if (r.neededDate && (!existing.earliestNeededDate || r.neededDate < existing.earliestNeededDate)) {
+        existing.earliestNeededDate = r.neededDate;
+        existing.earliestNeededTime = r.neededTime;
+      }
+      if (r.productionDate && (!existing.earliestProdDate || r.productionDate < existing.earliestProdDate)) {
+        existing.earliestProdDate = r.productionDate;
+      }
+      if (!r.artworkLocked) existing.allArtworkLocked = false;
+      if (r.orderCancelled) existing.anyCancelled = true;
+      if (r.machine && !existing.machines.includes(r.machine)) {
+        existing.machines.push(r.machine);
+      }
+    }
+  }
+
+  return Array.from(map.values()).map((g) => {
+    if (g.sizeFamilyBase) {
+      const variants = buildSizeVariants(g.requests);
+      if (variants.length === 1) {
+        return {
+          ...g,
+          sharedFrameCode: variants[0].frameCode,
+          sizeFamilyBase: undefined,
+          sizeVariants: [],
+          totalFrames: variants[0].totalFrames,
+          doneFrames: variants[0].doneFrames,
+        };
+      }
+      return {
+        ...g,
+        sizeVariants: variants,
+        totalFrames: variants.reduce((s, v) => s + v.totalFrames, 0),
+        doneFrames: variants.reduce((s, v) => s + v.doneFrames, 0),
+      };
+    }
+    if (g.sharedFrameCode) {
+      const rep = getRepresentativeSharedRequest(g.requests);
+      const allReqsDone = g.requests.every((req) => req.status === 'DA_XONG');
+      const maxDone = Math.max(
+        ...g.requests.map((req) => (req.status === 'DA_XONG' ? rep.framesCount : (req.completedFrameIndices?.length ?? 0)))
+      );
+      return {
+        ...g,
+        totalFrames: rep.framesCount,
+        doneFrames: allReqsDone ? rep.framesCount : Math.min(rep.framesCount, maxDone),
+      };
+    }
+    return g;
+  });
+}
+
+export function getItemizedFrames(req: PrepRequest): string[] {
+  const groups = getFramesByGroupSize(req);
+  if (groups.length === 1) {
+    return groups[0].items.map((item) => item.label);
+  }
+  return groups.flatMap((g) => g.items.map((item) => `${g.label} · ${item.label}`));
+}

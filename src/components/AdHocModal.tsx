@@ -1,6 +1,4 @@
 import React, { useMemo, useRef, useState } from 'react';
-import gsap from 'gsap';
-import { useGSAP } from '@gsap/react';
 import {
   Siren,
   X,
@@ -13,9 +11,7 @@ import {
 import { useKhungBan } from '../store/useKhungBanStore';
 import { FACTORY_MACHINE_GROUPS, getMachineTechnologies, TODAY } from '../data/seedData';
 import { DemandOrder } from '../types/khungban';
-import { MOTION, useFocusTrap, useReducedMotion } from '../motion/motionTokens';
-
-gsap.registerPlugin(useGSAP);
+import { useFocusTrap } from '../motion/motionTokens';
 
 interface AdHocModalProps {
   open: boolean;
@@ -89,32 +85,8 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
   const [adHocReason, setAdHocReason] = useState(AD_HOC_REASONS[0]);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  const reducedMotion = useReducedMotion();
 
   useFocusTrap(open, dialogRef, onClose);
-
-  useGSAP(
-    () => {
-      if (!open || !dialogRef.current) return;
-      if (reducedMotion) {
-        gsap.set(dialogRef.current, { opacity: 1, scale: 1, y: 0, clearProps: 'transform,opacity' });
-        return;
-      }
-      gsap.fromTo(
-        dialogRef.current,
-        { opacity: 0, scale: 0.97, y: 8 },
-        {
-          opacity: 1,
-          scale: 1,
-          y: 0,
-          duration: MOTION.DURATION_MODAL,
-          ease: MOTION.EASE_OUT,
-          clearProps: 'transform',
-        }
-      );
-    },
-    { scope: dialogRef, dependencies: [open, reducedMotion], revertOnUpdate: true }
-  );
 
   const styleOptions = useMemo<StyleOption[]>(() => {
     const map = new Map<string, StyleOption>();

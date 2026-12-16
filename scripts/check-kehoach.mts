@@ -123,12 +123,36 @@ const item = (o: Record<string, unknown>) => ({
 }
 
 // 8. Gộp khi xung đột: máy B tích khung và lưu trước, máy A chỉ đổi cờ trễ trên cùng phiếu; cả hai thay đổi đều phải còn.
+//    Đồng thời hai người sửa hai ngày khác nhau trong `days` cũng giữ đủ cả hai ngày.
 {
   const { mergeStates } = await import('../src/utils/stateMerge');
-  const base = { requests: [{ id: 'R1', completedFrameIndices: [] as number[], kehoachLate: false }] };
-  const remote = { requests: [{ id: 'R1', completedFrameIndices: [0], kehoachLate: false }] };
-  const local = { requests: [{ id: 'R1', completedFrameIndices: [] as number[], kehoachLate: true }] };
-  assert.deepEqual(mergeStates(base, local, remote).requests, [{ id: 'R1', completedFrameIndices: [0], kehoachLate: true }]);
+  const base = {
+    requests: [{ id: 'R1', completedFrameIndices: [] as number[], kehoachLate: false }],
+    days: [
+      { date: '2026-12-16', baseCapacity: 50, overtimeApproved: false },
+      { date: '2026-12-17', baseCapacity: 50, overtimeApproved: false },
+    ],
+  };
+  const remote = {
+    requests: [{ id: 'R1', completedFrameIndices: [0], kehoachLate: false }],
+    days: [
+      { date: '2026-12-16', baseCapacity: 50, overtimeApproved: true },
+      { date: '2026-12-17', baseCapacity: 50, overtimeApproved: false },
+    ],
+  };
+  const local = {
+    requests: [{ id: 'R1', completedFrameIndices: [] as number[], kehoachLate: true }],
+    days: [
+      { date: '2026-12-16', baseCapacity: 50, overtimeApproved: false },
+      { date: '2026-12-17', baseCapacity: 60, overtimeApproved: false },
+    ],
+  };
+  const merged = mergeStates(base, local, remote);
+  assert.deepEqual(merged.requests, [{ id: 'R1', completedFrameIndices: [0], kehoachLate: true }]);
+  assert.deepEqual(merged.days, [
+    { date: '2026-12-16', baseCapacity: 50, overtimeApproved: true },
+    { date: '2026-12-17', baseCapacity: 60, overtimeApproved: false },
+  ]);
 }
 
 // 9. 12327 K3: tongSoKhung=1 nhưng API cũ gửi soKhungXeo=5 -> chuẩn hóa về 1 khung xéo; lệnh chưa có mã khung vẫn giữ soKhung=1.

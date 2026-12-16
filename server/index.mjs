@@ -5,59 +5,55 @@ import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { assertSharePointUrl, getSharePointSourceFile, handleSharePointFile } from './sharepoint.mjs';
 import { parseScreenRoomWorkbookData } from './screenRoomWorkbook.mjs';
+import {
+  getBearerToken,
+  hashPassword,
+  MAX_FAILED_LOGINS,
+  recordAuthFailure,
+  signToken,
+  VALID_ROLES,
+  verifyPassword,
+  verifyToken,
+} from './auth.mjs';
 
 const PORT = Number(process.env.PORT || 8000);
 const DATA_DIR = path.resolve(process.env.DATA_DIR || './server-data');
 const DB_FILE = path.join(DATA_DIR, 'khungbang.db');
 const SECRET_FILE = path.join(DATA_DIR, '.session-secret');
 const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5 MB (supports full API sync payloads)
-const HASH_SALT = 'inkava-screenops-v1::';
-const MAX_FAILED_LOGINS = 5;
-const LOCKOUT_STEPS_MS = [30_000, 120_000, 600_000, 1_800_000];
-const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
-
-function recordAuthFailure(store, key) {
-  const prev = store.get(key) || { count: 0, strikes: 0, lockedUntil: 0 };
-  const nextCount = prev.count + 1;
-  if (nextCount >= MAX_FAILED_LOGINS) {
-    const strikes = Math.min(prev.strikes + 1, LOCKOUT_STEPS_MS.length);
-    const lockMs = LOCKOUT_STEPS_MS[strikes - 1];
-    store.set(key, { count: 0, strikes, lockedUntil: Date.now() + lockMs });
-    return { locked: true, waitSec: Math.ceil(lockMs / 1000) };
-  }
-  store.set(key, { count: nextCount, strikes: prev.strikes, lockedUntil: 0 });
-  return { locked: false, waitSec: 0 };
-}
+const RETENTION_DAYS = 180; // Giữ dữ liệu sao lưu & log đồng bộ trong 6 tháng
 
 // Khóa theo tài khoản, không theo IP: IP lấy từ header X-Forwarded-For do người gửi tự đặt được.
 const failedLoginsByUser = new Map();
 // Mọi máy gọi cùng một URL trong 30 giây thì dùng chung một lần gọi API Kế hoạch (giới hạn 30 lần/phút cho cả khóa).
 const KEHOACH_CACHE_MS = 30_000;
 const kehoachCache = new Map();
+// Cache trong RAM cho kế hoạch Phòng Bảng (~1,6 MB JSON) để không JSON.parse lại trên mỗi request.
+let cachedScreenRoomPlan = null;
 let sessionSecret = process.env.SESSION_SECRET || '';
 let db;
 
-function sha256Hex(text) {
-  return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
+function retentionCutoffIso(days = RETENTION_DAYS) {
+  const d = new Date(Date.now() - days * 86_400_000);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(d);
 }
 
-function legacyPasswordHash(username, rawPassword) {
-  return sha256Hex(`${HASH_SALT}${String(username).trim().toLowerCase()}::${rawPassword}`);
+function parseVnTimestampToIsoDate(val) {
+  const str = String(val || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.slice(0, 10);
+  const m = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : null;
 }
 
-// scrypt với muối riêng từng tài khoản; hash SHA-256 cũ vẫn đăng nhập được và được băm lại khi đăng nhập đúng.
-function hashPassword(_username, rawPassword) {
-  const salt = crypto.randomBytes(16).toString('hex');
-  return `scrypt$${salt}$${crypto.scryptSync(String(rawPassword), salt, 32).toString('hex')}`;
-}
-
-function verifyPassword(account, rawPassword) {
-  const stored = String(account.passwordHash || '');
-  if (!stored.startsWith('scrypt$')) return legacyPasswordHash(account.username, rawPassword) === stored;
-  const [, salt, hex] = stored.split('$');
-  const expected = Buffer.from(hex || '', 'hex');
-  const actual = crypto.scryptSync(String(rawPassword), salt || '', 32);
-  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+function pruneOldRetentionRows() {
+  const cutoff = retentionCutoffIso();
+  db.prepare('DELETE FROM state_backups WHERE day_key < ?').run(cutoff);
+  const syncRows = db.prepare('SELECT rowid, synced_at FROM api_sync_records').all();
+  const deleteSync = db.prepare('DELETE FROM api_sync_records WHERE rowid = ?');
+  for (const row of syncRows) {
+    const iso = parseVnTimestampToIsoDate(row.synced_at);
+    if (iso && iso < cutoff) deleteSync.run(row.rowid);
+  }
 }
 
 function nowVnLabel() {
@@ -229,9 +225,8 @@ function revertUnauthorizedApprovals(prevState, next, account) {
   return reverted;
 }
 
-// Link SharePoint cố định: lấy link đã đổi bằng mã PIN (lưu trên server) nếu có, không thì theo biến môi trường.
+// Link SharePoint cố định: lấy link Admin đã lưu trên server nếu có, không thì theo biến môi trường.
 const SHAREPOINT_LINK_ENV = { 'phong-bang': 'SHAREPOINT_PHONG_BANG_URL', 'phat-trien-mau': 'SHAREPOINT_MAU_URL' };
-const failedPinByUser = new Map();
 
 function getSharePointUrl(source) {
   if (!SHAREPOINT_LINK_ENV[source]) return '';
@@ -239,94 +234,103 @@ function getSharePointUrl(source) {
   return row?.secret_value || process.env[SHAREPOINT_LINK_ENV[source]] || '';
 }
 
-function syncRelationalTables(state, nowIso, caller) {
+function syncRelationalTables(prevState, state, nowIso, caller) {
   const demands = Array.isArray(state.demands) ? state.demands : [];
   const requests = Array.isArray(state.requests) ? state.requests : [];
   const disposals = Array.isArray(state.disposals) ? state.disposals : [];
   const auditLogs = Array.isArray(state.auditLogs) ? state.auditLogs : [];
 
-  const upsertDemand = db.prepare(`
-    INSERT OR REPLACE INTO demands_records
-    (id, style_code, po_number, customer, artwork_code, artwork_version, machine, production_date, needed_date, order_type, order_cancelled, payload_json, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  const upsertRequest = db.prepare(`
-    INSERT OR REPLACE INTO prep_requests_records
-    (id, demand_order_id, style_code, customer, machine, request_type, group_size, frames_count, needed_date, planned_date, planned_shift, urgent, status, completed_frames_count, payload_json, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  const upsertDisposal = db.prepare(`
-    INSERT OR REPLACE INTO disposal_records
-    (id, style_code, customer, condition, status, requested_by, approved_by, executed_by, payload_json, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
+  const demandsChanged = !prevState || JSON.stringify(prevState.demands ?? []) !== JSON.stringify(demands);
+  const requestsChanged = !prevState || JSON.stringify(prevState.requests ?? []) !== JSON.stringify(requests);
+  const disposalsChanged = !prevState || JSON.stringify(prevState.disposals ?? []) !== JSON.stringify(disposals);
+
+  if (demandsChanged) {
+    const upsertDemand = db.prepare(`
+      INSERT OR REPLACE INTO demands_records
+      (id, style_code, po_number, customer, artwork_code, artwork_version, machine, production_date, needed_date, order_type, order_cancelled, payload_json, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    db.exec('DELETE FROM demands_records');
+    for (const d of demands) {
+      if (!d?.id) continue;
+      upsertDemand.run(
+        String(d.id),
+        String(d.styleCode || ''),
+        String(d.poNumber || ''),
+        String(d.customer || ''),
+        String(d.artworkCode || ''),
+        String(d.artworkVersion || ''),
+        String(d.machine || ''),
+        String(d.productionDate || ''),
+        String(d.neededDate || ''),
+        String(d.type || 'SAN_XUAT'),
+        d.orderCancelled ? 1 : 0,
+        JSON.stringify(d),
+        nowIso
+      );
+    }
+  }
+
+  if (requestsChanged) {
+    const upsertRequest = db.prepare(`
+      INSERT OR REPLACE INTO prep_requests_records
+      (id, demand_order_id, style_code, customer, machine, request_type, group_size, frames_count, needed_date, planned_date, planned_shift, urgent, status, completed_frames_count, payload_json, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    db.exec('DELETE FROM prep_requests_records');
+    for (const r of requests) {
+      if (!r?.id) continue;
+      upsertRequest.run(
+        String(r.id),
+        r.demandOrderId ? String(r.demandOrderId) : null,
+        String(r.styleCode || ''),
+        String(r.customer || ''),
+        String(r.machine || ''),
+        String(r.type || 'SAN_XUAT'),
+        String(r.groupSize || ''),
+        Number(r.framesCount || 0),
+        String(r.neededDate || ''),
+        r.plannedDate ? String(r.plannedDate) : null,
+        r.plannedShift ? String(r.plannedShift) : null,
+        r.urgent ? 1 : 0,
+        String(r.status || 'CHO_XEP'),
+        Array.isArray(r.completedFrameIndices) ? r.completedFrameIndices.length : 0,
+        JSON.stringify(r),
+        nowIso
+      );
+    }
+  }
+
+  if (disposalsChanged) {
+    const upsertDisposal = db.prepare(`
+      INSERT OR REPLACE INTO disposal_records
+      (id, style_code, customer, condition, status, requested_by, approved_by, executed_by, payload_json, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    db.exec('DELETE FROM disposal_records');
+    for (const disp of disposals) {
+      if (!disp?.id) continue;
+      upsertDisposal.run(
+        String(disp.id),
+        String(disp.styleCode || ''),
+        String(disp.customer || ''),
+        String(disp.condition || 'NG'),
+        String(disp.status || 'CHO_DUYET_NG'),
+        String(disp.requestedBy || ''),
+        disp.approvedBy ? String(disp.approvedBy) : null,
+        disp.executedBy ? String(disp.executedBy) : null,
+        JSON.stringify(disp),
+        nowIso
+      );
+    }
+  }
+
+  // Audit logs are append-only in DB; new rows always record the authenticated caller to prevent actor spoofing
   const upsertAudit = db.prepare(`
     INSERT OR IGNORE INTO audit_logs_records
     (id, timestamp, actor, role, action, entity, detail)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
-
-  db.exec('DELETE FROM demands_records');
-  for (const d of demands) {
-    if (!d?.id) continue;
-    upsertDemand.run(
-      String(d.id),
-      String(d.styleCode || ''),
-      String(d.poNumber || ''),
-      String(d.customer || ''),
-      String(d.artworkCode || ''),
-      String(d.artworkVersion || ''),
-      String(d.machine || ''),
-      String(d.productionDate || ''),
-      String(d.neededDate || ''),
-      String(d.type || 'SAN_XUAT'),
-      d.orderCancelled ? 1 : 0,
-      JSON.stringify(d),
-      nowIso
-    );
-  }
-
-  db.exec('DELETE FROM prep_requests_records');
-  for (const r of requests) {
-    if (!r?.id) continue;
-    upsertRequest.run(
-      String(r.id),
-      r.demandOrderId ? String(r.demandOrderId) : null,
-      String(r.styleCode || ''),
-      String(r.customer || ''),
-      String(r.machine || ''),
-      String(r.type || 'SAN_XUAT'),
-      String(r.groupSize || ''),
-      Number(r.framesCount || 0),
-      String(r.neededDate || ''),
-      r.plannedDate ? String(r.plannedDate) : null,
-      r.plannedShift ? String(r.plannedShift) : null,
-      r.urgent ? 1 : 0,
-      String(r.status || 'CHO_XEP'),
-      Array.isArray(r.completedFrameIndices) ? r.completedFrameIndices.length : 0,
-      JSON.stringify(r),
-      nowIso
-    );
-  }
-
-  db.exec('DELETE FROM disposal_records');
-  for (const disp of disposals) {
-    if (!disp?.id) continue;
-    upsertDisposal.run(
-      String(disp.id),
-      String(disp.styleCode || ''),
-      String(disp.customer || ''),
-      String(disp.condition || 'NG'),
-      String(disp.status || 'CHO_DUYET_NG'),
-      String(disp.requestedBy || ''),
-      disp.approvedBy ? String(disp.approvedBy) : null,
-      disp.executedBy ? String(disp.executedBy) : null,
-      JSON.stringify(disp),
-      nowIso
-    );
-  }
-
-  // Audit logs are append-only in DB; new rows always record the authenticated caller to prevent actor spoofing
   for (const log of auditLogs) {
     if (!log?.id) continue;
     upsertAudit.run(
@@ -537,42 +541,6 @@ async function initDatabase() {
   }
 }
 
-function signToken(account) {
-  const payload = {
-    sub: account.id,
-    username: account.username,
-    role: account.role,
-    tv: Number(account.tokenVersion || 1),
-    exp: Date.now() + TOKEN_TTL_MS,
-  };
-  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const sig = crypto.createHmac('sha256', sessionSecret).update(encoded).digest('base64url');
-  return `${encoded}.${sig}`;
-}
-
-function verifyToken(token) {
-  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
-  const [encoded, sig] = token.split('.');
-  if (!encoded || !sig) return null;
-  const expected = crypto.createHmac('sha256', sessionSecret).update(encoded).digest('base64url');
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expected);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
-  try {
-    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
-    if (!payload.sub || typeof payload.exp !== 'number' || payload.exp < Date.now()) return null;
-    return payload;
-  } catch {
-    return null;
-  }
-}
-
-function getBearerToken(req) {
-  const auth = req.headers.authorization || '';
-  if (auth.startsWith('Bearer ')) return auth.slice(7).trim();
-  return null;
-}
-
 function sendJson(res, status, body) {
   const json = JSON.stringify(body);
   res.writeHead(status, {
@@ -609,7 +577,7 @@ function readBody(req) {
 
 function authenticateRequest(req) {
   const token = getBearerToken(req);
-  const payload = verifyToken(token);
+  const payload = verifyToken(token, sessionSecret);
   if (!payload) return null;
   const account = getAccountById(payload.sub);
   if (!account || !account.active) return null;
@@ -696,7 +664,7 @@ const server = http.createServer(async (req, res) => {
       db.prepare('UPDATE user_accounts SET last_login_at = ? WHERE id = ?').run(loginTime, account.id);
       account.lastLoginAt = loginTime;
 
-      const token = signToken(account);
+      const token = signToken(account, sessionSecret);
       return sendJson(res, 200, {
         ok: true,
         token,
@@ -737,7 +705,7 @@ const server = http.createServer(async (req, res) => {
         account.id
       );
       const refreshed = getAccountById(account.id);
-      return sendJson(res, 200, { ok: true, token: signToken(refreshed) });
+      return sendJson(res, 200, { ok: true, token: signToken(refreshed, sessionSecret) });
     }
 
     // Admin: list accounts
@@ -765,6 +733,9 @@ const server = http.createServer(async (req, res) => {
       const displayName = String(body.displayName || '').trim();
       const department = String(body.department || '').trim();
       const role = String(body.role || 'SX_LEAD');
+      if (!VALID_ROLES.has(role)) {
+        return sendJson(res, 400, { ok: false, error: 'Vai trò tài khoản không hợp lệ.' });
+      }
 
       if (!/^[A-Za-z0-9._-]{2,32}$/.test(rawCode)) {
         return sendJson(res, 400, { ok: false, error: 'Mã nhân viên gồm 2-32 ký tự chữ, số hoặc dấu . _ -' });
@@ -841,6 +812,9 @@ const server = http.createServer(async (req, res) => {
         const nextDisplay = typeof body.displayName === 'string' && body.displayName.trim() ? body.displayName.trim() : target.displayName;
         const nextDept = typeof body.department === 'string' && body.department.trim() ? body.department.trim() : target.department;
         const nextRole = target.isRootAdmin ? 'ADMIN' : typeof body.role === 'string' ? body.role : target.role;
+        if (!VALID_ROLES.has(nextRole)) {
+          return sendJson(res, 400, { ok: false, error: 'Vai trò tài khoản không hợp lệ.' });
+        }
         const nextPermsJson =
           nextRole === 'ADMIN'
             ? null
@@ -878,6 +852,17 @@ const server = http.createServer(async (req, res) => {
       const caller = authenticateRequest(req);
       if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
       const body = await readBody(req);
+      const source = String(body.source || 'ke-hoach');
+      const refCode = body.refCode ? String(body.refCode) : null;
+      const season = body.season ? String(body.season) : null;
+      const syncRun = typeof body.syncRun === 'number' ? body.syncRun : null;
+      // Nhiều tab cùng đồng bộ một phiên bản dataset API Kế hoạch chỉ ghi 1 dòng log.
+      if (source === 'khung-can-chup' && syncRun !== null) {
+        const dup = db
+          .prepare('SELECT id FROM api_sync_records WHERE source = ? AND ref_code IS ? AND season IS ? AND sync_run = ? ORDER BY rowid DESC LIMIT 1')
+          .get(source, refCode, season, syncRun);
+        if (dup) return sendJson(res, 200, { ok: true, id: dup.id, deduped: true });
+      }
       const id = `SYNC-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
       db.prepare(`
         INSERT INTO api_sync_records
@@ -885,15 +870,16 @@ const server = http.createServer(async (req, res) => {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         id,
-        String(body.source || 'ke-hoach'),
-        body.refCode ? String(body.refCode) : null,
-        body.season ? String(body.season) : null,
-        typeof body.syncRun === 'number' ? body.syncRun : null,
+        source,
+        refCode,
+        season,
+        syncRun,
         Number(body.itemCount || 0),
         caller.username,
         nowVnLabel(),
         JSON.stringify(body.rawPayload ?? {})
       );
+      pruneOldRetentionRows();
       return sendJson(res, 201, { ok: true, id });
     }
 
@@ -952,25 +938,35 @@ const server = http.createServer(async (req, res) => {
           : inRange(null, row.updated_at);
 
       const demands = db
-        .prepare('SELECT payload_json, production_date, needed_date, updated_at FROM demands_records')
-        .all()
+        .prepare(`
+          SELECT payload_json, production_date, needed_date, updated_at
+          FROM demands_records
+          WHERE (production_date BETWEEN ? AND ?)
+             OR (needed_date BETWEEN ? AND ?)
+             OR (production_date = '' AND needed_date = '')
+        `)
+        .all(fromIso, toIso, fromIso, toIso)
         .filter((row) => inRangeOrUpdated(row, row.production_date, row.needed_date))
         .map((row) => JSON.parse(row.payload_json));
 
       const requests = db
-        .prepare('SELECT payload_json, planned_date, needed_date, updated_at FROM prep_requests_records')
-        .all()
+        .prepare(`
+          SELECT payload_json, planned_date, needed_date, updated_at
+          FROM prep_requests_records
+          WHERE (planned_date BETWEEN ? AND ?)
+             OR (needed_date BETWEEN ? AND ?)
+             OR ((planned_date IS NULL OR planned_date = '') AND needed_date = '')
+        `)
+        .all(fromIso, toIso, fromIso, toIso)
         .filter((row) => inRangeOrUpdated(row, row.planned_date, row.needed_date))
         .map((row) => JSON.parse(row.payload_json));
 
       const disposals = db
         .prepare('SELECT payload_json, updated_at FROM disposal_records')
         .all()
-        .filter((row) => {
-          const obj = JSON.parse(row.payload_json);
-          return inRangeOrUpdated(row, obj.requestedAt, obj.approvedAt, obj.executedAt);
-        })
-        .map((row) => JSON.parse(row.payload_json));
+        .map((row) => ({ row, obj: JSON.parse(row.payload_json) }))
+        .filter(({ row, obj }) => inRangeOrUpdated(row, obj.requestedAt, obj.approvedAt, obj.executedAt))
+        .map(({ obj }) => obj);
 
       const auditLogs = db
         .prepare('SELECT id, timestamp, actor, role, action, entity, detail FROM audit_logs_records ORDER BY rowid DESC')
@@ -1045,7 +1041,7 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // Đổi link SharePoint cố định bằng mã PIN (SHAREPOINT_LINK_PIN). Link trống = dùng lại link mặc định của server.
+    // Admin đổi link SharePoint cố định lưu trên server. Link trống = dùng lại link mặc định của server.
     if (route === '/sharepoint/source-link' && method === 'PUT') {
       const caller = authenticateRequest(req);
       if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
@@ -1055,22 +1051,6 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const source = String(body?.source || '');
       if (!SHAREPOINT_LINK_ENV[source]) return sendJson(res, 400, { ok: false, error: 'Nguồn không hợp lệ.' });
-      const pin = String(process.env.SHAREPOINT_LINK_PIN || '');
-      if (!pin) return sendJson(res, 403, { ok: false, error: 'Server chưa đặt mã PIN đổi link (SHAREPOINT_LINK_PIN).' });
-      const guard = failedPinByUser.get(caller.id) || { count: 0, strikes: 0, lockedUntil: 0 };
-      if (guard.lockedUntil > Date.now()) {
-        return sendJson(res, 429, { ok: false, error: `Nhập sai mã PIN quá ${MAX_FAILED_LOGINS} lần. Thử lại sau ${Math.ceil((guard.lockedUntil - Date.now()) / 1000)} giây.` });
-      }
-      const given = crypto.createHash('sha256').update(String(body?.pin ?? '')).digest();
-      const expected = crypto.createHash('sha256').update(pin).digest();
-      if (!crypto.timingSafeEqual(given, expected)) {
-        const { locked, waitSec } = recordAuthFailure(failedPinByUser, caller.id);
-        if (locked) {
-          return sendJson(res, 429, { ok: false, error: `Nhập sai mã PIN quá ${MAX_FAILED_LOGINS} lần. Tạm khóa trong ${waitSec} giây.` });
-        }
-        return sendJson(res, 403, { ok: false, error: 'Mã PIN không đúng.' });
-      }
-      failedPinByUser.delete(caller.id);
       const url = String(body?.url || '').trim();
       const keyName = `sharepoint-link:${source}`;
       if (url) {
@@ -1103,12 +1083,16 @@ const server = http.createServer(async (req, res) => {
       if (!['ADMIN', 'CANH_KHUNG_LEAD'].includes(caller.role)) {
         return sendJson(res, 403, { ok: false, error: 'Chỉ Admin hoặc Phòng Bảng mới được đồng bộ ngay.' });
       }
+      if (screenRoomSyncing || sampleSyncing) {
+        return sendJson(res, 429, { ok: false, error: 'Server đang đồng bộ file SharePoint, vui lòng đợi.' });
+      }
       const last = db.prepare('SELECT attempted_at FROM screen_room_sync WHERE id = 1').get();
       const waitMs = last ? 60_000 - (Date.now() - Date.parse(last.attempted_at)) : 0;
       if (waitMs > 0) return sendJson(res, 429, { ok: false, error: `Vừa đồng bộ xong, thử lại sau ${Math.ceil(waitMs / 1000)} giây.` });
-      await syncSampleFileFromSharePoint();
-      const error = await syncScreenRoomPlanFromSharePoint();
-      return error ? sendJson(res, 502, { ok: false, error }) : sendJson(res, 200, { ok: true });
+      const sampleErr = await syncSampleFileFromSharePoint();
+      const screenErr = await syncScreenRoomPlanFromSharePoint();
+      const errors = [screenErr && `Phòng Bảng: ${screenErr}`, sampleErr && `Phòng Mẫu: ${sampleErr}`].filter(Boolean);
+      return errors.length ? sendJson(res, 502, { ok: false, error: errors.join(' | ') }) : sendJson(res, 200, { ok: true });
     }
 
     // File Phòng Mẫu đã tải về server: ?meta=1 chỉ trả tên và giờ cập nhật; không có meta thì trả file.
@@ -1137,13 +1121,17 @@ const server = http.createServer(async (req, res) => {
       if (method === 'GET') {
         const refs = url.searchParams.getAll('ref').map(screenRoomRefKey).filter(Boolean).slice(0, 500);
         if (!refs.length) return sendJson(res, 400, { ok: false, error: 'Vui lòng cung cấp mã hàng.' });
-        const plan = db.prepare('SELECT file_name, synced_at, rows_by_ref_json FROM screen_room_plan WHERE id = 1').get();
+        if (!cachedScreenRoomPlan) {
+          const plan = db.prepare('SELECT file_name, synced_at, rows_by_ref_json FROM screen_room_plan WHERE id = 1').get();
+          cachedScreenRoomPlan = plan
+            ? { fileName: plan.file_name, syncedAt: plan.synced_at, rowsByRef: JSON.parse(plan.rows_by_ref_json) }
+            : { fileName: null, syncedAt: null, rowsByRef: {} };
+        }
         const sync = db.prepare('SELECT attempted_at, error FROM screen_room_sync WHERE id = 1').get();
-        const rowsByRef = plan ? JSON.parse(plan.rows_by_ref_json) : {};
-        const rows = refs.flatMap((ref) => (Object.hasOwn(rowsByRef, ref) ? rowsByRef[ref] : []));
+        const rows = refs.flatMap((ref) => (Object.hasOwn(cachedScreenRoomPlan.rowsByRef, ref) ? cachedScreenRoomPlan.rowsByRef[ref] : []));
         return sendJson(res, 200, {
-          sourceName: plan?.file_name ?? null,
-          syncedAt: plan?.synced_at ?? null,
+          sourceName: cachedScreenRoomPlan.fileName,
+          syncedAt: cachedScreenRoomPlan.syncedAt,
           attemptedAt: sync?.attempted_at ?? null,
           syncError: sync?.error ?? null,
           rows,
@@ -1342,10 +1330,12 @@ const server = http.createServer(async (req, res) => {
       const sanitizedState = { ...body.state };
       delete sanitizedState.importApiKeys;
 
+      if (!Number.isInteger(body.baseVersion)) {
+        return sendJson(res, 400, { ok: false, error: 'Thiếu phiên bản cơ sở (baseVersion) hợp lệ.' });
+      }
       const prev = getAppState();
       const reverted = revertUnauthorizedApprovals(prev.state, sanitizedState, caller);
-      const baseVersion = Number.isInteger(body.baseVersion) ? body.baseVersion : null;
-      if (baseVersion !== null && baseVersion !== prev.version) {
+      if (body.baseVersion !== prev.version) {
         return sendJson(res, 409, {
           ok: false,
           conflict: true,
@@ -1365,12 +1355,14 @@ const server = http.createServer(async (req, res) => {
           WHERE key = 'main'
         `).run(nextVersion, nowIso, caller.username, payloadJson);
 
-        syncRelationalTables(sanitizedState, nowIso, caller);
+        syncRelationalTables(prev.state, sanitizedState, nowIso, caller);
 
         db.prepare(`
           INSERT OR REPLACE INTO state_backups (day_key, version, updated_at, payload_json)
           VALUES (?, ?, ?, ?)
         `).run(todayVnIso(), nextVersion, nowIso, payloadJson);
+
+        db.prepare('DELETE FROM state_backups WHERE day_key < ?').run(retentionCutoffIso());
 
         db.exec('COMMIT');
       } catch (txErr) {
@@ -1412,8 +1404,10 @@ function storeScreenRoomPlan(sourceName, rows) {
     }
     (rowsByRef[screenRoomRefKey(row.ref)] ??= []).push(row);
   }
+  const syncedAt = new Date().toISOString();
   db.prepare(`INSERT OR REPLACE INTO screen_room_plan (id, file_name, synced_at, rows_by_ref_json)
-              VALUES (1, ?, ?, ?)`).run(sourceName.trim(), new Date().toISOString(), JSON.stringify(rowsByRef));
+              VALUES (1, ?, ?, ?)`).run(sourceName.trim(), syncedAt, JSON.stringify(rowsByRef));
+  cachedScreenRoomPlan = { fileName: sourceName.trim(), syncedAt, rowsByRef };
   return { rows: rows.length, refs: Object.keys(rowsByRef).length };
 }
 
@@ -1445,8 +1439,10 @@ async function syncScreenRoomPlanFromSharePoint() {
 let sampleSyncing = false;
 async function syncSampleFileFromSharePoint() {
   const url = getSharePointUrl('phat-trien-mau');
-  if (!url || sampleSyncing) return;
+  if (!url) return null;
+  if (sampleSyncing) return 'Server đang đọc file Phòng Mẫu, vui lòng đợi.';
   sampleSyncing = true;
+  let error = null;
   try {
     const file = await getSharePointSourceFile({ url, source: 'phat-trien-mau' });
     // Chỉ đổi giờ cập nhật khi nội dung file thật sự đổi, để trình duyệt không nạp lại file cũ mỗi chu kỳ.
@@ -1456,15 +1452,17 @@ async function syncSampleFileFromSharePoint() {
         .run(file.name, new Date().toISOString(), file.buffer);
     }
   } catch (err) {
-    console.error('[sample-sync]', err instanceof Error ? err.message : err);
+    error = err instanceof Error ? err.message : String(err);
+    console.error('[sample-sync]', error);
   } finally {
     sampleSyncing = false;
   }
+  return error;
 }
 
 function startScreenRoomSync() {
   const minutes = Math.max(1, Number(process.env.SCREEN_ROOM_SYNC_MINUTES) || 60);
-  // Luôn hẹn giờ: link có thể được đặt sau bằng mã PIN; chưa có link thì hàm đồng bộ tự bỏ qua.
+  // Luôn hẹn giờ: link có thể được Admin đặt sau trên giao diện; chưa có link thì hàm đồng bộ tự bỏ qua.
   const run = () => {
     if (getSharePointUrl('phong-bang')) void syncScreenRoomPlanFromSharePoint();
     void syncSampleFileFromSharePoint();

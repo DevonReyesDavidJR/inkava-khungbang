@@ -1,8 +1,6 @@
 import { KehoachWeekByMachine } from './KehoachWeekByMachine';
 import { countStyles, styleKey, isWaitingRequest } from '../utils/demandScope';
-import React, { useCallback, useRef, useState } from 'react';
-import gsap from 'gsap';
-import { useGSAP } from '@gsap/react';
+import React, { useCallback, useState } from 'react';
 import {
   WarningOctagon,
   ArrowRight,
@@ -12,7 +10,6 @@ import {
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { buildWeekDays, formatVnDateFull, getMachineTechnologies, ROLES, TODAY } from '../data/seedData';
-import { MOTION, useReducedMotion } from '../motion/motionTokens';
 import { LOAD_BAR_THRESHOLD_LABEL, TechLoadBar } from './TechLoadBar';
 import { getPermissions } from '../auth/permissions';
 import { FeatureIcon } from './FeatureIcon';
@@ -21,8 +18,6 @@ import { EmptyFrameIllustration } from './ScreenMotif';
 import { TodayShootSuggestions } from './TodayShootSuggestions';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
 import type { DisposalRequest, PrepRequest } from '../types/khungban';
-
-gsap.registerPlugin(useGSAP);
 
 interface DashboardViewProps {
   onNavigate: (tab: string) => void;
@@ -229,58 +224,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     currentRole === 'ADMIN';
   const showTodayShootList =
     showCapacityLedger || currentRole === 'PLANNER' || currentRole === 'CANH_KHUNG_LEAD';
-
-  const kpiSectionRef = useRef<HTMLElement | null>(null);
-  const capacitySectionRef = useRef<HTMLElement | null>(null);
-  const reducedMotion = useReducedMotion();
-
-  useGSAP(
-    () => {
-      const cards = gsap.utils.toArray<HTMLElement>('.ink-kpi-card', kpiSectionRef.current);
-      if (cards.length === 0) return;
-      if (reducedMotion) {
-        gsap.set(cards, { opacity: 1, y: 0, clearProps: 'transform,opacity' });
-        return;
-      }
-      gsap.fromTo(
-        cards,
-        { opacity: 0, y: 12 },
-        {
-          opacity: 1,
-          y: 0,
-          duration: 0.28,
-          stagger: 0.055,
-          ease: MOTION.EASE_OUT,
-          clearProps: 'transform,opacity',
-        }
-      );
-    },
-    { scope: kpiSectionRef, dependencies: [reducedMotion, currentRole], revertOnUpdate: true }
-  );
-
-  useGSAP(
-    () => {
-      if (!showCapacityLedger) return;
-      const bars = gsap.utils.toArray<HTMLElement>('.capacity-bar-fill', capacitySectionRef.current);
-      if (bars.length === 0) return;
-      if (reducedMotion) {
-        gsap.set(bars, { scaleX: 1, clearProps: 'transform' });
-        return;
-      }
-      gsap.fromTo(
-        bars,
-        { scaleX: 0, transformOrigin: 'left center' },
-        {
-          scaleX: 1,
-          duration: MOTION.DURATION_BAR,
-          stagger: MOTION.STAGGER_TIGHT,
-          ease: MOTION.EASE_OUT,
-          clearProps: 'transform',
-        }
-      );
-    },
-    { scope: capacitySectionRef, dependencies: [reducedMotion, currentRole, showCapacityLedger], revertOnUpdate: true }
-  );
 
   // Build role-specific KPI cards (strictly 4 cards per role)
   const kpiCards: KpiCardItem[] = (() => {
@@ -617,7 +560,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
       {/* Role-Specific KPI Cards - Clean Airy Minimalist Grid */}
       <section
-        ref={kpiSectionRef}
         aria-label={`Chỉ số theo dõi - ${ROLES[currentRole].shortLabel}`}
         className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4"
       >
@@ -797,7 +739,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
       {/* 5-Day Capacity Ledger - Shown only for CANH_KHUNG_LEAD, PLANNER, MANAGER, ADMIN */}
       {showCapacityLedger && (
-        <section ref={capacitySectionRef} className="ink-card-lift overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
+        <section className="ink-card-lift overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
           <div className="flex flex-col gap-2 border-b border-ink-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="flex items-center gap-2 text-sm sm:text-base font-semibold text-ink-charcoal">
