@@ -437,12 +437,10 @@ export const InspectionView: React.FC = () => {
 
   const rapNeedTotal = rapStyles.filter((s) => s.needRap).length;
   const frameNeedTotal = countStyles(scopedAll.filter((d) => isUnchecked(d, openShootKeys)));
-  const filteredRapStyles = useMemo(() => {
+  const rapBaseFiltered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return rapStyles.filter((s) => {
-      if (selectedTech !== 'ALL' || selectedMachine !== 'ALL') {
-        if (!s.machines.some((m) => matchesMachineSelection(m, selectedTech, selectedMachine))) return false;
-      }
+      if (selectedWeekDay && s.earliestDate !== selectedWeekDay) return false;
       if (!q) return true;
       return (
         s.styleCode.toLowerCase().includes(q) ||
@@ -450,7 +448,27 @@ export const InspectionView: React.FC = () => {
         s.machines.some((m) => m.toLowerCase().includes(q))
       );
     });
-  }, [rapStyles, search, selectedTech, selectedMachine]);
+  }, [rapStyles, search, selectedWeekDay]);
+
+  const rapTechCountMap = useMemo(() => {
+    const sets = new Map<string, Set<string>>();
+    for (const s of rapBaseFiltered) {
+      const techs = new Set(s.machines.flatMap((m) => getMachineTechnologies(m)));
+      for (const tech of techs) {
+        const set = sets.get(tech) ?? new Set<string>();
+        set.add(styleKey(s.styleCode));
+        sets.set(tech, set);
+      }
+    }
+    return new Map(Array.from(sets, ([tech, set]) => [tech, set.size] as [string, number]));
+  }, [rapBaseFiltered]);
+
+  const filteredRapStyles = useMemo(() => {
+    if (selectedTech === 'ALL' && selectedMachine === 'ALL') return rapBaseFiltered;
+    return rapBaseFiltered.filter((s) =>
+      s.machines.some((m) => matchesMachineSelection(m, selectedTech, selectedMachine))
+    );
+  }, [rapBaseFiltered, selectedTech, selectedMachine]);
 
   return (
     <div className="w-full min-w-0 max-w-full space-y-4 overflow-x-hidden">
@@ -583,25 +601,40 @@ export const InspectionView: React.FC = () => {
           </div>
           ) : (
             <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-              <span className="rounded-md bg-amber-100 px-2 py-1 font-medium text-amber-950 tabular-nums">
-                Cần kiểm rập: {filteredRapStyles.filter((s) => s.needRap).length} mã
+              <span className="rounded-md bg-amber-100 px-2.5 py-1 font-medium text-amber-950 tabular-nums">
+                Chưa có rập: {filteredRapStyles.filter((s) => s.needRap).length} mã
               </span>
-              <span className="rounded-md bg-emerald-100 px-2 py-1 font-medium text-emerald-900 tabular-nums">
+              <span className="rounded-md bg-emerald-100 px-2.5 py-1 font-medium text-emerald-900 tabular-nums">
                 Đã đủ rập: {filteredRapStyles.filter((s) => !s.needRap).length} mã
               </span>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-ink-border bg-ink-paper px-2.5 text-xs font-medium text-ink-charcoal hover:bg-ink-well"
+                >
+                  <X size={13} aria-hidden="true" /> Xóa lọc
+                </button>
+              )}
             </div>
           )}
         </div>
 
-        {inspectionTab === 'FRAMES' && filterMode === 'THIS_WEEK' && (
+        {(inspectionTab === 'RAP' || filterMode === 'THIS_WEEK') && (
           <div
             className={`chip-row border-t border-ink-border pt-3 sm:grid sm:grid-cols-3 sm:gap-2 ${
               weekDays.length === 7 ? 'lg:grid-cols-7' : 'lg:grid-cols-6'
             }`}
           >
             {weekDays.map((wd) => {
-              const dayOrders = weeklyDemands.filter((d) => (d.productionDate || d.neededDate) === wd.date);
-              const dayUnchecked = countStyles(dayOrders.filter((d) => isUnchecked(d, openShootKeys)));
+              const isRap = inspectionTab === 'RAP';
+              const dayOrders = isRap
+                ? rapStyles.filter((s) => s.earliestDate === wd.date)
+                : weeklyDemands.filter((d) => (d.productionDate || d.neededDate) === wd.date);
+              const dayTotal = isRap ? dayOrders.length : countStyles(dayOrders as DemandOrder[]);
+              const dayPending = isRap
+                ? (dayOrders as typeof rapStyles).filter((s) => s.needRap).length
+                : countStyles((dayOrders as DemandOrder[]).filter((d) => isUnchecked(d, openShootKeys)));
               const active = selectedWeekDay === wd.date;
               return (
                 <button
@@ -611,17 +644,17 @@ export const InspectionView: React.FC = () => {
                   className={`min-h-11 rounded-lg border px-3 py-2 text-left transition-colors sm:px-2.5 ${
                     active
                       ? 'border-ink-cobalt bg-ink-cobalt text-white shadow-xs'
-                      : dayUnchecked > 0
+                      : dayPending > 0
                         ? 'border-amber-300 bg-amber-50/60 text-ink-charcoal hover:bg-amber-50'
                         : 'border-ink-border bg-ink-paper/50 text-ink-charcoal hover:bg-ink-well'
                   }`}
                 >
                   <div className="truncate text-xs font-medium">{wd.shortLabel}</div>
                   <div className={`mt-0.5 text-xs tabular-nums ${active ? 'text-white/80' : 'text-ink-muted'}`}>
-                    {countStyles(dayOrders)} mã
-                    {dayUnchecked > 0 && (
+                    {dayTotal} mã
+                    {dayPending > 0 && (
                       <span className={`ml-1 font-semibold ${active ? 'text-amber-200' : 'text-amber-800'}`}>
-                        · {dayUnchecked} cần kiểm
+                        · {dayPending} {isRap ? 'chưa rập' : 'cần kiểm'}
                       </span>
                     )}
                   </div>
@@ -636,8 +669,8 @@ export const InspectionView: React.FC = () => {
           onSelectTech={setSelectedTech}
           selectedMachine={selectedMachine}
           onSelectMachine={setSelectedMachine}
-          countsByTech={techCountMap}
-          totalCount={countStyles(baseFilteredDemands)}
+          countsByTech={inspectionTab === 'RAP' ? rapTechCountMap : techCountMap}
+          totalCount={inspectionTab === 'RAP' ? rapBaseFiltered.length : countStyles(baseFilteredDemands)}
           className="border-t border-ink-border pt-2.5"
         />
       </div>
@@ -706,24 +739,45 @@ export const InspectionView: React.FC = () => {
               );
             }
 
+            const needRapByTech = Array.from(
+              needRapList.reduce((map, item) => {
+                const techs = selectedTech === 'ALL'
+                  ? Array.from(new Set(item.machines.flatMap((m) => getMachineTechnologies(m))))
+                  : [selectedTech];
+                for (const tech of techs.length ? techs : ['Khác']) {
+                  const arr = map.get(tech) ?? [];
+                  if (!arr.some((x) => x.styleCode === item.styleCode)) arr.push(item);
+                  map.set(tech, arr);
+                }
+                return map;
+              }, new Map<string, typeof needRapList>())
+            );
+
             return (
               <>
                 {needRapList.length === 0 ? (
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm font-medium text-emerald-900">
-                    Tất cả {doneRapList.length} mã trong tuần đã có khung rập.
+                    Tất cả {doneRapList.length} mã theo bộ lọc hiện tại đã có khung rập.
                   </div>
                 ) : (
-                  <section className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
-                    <div className="flex items-center justify-between border-b border-ink-border bg-ink-paper/75 px-3.5 py-2">
-                      <h2 className="text-sm font-semibold text-ink-charcoal">Cần kiểm rập</h2>
-                      <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium tabular-nums text-amber-950">
-                        {needRapList.length} mã chưa có rập
-                      </span>
-                    </div>
-                    <div className="divide-y divide-ink-border">
-                      {needRapList.map(renderRapRow)}
-                    </div>
-                  </section>
+                  needRapByTech.map(([techName, items]) => (
+                    <section key={techName} className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper/75 px-3.5 py-2">
+                        <div className="flex items-center gap-2">
+                          <h2 className="text-sm font-semibold text-ink-charcoal">{techName}</h2>
+                          <span className="rounded-md border border-ink-border bg-white px-2 py-0.5 tabular-nums text-xs font-medium text-ink-cobalt">
+                            {items.length} mã
+                          </span>
+                        </div>
+                        <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium tabular-nums text-amber-950">
+                          {items.length} chưa có rập
+                        </span>
+                      </div>
+                      <div className="divide-y divide-ink-border">
+                        {items.map(renderRapRow)}
+                      </div>
+                    </section>
+                  ))
                 )}
 
                 {doneRapList.length > 0 && (
