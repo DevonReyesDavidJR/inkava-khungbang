@@ -907,14 +907,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     // External integration API: trả toàn bộ thông tin hệ thống chi tiết theo từng mã hàng (chụp khung, từng khung chi tiết, kiểm kho, hủy khung, khung rập, Phòng Bảng).
-    // Public API chỉ trả các khung ĐÃ CHỤP (kèm đầy đủ chi tiết từng khung) cho hệ thống bên ngoài.
-    // Xác thực bằng header X-Api-Key (EXTERNAL_API_KEY) hoặc Bearer token đăng nhập.
+    // Public API chỉ trả các khung ĐÃ CHỤP (kèm đầy đủ chi tiết từng khung), mở công khai theo yêu cầu.
     if (route === '/public/shot-frames' && method === 'GET') {
-      const auth = authenticateExternalApi(req);
-      if (!auth) {
-        return sendJson(res, 401, { ok: false, error: 'Thiếu hoặc sai X-Api-Key / Bearer token.' });
-      }
-
       const refFilter = (url.searchParams.get('ref') || '').trim().toLowerCase();
       const frameFilter = (url.searchParams.get('frameCode') || '').trim().toLowerCase();
       const techFilter = (url.searchParams.get('tech') || url.searchParams.get('machine') || '').trim().toLowerCase();

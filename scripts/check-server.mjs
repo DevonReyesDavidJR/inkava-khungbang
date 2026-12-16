@@ -300,11 +300,7 @@ test('GET /public/confirmations xác thực bằng X-Api-Key và lọc đúng d�
   assert.ok(Array.isArray(data.system.days));
 });
 
-test('GET /public/shot-frames chỉ trả các khung đã chụp (đủ bộ & chụp tạm) kèm chi tiết từng khung', async () => {
-  // Chưa có key -> 401
-  const noAuth = await api('/public/shot-frames');
-  assert.equal(noAuth.status, 401);
-
+test('GET /public/shot-frames mở public và chỉ trả các khung đã chụp (đủ bộ & chụp tạm) kèm chi tiết từng khung', async () => {
   // Thêm 1 phiếu chụp tạm (1/2 khung đã chụp) vào state hiện có
   const cur = await api('/state', { token: adminToken });
   const put = await api('/state', {
@@ -347,8 +343,8 @@ test('GET /public/shot-frames chỉ trả các khung đã chụp (đủ bộ & c
   });
   assert.equal(put.status, 200);
 
-  // Mặc định trả cả khung đã chốt đủ (12557: 1 khung) + khung chụp tạm (310977: chỉ khung #2), bỏ qua 12327 chưa chụp
-  const res = await fetch(`${BASE}/public/shot-frames`, { headers: { 'X-Api-Key': EXT_KEY } });
+  // Gọi trực tiếp không cần X-Api-Key: trả cả khung đã chốt đủ (12557: 1 khung) + khung chụp tạm (310977: chỉ khung #2), bỏ qua 12327 chưa chụp
+  const res = await fetch(`${BASE}/public/shot-frames`);
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.equal(body.ok, true);
@@ -376,7 +372,7 @@ test('GET /public/shot-frames chỉ trả các khung đã chụp (đủ bộ & c
   assert.equal(f2.shotBy, 'Tổ trưởng (@lead1)');
 
   // ?fullOnly=1 chỉ lấy khung của bộ đã chốt xong (DA_XONG)
-  const fullRes = await fetch(`${BASE}/public/shot-frames?fullOnly=1`, { headers: { 'X-Api-Key': EXT_KEY } });
+  const fullRes = await fetch(`${BASE}/public/shot-frames?fullOnly=1`);
   assert.equal(fullRes.status, 200);
   const fullBody = await fullRes.json();
   assert.equal(fullBody.summary.totalShotFrames, 1);
