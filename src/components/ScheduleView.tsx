@@ -1,5 +1,6 @@
 import { StatusTile } from './StatusTile';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   FileXls,
   Lightning,
@@ -117,6 +118,13 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const [search, setSearch] = useState('');
   const [techFilter, setTechFilter] = useState<string>('ALL');
   const [machineFilter, setMachineFilter] = useState<string>('ALL');
+  const hasActiveFilters = Boolean(search.trim() || typeFilter !== 'ALL' || techFilter !== 'ALL' || machineFilter !== 'ALL');
+  const clearAllFilters = () => {
+    setSearch('');
+    setTypeFilter('ALL');
+    setTechFilter('ALL');
+    setMachineFilter('ALL');
+  };
   const [draftDateByReq, setDraftDateByReq] = useState<Record<string, string>>({});
   const [alertMsg, setAlertMsg] = useState<{ type: 'error' | 'warning' | 'success'; text: string } | null>(null);
   const [expandedReqIds, setExpandedReqIds] = useState<Record<string, boolean>>({});
@@ -141,16 +149,35 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const frameListGroup = frameList?.group;
   const [openColorGroups, setOpenColorGroups] = useState<Set<string>>(() => new Set());
 
+  const assignmentsIndex = useMemo(() => {
+    const byReqId = new Map<string, typeof kehoachAssignments>();
+    for (const a of kehoachAssignments) {
+      if (!a.requestId) continue;
+      const list = byReqId.get(a.requestId);
+      if (list) list.push(a); else byReqId.set(a.requestId, [a]);
+    }
+    const byStyle = new Map<string, typeof kehoachAssignments>();
+    const getByStyle = (code: string) => {
+      let hit = byStyle.get(code);
+      if (!hit) {
+        hit = findKehoachAssignmentsForStyle(kehoachAssignments, code);
+        byStyle.set(code, hit);
+      }
+      return hit;
+    };
+    return { byReqId, getByStyle };
+  }, [kehoachAssignments]);
+
   /**
    * Mã màu cần chụp của một nhóm, lấy từ lệnh in API: màu nằm trong trường model của lệnh, gắn với hình in (TLKT).
    * Mỗi màu một TLKT nên số khung tính riêng theo mã khung × hình in; chỉ tính hình in có lệnh chạy.
    */
   const groupColors = (group: StyleRequestGroup) => {
-    const ids = new Set(group.requests.map((r) => r.id));
-    let list = kehoachAssignments.filter((a) => a.requestId && ids.has(a.requestId));
+    let list = group.requests.flatMap((r) => assignmentsIndex.byReqId.get(r.id) ?? []);
     if (!list.length) {
       const tech = getKehoachTechnology(group.machineTech);
-      list = group.styleCodes.flatMap((code) => findKehoachAssignmentsForStyle(kehoachAssignments, code))
+      list = group.styleCodes
+        .flatMap((code) => assignmentsIndex.getByStyle(code))
         .filter((a) => !tech || a.technology === tech);
     }
     const names = new Map<string, string>();
@@ -708,16 +735,16 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     );
   };
 
-  const styleTechMap = scopedRequests
+  const styleTechMap = useMemo(() => scopedRequests
     .filter((r) => !r.orderCancelled)
     .reduce((map, r) => {
-      const live = findKehoachAssignmentsForStyle(kehoachAssignments, r.styleCode);
+      const live = assignmentsIndex.getByStyle(r.styleCode);
       const set = map.get(r.styleCode) ?? new Set<string>();
       if (live.length) live.forEach((assignment) => { if (assignment.technologyLabel) set.add(assignment.technologyLabel); });
       else set.add(getMachineTechnology(r.machine));
       map.set(r.styleCode, set);
       return map;
-    }, new Map<string, Set<string>>());
+    }, new Map<string, Set<string>>()), [scopedRequests, assignmentsIndex]);
 
   const activeTechCountMap = scopedRequests
     .filter((r) => !r.orderCancelled && (isSampleTeam || Boolean(r.kehoachLate) === showBacklog))
@@ -901,11 +928,11 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       <div className="space-y-3 rounded-xl border border-ink-border bg-white p-3.5 shadow-2xs">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         {canManageSchedule ? (
-          <div className="grid grid-cols-2 gap-1 rounded-lg bg-ink-well p-1 sm:inline-flex">
+          <div className="grid grid-cols-2 gap-1 rounded-[10px] bg-ink-well p-1 sm:inline-flex">
             <button
               type="button"
               onClick={() => setViewMode('BY_DAY')}
-              className={`min-h-10 sm:min-h-9 min-w-0 truncate rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`min-h-10 sm:min-h-9 min-w-0 truncate rounded-[6px] px-3 py-1.5 text-xs font-medium transition-colors ${
                 viewMode === 'BY_DAY' ? 'bg-white text-ink-cobalt shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
               }`}
             >
@@ -914,7 +941,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
             <button
               type="button"
               onClick={() => setViewMode('WAITING')}
-              className={`min-h-10 sm:min-h-9 min-w-0 truncate rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`min-h-10 sm:min-h-9 min-w-0 truncate rounded-[6px] px-3 py-1.5 text-xs font-medium transition-colors ${
                 viewMode === 'WAITING' ? 'bg-white text-ink-cobalt shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
               }`}
             >
@@ -939,12 +966,22 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
             />
             <input
               id="schedule-search"
-              type="search"
+              type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Lọc mã hàng, PO..."
-              className="w-full rounded-lg border border-ink-border bg-ink-paper/50 py-2 pl-8 pr-3 text-base sm:w-44 sm:py-1.5 sm:text-xs"
+              className="w-full rounded-lg border border-ink-border bg-ink-paper/50 py-2 pl-8 pr-8 text-base sm:w-48 sm:py-1.5 sm:text-xs"
             />
+            {search && (
+              <button
+                type="button"
+                aria-label="Xóa từ khóa tìm kiếm"
+                onClick={() => setSearch('')}
+                className="absolute right-1.5 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-ink-muted hover:bg-ink-well hover:text-ink-charcoal"
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            )}
           </div>
           {!isSampleTeam && (
             <div className="grid grid-cols-4 gap-2 sm:flex sm:flex-wrap sm:gap-1.5">
@@ -963,6 +1000,15 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 </button>
               ))}
             </div>
+          )}
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1 rounded-lg border border-ink-border bg-ink-paper px-2.5 text-xs font-medium text-ink-charcoal hover:bg-ink-well"
+            >
+              <X size={13} aria-hidden="true" /> Xóa lọc
+            </button>
           )}
         </div>
         </div>
@@ -1352,7 +1398,20 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               {dayGroups.length === 0 ? (
                 <div className="p-6 text-center text-sm text-ink-muted">
                   <EmptyFrameIllustration compact />
-                  Chưa có khung nào được xếp {selectedDay === 'WEEK' ? 'trong tuần này' : `vào ngày ${formatVnDateFull(selectedDay)}`}.
+                  <p>
+                    {hasActiveFilters
+                      ? 'Không có khung nào khớp bộ lọc hiện tại.'
+                      : `Chưa có khung nào được xếp ${selectedDay === 'WEEK' ? 'trong tuần này' : `vào ngày ${formatVnDateFull(selectedDay)}`}.`}
+                  </p>
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      onClick={clearAllFilters}
+                      className="mt-3 inline-flex min-h-9 items-center gap-1 rounded-lg border border-ink-border bg-white px-3 text-xs font-medium text-ink-cobalt hover:bg-ink-paper"
+                    >
+                      <X size={13} aria-hidden="true" /> Xóa bộ lọc
+                    </button>
+                  )}
                 </div>
               ) : (
                 dayGroups.map((g) => {
@@ -1556,7 +1615,20 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                     <tr>
                       <td colSpan={3} className="px-4 py-8 text-center text-sm text-ink-muted">
                         <EmptyFrameIllustration compact />
-                        Chưa có khung nào được xếp {selectedDay === 'WEEK' ? 'trong tuần này' : `vào ngày ${formatVnDateFull(selectedDay)}`}.
+                        <p>
+                          {hasActiveFilters
+                            ? 'Không có khung nào khớp bộ lọc hiện tại.'
+                            : `Chưa có khung nào được xếp ${selectedDay === 'WEEK' ? 'trong tuần này' : `vào ngày ${formatVnDateFull(selectedDay)}`}.`}
+                        </p>
+                        {hasActiveFilters && (
+                          <button
+                            type="button"
+                            onClick={clearAllFilters}
+                            className="mt-3 inline-flex min-h-9 items-center gap-1 rounded-lg border border-ink-border bg-white px-3 text-xs font-medium text-ink-cobalt hover:bg-ink-paper"
+                          >
+                            <X size={13} aria-hidden="true" /> Xóa bộ lọc
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ) : (
@@ -1831,18 +1903,21 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       )}
 
       {/* Frame Checklist Confirmation Modal for Screen Room Lead - Shows ALL Frames in Style Code */}
-      {confirmingGroup && (
+      {confirmingGroup && createPortal(
         <div
           className="ink-backdrop-in fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="confirm-frames-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeApproval();
+          }}
         >
           <div
             ref={confirmModalRef}
             className="ink-modal-in flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-ink-border bg-white shadow-2xl sm:rounded-2xl"
           >
-            <div className="flex items-center justify-between border-b border-ink-border bg-white px-5 py-4">
+            <div className="flex max-h-[38dvh] items-start justify-between gap-2 overflow-y-auto border-b border-ink-border bg-white px-4 py-3.5 sm:px-5 sm:py-4">
               <div className="min-w-0">
                 <h2 id="confirm-frames-title" className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink-charcoal">
                   <FeatureIcon name="inspection" size="section" />
@@ -1937,10 +2012,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               </div>
               <button
                 type="button"
-                aria-label="Đóng hộp xác nhận"
+                aria-label="Đóng hộp xác nhận (Esc)"
+                title="Đóng (Esc)"
                 onClick={closeApproval}
-                className="rounded-lg p-1.5 text-ink-muted hover:bg-ink-well hover:text-ink-charcoal"
+                className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg px-2 text-ink-muted hover:bg-ink-well hover:text-ink-charcoal"
               >
+                <kbd className="hidden rounded border border-ink-border bg-ink-paper px-1.5 py-0.5 text-[11px] font-medium text-ink-muted sm:inline">Esc</kbd>
                 <X size={18} aria-hidden="true" />
               </button>
             </div>
@@ -2162,7 +2239,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

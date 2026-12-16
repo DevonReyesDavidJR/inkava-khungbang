@@ -58,6 +58,11 @@
     -webkit-overflow-scrolling: touch;
   }
 
+  .overflow-y-auto,
+  .overflow-auto {
+    overscroll-behavior: contain;
+  }
+
   /* Prevent iOS Safari auto-zoom when focusing inputs/selects (< 16px)
      and prevent native <select>/<input> intrinsic width from expanding grid/flex columns */
   @media (max-width: 767px) {
@@ -91,6 +96,7 @@
   input[type="checkbox"],
   input[type="radio"] {
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
   }
 
   button:not(:disabled):active {

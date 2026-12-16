@@ -907,28 +907,45 @@ const server = http.createServer(async (req, res) => {
     }
 
     // External integration API: trả toàn bộ thông tin hệ thống chi tiết theo từng mã hàng (chụp khung, từng khung chi tiết, kiểm kho, hủy khung, khung rập, Phòng Bảng).
-    // Public API chỉ trả các khung ĐÃ CHỤP (kèm đầy đủ chi tiết từng khung), mở công khai theo yêu cầu.
-    if (route === '/public/shot-frames' && method === 'GET') {
+    const normPublicRef = (val) => String(val || '').trim().normalize('NFC').toUpperCase();
+    const parsePublicQuery = () => {
       const refFilter = (url.searchParams.get('ref') || '').trim().toLowerCase();
       const frameFilter = (url.searchParams.get('frameCode') || '').trim().toLowerCase();
       const techFilter = (url.searchParams.get('tech') || url.searchParams.get('machine') || '').trim().toLowerCase();
-      const fullOnlyParam = (url.searchParams.get('fullOnly') || '').trim().toLowerCase();
-      const fullOnly = fullOnlyParam === '1' || fullOnlyParam === 'true';
       const fromIso = (url.searchParams.get('from') || '').trim();
       const toIso = (url.searchParams.get('to') || '').trim();
       const isoRe = /^\d{4}-\d{2}-\d{2}$/;
-      if ((fromIso && !isoRe.test(fromIso)) || (toIso && !isoRe.test(toIso))) {
-        return sendJson(res, 400, { ok: false, error: 'Tham số from/to phải có dạng YYYY-MM-DD.' });
+      if ((fromIso && !isoRe.test(fromIso)) || (toIso && !isoRe.test(toIso))) return null;
+      return { refFilter, frameFilter, techFilter, fromIso, toIso };
+    };
+    const loadPublicPrepRows = (q) => {
+      const rows = q.refFilter
+        ? db.prepare('SELECT payload_json, updated_at FROM prep_requests_records WHERE lower(style_code) = ? ORDER BY needed_date ASC, id ASC').all(q.refFilter)
+        : db.prepare('SELECT payload_json, updated_at FROM prep_requests_records ORDER BY needed_date ASC, id ASC').all();
+      const out = [];
+      for (const row of rows) {
+        let r;
+        try { r = JSON.parse(row.payload_json); } catch { continue; }
+        if (q.frameFilter && String(r.groupSize || '').trim().toLowerCase() !== q.frameFilter) continue;
+        if (q.techFilter && !String(r.machine || '').toLowerCase().includes(q.techFilter)) continue;
+        const refDay = r.plannedDate || r.neededDate || String(row.updated_at || '').slice(0, 10);
+        if (q.fromIso && refDay && refDay < q.fromIso) continue;
+        if (q.toIso && refDay && refDay > q.toIso) continue;
+        out.push({ r, updatedAt: row.updated_at });
       }
+      return out;
+    };
 
-      const normRef = (val) => String(val || '').trim().normalize('NFC').toUpperCase();
+    // Public API chỉ trả các khung ĐÃ CHỤP (kèm đầy đủ chi tiết từng khung), mở công khai theo yêu cầu.
+    if (route === '/public/shot-frames' && method === 'GET') {
+      const q = parsePublicQuery();
+      if (!q) return sendJson(res, 400, { ok: false, error: 'Tham số from/to phải có dạng YYYY-MM-DD.' });
+      const fullOnlyParam = (url.searchParams.get('fullOnly') || '').trim().toLowerCase();
+      const fullOnly = fullOnlyParam === '1' || fullOnlyParam === 'true';
+
       const appStateSnapshot = getAppState();
       const registerFrames = Array.isArray(appStateSnapshot.state?.registerFrames) ? appStateSnapshot.state.registerFrames : [];
-      const registerByRef = new Map(registerFrames.map((rf) => [normRef(rf.ref || rf.id), rf]));
-
-      const reqRows = refFilter
-        ? db.prepare('SELECT payload_json, updated_at FROM prep_requests_records WHERE lower(style_code) = ? ORDER BY needed_date ASC, id ASC').all(refFilter)
-        : db.prepare('SELECT payload_json, updated_at FROM prep_requests_records ORDER BY needed_date ASC, id ASC').all();
+      const registerByRef = new Map(registerFrames.map((rf) => [normPublicRef(rf.ref || rf.id), rf]));
 
       const frames = [];
       const styleSet = new Set();
@@ -936,13 +953,7 @@ const server = http.createServer(async (req, res) => {
       let fullSetFrames = 0;
       let partialSetFrames = 0;
 
-      for (const row of reqRows) {
-        let r;
-        try {
-          r = JSON.parse(row.payload_json);
-        } catch {
-          continue;
-        }
+      for (const { r, updatedAt } of loadPublicPrepRows(q)) {
         if (r.orderCancelled) continue;
         const isFullDone = r.status === 'DA_XONG';
         if (fullOnly && !isFullDone) continue;
@@ -959,19 +970,12 @@ const server = http.createServer(async (req, res) => {
             : [];
         if (shotIndices.length === 0) continue;
 
-        if (frameFilter && String(r.groupSize || '').trim().toLowerCase() !== frameFilter) continue;
-        if (techFilter && !String(r.machine || '').toLowerCase().includes(techFilter)) continue;
-
-        const refDay = r.plannedDate || r.neededDate || String(row.updated_at || '').slice(0, 10);
-        if (fromIso && refDay && refDay < fromIso) continue;
-        if (toIso && refDay && refDay > toIso) continue;
-
-        const registerFrame = registerByRef.get(normRef(r.styleCode)) || null;
+        const registerFrame = registerByRef.get(normPublicRef(r.styleCode)) || null;
         const shotBy = isFullDone ? (r.completedBy || r.partialUpdatedBy || null) : (r.partialUpdatedBy || null);
         const shotAt = isFullDone ? (r.completedAt || r.partialUpdatedAt || null) : (r.partialUpdatedAt || null);
         const colors = Object.keys(r.kehoachColorDays || {});
 
-        styleSet.add(normRef(r.styleCode));
+        styleSet.add(normPublicRef(r.styleCode));
         requestSet.add(r.id);
 
         for (const idx of shotIndices) {
@@ -1019,7 +1023,7 @@ const server = http.createServer(async (req, res) => {
             partialNote: r.partialNote || null,
             editedBy: r.screenEditedBy || null,
             editedAt: r.screenEditedAt || null,
-            updatedAt: row.updated_at,
+            updatedAt,
           });
         }
       }
@@ -1028,11 +1032,11 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         generatedAt: new Date().toISOString(),
         filters: {
-          ref: refFilter || null,
-          frameCode: frameFilter || null,
-          tech: techFilter || null,
-          from: fromIso || null,
-          to: toIso || null,
+          ref: q.refFilter || null,
+          frameCode: q.frameFilter || null,
+          tech: q.techFilter || null,
+          from: q.fromIso || null,
+          to: q.toIso || null,
           fullOnly,
         },
         summary: {
@@ -1053,19 +1057,13 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 401, { ok: false, error: 'Thiếu hoặc sai X-Api-Key / Bearer token.' });
       }
 
-      const refFilter = (url.searchParams.get('ref') || '').trim().toLowerCase();
-      const frameFilter = (url.searchParams.get('frameCode') || '').trim().toLowerCase();
-      const techFilter = (url.searchParams.get('tech') || url.searchParams.get('machine') || '').trim().toLowerCase();
+      const q = parsePublicQuery();
+      if (!q) return sendJson(res, 400, { ok: false, error: 'Tham số from/to phải có dạng YYYY-MM-DD.' });
+      const { refFilter, frameFilter, techFilter, fromIso, toIso } = q;
       const statusFilter = (url.searchParams.get('status') || '').trim().toUpperCase();
       const confirmedParam = (url.searchParams.get('confirmed') || '').trim().toLowerCase();
-      const fromIso = (url.searchParams.get('from') || '').trim();
-      const toIso = (url.searchParams.get('to') || '').trim();
-      const isoRe = /^\d{4}-\d{2}-\d{2}$/;
-      if ((fromIso && !isoRe.test(fromIso)) || (toIso && !isoRe.test(toIso))) {
-        return sendJson(res, 400, { ok: false, error: 'Tham số from/to phải có dạng YYYY-MM-DD.' });
-      }
 
-      const normRef = (val) => String(val || '').trim().normalize('NFC').toUpperCase();
+      const normRef = normPublicRef;
       const appStateSnapshot = getAppState();
       const registerFrames = Array.isArray(appStateSnapshot.state?.registerFrames) ? appStateSnapshot.state.registerFrames : [];
       const registerByRef = new Map(registerFrames.map((rf) => [normRef(rf.ref || rf.id), rf]));
@@ -1077,20 +1075,8 @@ const server = http.createServer(async (req, res) => {
           : { fileName: null, syncedAt: null, rowsByRef: {} };
       }
 
-      const reqRows = refFilter
-        ? db.prepare('SELECT payload_json, updated_at FROM prep_requests_records WHERE lower(style_code) = ? ORDER BY needed_date ASC, id ASC').all(refFilter)
-        : db.prepare('SELECT payload_json, updated_at FROM prep_requests_records ORDER BY needed_date ASC, id ASC').all();
-
       const items = [];
-      for (const row of reqRows) {
-        let r;
-        try {
-          r = JSON.parse(row.payload_json);
-        } catch {
-          continue;
-        }
-        if (frameFilter && String(r.groupSize || '').trim().toLowerCase() !== frameFilter) continue;
-        if (techFilter && !String(r.machine || '').toLowerCase().includes(techFilter)) continue;
+      for (const { r, updatedAt } of loadPublicPrepRows(q)) {
         if (statusFilter && statusFilter !== 'ALL' && String(r.status || '').toUpperCase() !== statusFilter) continue;
         const confirmed = r.status === 'DA_XONG';
         if (confirmedParam === '1' || confirmedParam === 'true') {
@@ -1098,9 +1084,6 @@ const server = http.createServer(async (req, res) => {
         } else if (confirmedParam === '0' || confirmedParam === 'false') {
           if (confirmed) continue;
         }
-        const refDay = r.plannedDate || r.neededDate || String(row.updated_at || '').slice(0, 10);
-        if (fromIso && refDay && refDay < fromIso) continue;
-        if (toIso && refDay && refDay > toIso) continue;
 
         const framesTotal = Number(r.framesCount || 0);
         const confirmedIndices = confirmed
@@ -1161,7 +1144,7 @@ const server = http.createServer(async (req, res) => {
           editedBy: r.screenEditedBy || null,
           editedAt: r.screenEditedAt || null,
           note: r.note || null,
-          updatedAt: row.updated_at,
+          updatedAt,
         });
       }
 
