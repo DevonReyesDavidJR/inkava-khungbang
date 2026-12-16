@@ -649,18 +649,61 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           });
           const requestsByGroup = new Map(mergedKccReqs.map((req) => [req.groupSizeId, req]));
           const existingById = new Map(prev.demands.map((d) => [d.id, d]));
-          const verifiedById = new Map((prev.verifiedFrames ?? []).map((v) => [v.id, v]));
+          const currentWeekStart = getWeekMonday(TODAY);
           const openShootKeys = getOpenShootKeys(mergedKccReqs);
           const disposedKeys = new Set(
             prev.disposals
               .filter((dp) => dp.status === 'CHO_DUYET_NG' || dp.status === 'CHO_DUYET_OK' || dp.status === 'DA_DUYET_CHO_HUY' || dp.status === 'DA_HUY')
               .map((dp) => `${styleKey(dp.styleCode)}|${String(dp.groupSize || '').trim().normalize('NFC').toUpperCase()}`)
           );
+          const isDisposed = (sc: string, gs: string) =>
+            disposedKeys.has(`${styleKey(sc)}|${String(gs || '').trim().normalize('NFC').toUpperCase()}`);
+
+          // Mọi mã đã chạy trước tuần này hoặc đã có phiếu chụp xong (DA_XONG) được xác nhận đủ sẵn để SX chỉ kiểm từ tuần này trở đi.
+          const existingVerifiedIds = new Set((prev.verifiedFrames ?? []).map((v) => v.id));
+          const backfillVerified: Array<{ styleCode: string; machine: string; groupSize: string; verifiedAt: string; verifiedBy: string; source: 'INSPECTION' | 'SHOT'; note?: string }> = [];
+          for (const d of prev.demands) {
+            if (d.orderCancelled) continue;
+            const target = d.productionDate || d.neededDate || '';
+            if (!target || target >= currentWeekStart) continue;
+            for (const g of d.groupSizes) {
+              if (isDisposed(d.styleCode, g.groupSize)) continue;
+              const fk = verifiedFrameKey(d.styleCode, d.machine, g.groupSize);
+              if (!fk || existingVerifiedIds.has(fk)) continue;
+              existingVerifiedIds.add(fk);
+              backfillVerified.push({
+                styleCode: d.styleCode,
+                machine: d.machine,
+                groupSize: g.groupSize,
+                verifiedAt: g.inspectedAt || formatVnDateFull(target),
+                verifiedBy: g.inspectedBy || 'Đã xác nhận trước tuần này',
+                source: 'INSPECTION',
+              });
+            }
+          }
+          for (const r of prev.requests) {
+            if (r.orderCancelled || r.status !== 'DA_XONG') continue;
+            if (isDisposed(r.styleCode, r.groupSize)) continue;
+            const fk = verifiedFrameKey(r.styleCode, r.machine, r.groupSize);
+            if (!fk || existingVerifiedIds.has(fk)) continue;
+            existingVerifiedIds.add(fk);
+            backfillVerified.push({
+              styleCode: r.styleCode,
+              machine: r.machine,
+              groupSize: r.groupSize,
+              verifiedAt: r.completedAt || formatVnDateFull(r.plannedDate || r.neededDate || currentWeekStart),
+              verifiedBy: r.completedBy || 'Đã chụp trước tuần này',
+              source: 'SHOT',
+            });
+          }
+          const nextVerifiedFrames =
+            backfillVerified.length > 0 ? upsertVerifiedFrames(prev.verifiedFrames, backfillVerified) : prev.verifiedFrames;
+          const verifiedById = new Map((nextVerifiedFrames ?? []).map((v) => [v.id, v]));
+
           const applyVerifiedReorder = (inc: DemandOrder, gs: GroupSizeDemand): GroupSizeDemand => {
             if (gs.inspectionStatus !== 'CHUA_KIEM') return gs;
             if (isGroupSizeWaitingShoot(inc, gs, openShootKeys)) return gs;
-            const dKey = `${styleKey(inc.styleCode)}|${String(gs.groupSize || '').trim().normalize('NFC').toUpperCase()}`;
-            if (disposedKeys.has(dKey)) return gs;
+            if (isDisposed(inc.styleCode, gs.groupSize)) return gs;
             const fk = verifiedFrameKey(inc.styleCode, inc.machine, gs.groupSize);
             const vf = fk ? verifiedById.get(fk) : undefined;
             if (!vf) return gs;
@@ -672,8 +715,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               inspectedBy: vf.verifiedBy,
               inspectionNote:
                 vf.source === 'SHOT'
-                  ? 'Đã chụp xong trước đó (reorder) — tự động báo đủ khung.'
-                  : 'Đã kiểm kho đạt trước đó (reorder) — tự động báo đủ khung.',
+                  ? 'Đã chụp xong trước đó — tự động báo đủ khung.'
+                  : 'Đã xác nhận đủ trước đó — tự động báo đủ khung.',
               awaitingFinalConfirm: false,
             };
           };
@@ -822,6 +865,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             days: refreshRollingDays(prev.days),
             demands: [...mergedIncoming, ...preservedOther],
             requests: finalReqs,
+            verifiedFrames: nextVerifiedFrames,
           };
         });
 
