@@ -226,8 +226,11 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     ).sort();
     if (seasons.length === 0) return null;
     return (
-      <span className="rounded-md border border-ink-border bg-ink-paper px-1.5 py-0.5 text-xs font-medium text-ink-charcoal">
-        Mùa {seasons.join(', ')}
+      <span
+        title={`Mùa ${seasons.join(', ')}`}
+        className="whitespace-nowrap rounded-md border border-ink-border bg-ink-paper px-1.5 py-0.5 text-xs font-medium text-ink-charcoal"
+      >
+        {seasons.join(', ')}
       </span>
     );
   };
@@ -1512,9 +1515,9 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
             <div className="hidden md:block">
               <table className="w-full table-fixed border-collapse text-left text-xs lg:text-sm">
                 <colgroup>
-                  <col className="w-[28%]" />
-                  <col className="w-[46%]" />
-                  <col className="w-[26%]" />
+                  <col className="w-[36%]" />
+                  <col className="w-[40%]" />
+                  <col className="w-[24%]" />
                 </colgroup>
                 <thead>
                   <tr className="border-b border-ink-border bg-ink-paper text-xs font-medium text-slate-700">
