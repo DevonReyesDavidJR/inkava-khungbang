@@ -173,7 +173,7 @@
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
@@ -184,7 +184,7 @@
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
@@ -197,16 +197,17 @@
   }
 }
 
+/* Dùng backwards (không giữ transform sau khi xong animation) để không tạo containing block làm lệch modal position:fixed bên trong. */
 .ink-panel-in {
-  animation: ink-panel-enter 240ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: ink-panel-enter 240ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
 }
 
 .ink-modal-in {
-  animation: ink-modal-enter 220ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: ink-modal-enter 220ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
 }
 
 .ink-backdrop-in {
-  animation: ink-backdrop-enter 180ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: ink-backdrop-enter 180ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
 }
 
 /* Active warning beacon (only rendered when overload > 0) */

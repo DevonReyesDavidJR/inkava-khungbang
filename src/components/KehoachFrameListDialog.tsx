@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { FileXls, X } from '@phosphor-icons/react';
 import { useFocusTrap } from '../motion/motionTokens';
 import { fetchKhungByRef, findKehoachAssignmentsForStyle, type KehoachFrameDetail, formatKehoachSizeSummary, getKehoachAssignedTechnologies, getPlannedKehoachFrameLists, KEHOACH_FRAME_COLUMNS, type KehoachKhungResponse } from '../services/kehoachApi';
@@ -161,8 +162,11 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
     }
   };
 
-  return (
-    <div className="ink-backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 sm:items-center sm:p-4">
+  const dialog = (
+    <div
+      className="ink-backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 sm:items-center sm:p-4"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
       <div
         ref={dialogRef}
         role="dialog"
@@ -174,7 +178,14 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
           <h2 id={titleId} className="min-w-0 flex-1 break-words text-base font-semibold text-ink-charcoal">
             Danh sách khung mã <span className="tabular-nums">{styleCode}</span>
           </h2>
-          <button type="button" aria-label="Đóng danh sách khung" onClick={onClose} className="order-last rounded-lg p-2 text-ink-muted hover:bg-ink-well hover:text-ink-charcoal">
+          <button
+            type="button"
+            aria-label="Đóng danh sách khung (Esc)"
+            title="Đóng (Esc)"
+            onClick={onClose}
+            className="order-last inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-ink-muted hover:bg-ink-well hover:text-ink-charcoal"
+          >
+            <kbd className="hidden rounded border border-ink-border bg-ink-paper px-1.5 py-0.5 text-[11px] font-medium text-ink-muted sm:inline-block">Esc</kbd>
             <X size={18} aria-hidden="true" />
           </button>
           {planConfirmed && lists.length > 0 && (
@@ -323,4 +334,6 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog;
 }

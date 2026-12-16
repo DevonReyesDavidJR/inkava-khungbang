@@ -94,9 +94,9 @@ export function useFocusTrap(
       }
     };
 
-    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
       if (previousFocus && typeof previousFocus.focus === 'function') {
         previousFocus.focus({ preventScroll: true });
       }
