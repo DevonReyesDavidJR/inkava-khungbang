@@ -220,6 +220,18 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     );
   };
 
+  const renderSeasonBadge = (group: StyleRequestGroup) => {
+    const seasons = Array.from(
+      new Set(group.requests.map((r) => r.kehoachSeason?.trim()).filter((s): s is string => Boolean(s)))
+    ).sort();
+    if (seasons.length === 0) return null;
+    return (
+      <span className="rounded-md border border-ink-border bg-ink-paper px-1.5 py-0.5 text-xs font-medium text-ink-charcoal">
+        Mùa {seasons.join(', ')}
+      </span>
+    );
+  };
+
   /** Hiển thị người và thời gian xác nhận (đã xong hoặc xác nhận tạm) trên thẻ, bảng và popup duyệt. */
   const renderConfirmationMeta = (group: StyleRequestGroup) => {
     const doneReqs = group.requests.filter((r) => r.status === 'DA_XONG' && (r.completedBy || r.completedAt));
@@ -1351,6 +1363,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                           <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
                             {g.machineTech}
                           </span>
+                          {renderSeasonBadge(g)}
                           {(styleTechMap.get(g.styleCode)?.size ?? 0) > 1 && (
                             <span className="rounded-md bg-ink-cobalt-soft px-2 py-0.5 text-xs font-medium text-ink-cobalt">
                               Đa công nghệ: {Array.from(styleTechMap.get(g.styleCode) ?? []).join(' + ')}
@@ -1558,6 +1571,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                               <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-700">
                                 {g.machineTech}
                               </span>
+                              {renderSeasonBadge(g)}
                               {(styleTechMap.get(g.styleCode)?.size ?? 0) > 1 && (
                                 <span
                                   title={`Mã ${g.styleCode} có ${styleTechMap.get(g.styleCode)?.size} công nghệ in: ${Array.from(styleTechMap.get(g.styleCode) ?? []).join(', ')}`}
@@ -1800,6 +1814,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                   <span className="rounded-md bg-ink-cobalt-soft px-2 py-0.5 text-xs font-medium text-ink-cobalt">
                     {confirmingGroup.machineTech}
                   </span>
+                  {renderSeasonBadge(confirmingGroup)}
                 </h2>
                 <p className="mt-0.5 truncate text-xs text-ink-muted">
                   {confirmingGroup.customer} · {confirmingGroup.machines.join(', ')} · Tổng{' '}

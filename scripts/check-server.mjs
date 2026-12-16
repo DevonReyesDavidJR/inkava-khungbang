@@ -12,6 +12,7 @@ import { assertSharePointUrl } from '../server/sharepoint.mjs';
 const PORT = 18000 + Math.floor(Math.random() * 1000);
 const BASE = `http://127.0.0.1:${PORT}/api/v1/screen-ops`;
 const ADMIN_PASS = 'TestAdmin123!';
+const EXT_KEY = 'ext-confirm-secret-test-key';
 let tmpDir;
 let proc;
 let adminToken;
@@ -38,6 +39,7 @@ before(async () => {
       DATA_DIR: tmpDir,
       INITIAL_ADMIN_USER: 'admin_test',
       INITIAL_ADMIN_PASS: ADMIN_PASS,
+      EXTERNAL_API_KEY: EXT_KEY,
       SHAREPOINT_PHONG_BANG_URL: '',
       SHAREPOINT_MAU_URL: '',
     },
@@ -179,4 +181,121 @@ test('lưu dữ liệu 6 tháng (180 ngày), khử trùng api-sync-log và chặ
     body: { source: 'phong-bang', url: 'https://evil.example.com/file.xlsx' },
   });
   assert.equal(badLink.status, 400);
+});
+
+test('GET /public/confirmations xác thực bằng X-Api-Key và lọc đúng dữ liệu xác nhận khung', async () => {
+  // Chưa có key -> 401
+  const noAuth = await api('/public/confirmations');
+  assert.equal(noAuth.status, 401);
+
+  // Sai key -> 401
+  const badKeyRes = await fetch(`${BASE}/public/confirmations`, { headers: { 'X-Api-Key': 'wrong-key' } });
+  assert.equal(badKeyRes.status, 401);
+
+  // Ghi 2 phiếu mẫu (1 đã xong, 1 chưa xong) + 1 demand kiểm kho
+  const cur = await api('/state', { token: adminToken });
+  const put = await api('/state', {
+    method: 'PUT',
+    token: adminToken,
+    body: {
+      baseVersion: cur.json.version,
+      state: {
+        ...cur.json.state,
+        requests: [
+          {
+            id: 'REQ-DONE-1',
+            styleCode: '12557',
+            customer: 'ARENA · SS27',
+            kehoachSeason: 'SS27',
+            poNumber: 'PO 05OWSS27',
+            machine: 'K3 (K3-04)',
+            artworkCode: 'AW+ILP',
+            groupSize: '131K_DB2C_AW+ILP',
+            framesCount: 1,
+            neededDate: '2026-12-16',
+            plannedDate: '2026-12-16',
+            status: 'DA_XONG',
+            completedBy: 'Admin (@admin_test)',
+            completedAt: '16/12/2026 09:00',
+            kehoachColorDays: { '708': '2026-12-16' },
+            selectedLayers: ['Màu 708'],
+            urgent: false,
+            type: 'SAN_XUAT',
+            artworkLocked: true,
+          },
+          {
+            id: 'REQ-OPEN-2',
+            styleCode: '12327',
+            customer: 'ARENA · SS27',
+            kehoachSeason: 'SS27',
+            poNumber: 'PO 05OWSS27',
+            machine: 'K3 (K3-01)',
+            artworkCode: 'AW+ILP',
+            groupSize: 'Không có mã khung',
+            kehoachNoFrameCode: true,
+            framesCount: 1,
+            neededDate: '2026-12-16',
+            plannedDate: '2026-12-16',
+            status: 'DA_XEP',
+            kehoachColorDays: { '501': '2026-12-16' },
+            selectedLayers: ['Màu 501'],
+            urgent: false,
+            type: 'SAN_XUAT',
+            artworkLocked: true,
+          },
+        ],
+        demands: [
+          {
+            id: 'DEM-1',
+            styleCode: '12557',
+            poNumber: 'SS27',
+            customer: 'ARENA',
+            artworkCode: 'AW+ILP',
+            artworkVersion: 'v1',
+            machine: 'K3',
+            productionDate: '2026-12-16',
+            neededDate: '2026-12-15',
+            type: 'SAN_XUAT',
+            groupSizes: [
+              {
+                id: 'GS-1',
+                groupSize: '131K_DB2C_AW+ILP',
+                framesRequired: 1,
+                framesToPrep: 0,
+                inspectionStatus: 'DU_KHUNG',
+                inspectedBy: 'SX (@sx1)',
+                inspectedAt: '16/12/2026 08:30',
+              },
+            ],
+          },
+        ],
+      },
+    },
+  });
+  assert.equal(put.status, 200);
+
+  const okRes = await fetch(`${BASE}/public/confirmations?confirmed=1`, {
+    headers: { 'X-Api-Key': EXT_KEY },
+  });
+  assert.equal(okRes.status, 200);
+  const data = await okRes.json();
+  assert.equal(data.ok, true);
+  assert.equal(data.count, 1);
+  assert.equal(data.confirmedCount, 1);
+  assert.equal(data.summary.stylesCount, 1);
+  assert.equal(data.styles[0].ref, '12557');
+  assert.equal(data.styles[0].confirmedAll, true);
+  assert.equal(data.styles[0].requests[0].frames.length, 1);
+  assert.equal(data.styles[0].requests[0].frames[0].confirmed, true);
+  assert.equal(data.styles[0].demands.length, 1);
+  assert.equal(data.items[0].ref, '12557');
+  assert.equal(data.items[0].frameCode, '131K_DB2C_AW+ILP');
+  assert.equal(data.items[0].confirmed, true);
+  assert.equal(data.items[0].confirmedBy, 'Admin (@admin_test)');
+  assert.equal(data.items[0].confirmedAt, '16/12/2026 09:00');
+  assert.equal(data.inspections.length, 1);
+  assert.equal(data.inspections[0].ready, true);
+  assert.equal(data.inspections[0].inspectedBy, 'SX (@sx1)');
+  assert.ok(Array.isArray(data.disposals));
+  assert.ok(Array.isArray(data.system.days));
 });

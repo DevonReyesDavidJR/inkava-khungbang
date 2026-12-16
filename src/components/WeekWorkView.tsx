@@ -58,8 +58,8 @@ export function WeekWorkView({ onNavigate }: Props) {
   const items = useMemo(() => {
     type FrameAcc = { soKhung: number; groups: Map<string, { sizes: Set<string>; frames: number; unknown: number; prints: Set<string> }>; seen: Set<string>; fallback: boolean };
     type SetAcc = { printId: number | null; print: string; season: string; techKey: string; colors: Set<string>; codes: Map<string, { nhom: string; soKhung: number | null; unknownPrints: number }>; days: Set<string>; mach: Set<string> };
-    type Acc = Omit<WeekItem, 'frameList' | 'groupTotals' | 'groupSizes' | 'machines' | 'models' | 'colorSets'> & {
-      codes: Map<string, FrameAcc>; mach: Set<string>; mods: Map<string, { note?: string | null; name: string | null }>;
+    type Acc = Omit<WeekItem, 'frameList' | 'groupTotals' | 'groupSizes' | 'machines' | 'models' | 'colorSets' | 'seasons'> & {
+      codes: Map<string, FrameAcc>; mach: Set<string>; seasonsSet: Set<string>; mods: Map<string, { note?: string | null; name: string | null }>;
       sets: Map<string, SetAcc>; looseFrames: number;
     };
     // Một màu một bộ khung (TLKT): hình in khác số nhưng cùng màu tính là một bộ.
@@ -71,9 +71,10 @@ export function WeekWorkView({ onNavigate }: Props) {
       const key = `${refKey(a.ref)}|${refKey(tech)}`;
       const cur = map.get(key) ?? {
         key, ref: a.ref, customer: a.customer, tech, frames: 0,
-        need: null, firstDay: a.day, codes: new Map<string, FrameAcc>(), mach: new Set<string>(), mods: new Map<string, { note?: string | null; name: string | null }>(),
+        need: null, firstDay: a.day, codes: new Map<string, FrameAcc>(), mach: new Set<string>(), seasonsSet: new Set<string>(), mods: new Map<string, { note?: string | null; name: string | null }>(),
         sets: new Map<string, SetAcc>(), looseFrames: 0,
       };
+      if (a.season?.trim()) cur.seasonsSet.add(a.season.trim());
       for (const m of a.models ?? []) {
         const prev = cur.mods.get(m.model);
         cur.mods.set(m.model, { name: prev?.name || m.name, note: prev?.note || m.note });
@@ -121,7 +122,7 @@ export function WeekWorkView({ onNavigate }: Props) {
     const toGroup = (nhom: string, g: { sizes: Set<string>; frames: number; unknown: number; prints: Set<string> }): WeekGroup => ({
       nhom, sizes: sortSizesNaturally(Array.from(g.sizes)), frames: g.frames, unknownPrints: g.unknown, prints: Array.from(g.prints),
     });
-    return Array.from(map.values()).map(({ codes, mach, mods, sets, looseFrames, ...rest }) => {
+    return Array.from(map.values()).map(({ codes, mach, seasonsSet, mods, sets, looseFrames, ...rest }) => {
       const colorSets: WeekColorSet[] = Array.from(sets.values()).map((s) => {
         const codeList = Array.from(s.codes.entries()).sort(([x], [y]) => x.localeCompare(y)).map(([code, v]) => ({ code, ...v }));
         return {
@@ -150,6 +151,7 @@ export function WeekWorkView({ onNavigate }: Props) {
       const groupTotals = Array.from(totals.entries()).map(([n, g]) => toGroup(n, g)).sort((x, y) => x.nhom.localeCompare(y.nhom, 'vi', { numeric: true }));
       return {
         ...rest, frameList, groupTotals,
+        seasons: Array.from(seasonsSet).sort(),
         groupSizes: groupTotals.map((g) => g.nhom).filter((n) => n !== 'Chưa rõ nhóm size'),
         machines: Array.from(mach).sort((x, y) => x.localeCompare(y, 'vi', { numeric: true })),
         models: Array.from(mods.entries()).sort(([x], [y]) => x.localeCompare(y)).map(([model, v]) => ({ model, ...v })),
@@ -490,7 +492,14 @@ export function WeekWorkView({ onNavigate }: Props) {
                         >
                           <span className="flex w-full items-start gap-2">
                             <span className="min-w-0 flex-1">
-                              <span className="block break-all text-sm font-semibold text-ink-charcoal">{r.ref}</span>
+                              <span className="flex flex-wrap items-center gap-1.5">
+                                <span className="break-all text-sm font-semibold text-ink-charcoal">{r.ref}</span>
+                                {r.seasons.length > 0 && (
+                                  <span className="rounded-md border border-ink-border bg-ink-paper px-1.5 py-0.5 text-[11px] font-medium text-ink-charcoal">
+                                    {r.seasons.join(', ')}
+                                  </span>
+                                )}
+                              </span>
                               <span className="mt-0.5 block truncate text-xs text-ink-muted">
                                 {r.tech} · {r.frames > 0 ? `${r.frames} khung` : 'chưa rõ số khung'}{sizeSummary ? ` · ${sizeSummary}` : ''}
                               </span>

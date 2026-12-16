@@ -585,6 +585,20 @@ function authenticateRequest(req) {
   return account;
 }
 
+function authenticateExternalApi(req) {
+  const expected = String(process.env.EXTERNAL_API_KEY || '').trim();
+  const headerKey = String(req.headers['x-api-key'] || '').trim();
+  const bearer = getBearerToken(req) || '';
+  const provided = headerKey || bearer;
+  if (expected && provided) {
+    const a = crypto.createHash('sha256').update(provided).digest();
+    const b = crypto.createHash('sha256').update(expected).digest();
+    if (crypto.timingSafeEqual(a, b)) return { kind: 'api-key' };
+  }
+  const user = authenticateRequest(req);
+  return user ? { kind: 'user', user } : null;
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
@@ -890,6 +904,334 @@ const server = http.createServer(async (req, res) => {
         .prepare('SELECT id, source, ref_code, season, sync_run, item_count, imported_by, synced_at FROM api_sync_records ORDER BY rowid DESC LIMIT 100')
         .all();
       return sendJson(res, 200, { ok: true, records: rows });
+    }
+
+    // External integration API: trả toàn bộ thông tin hệ thống chi tiết theo từng mã hàng (chụp khung, từng khung chi tiết, kiểm kho, hủy khung, khung rập, Phòng Bảng).
+    // Xác thực bằng header X-Api-Key (EXTERNAL_API_KEY) hoặc Bearer token đăng nhập.
+    if (route === '/public/confirmations' && method === 'GET') {
+      const auth = authenticateExternalApi(req);
+      if (!auth) {
+        return sendJson(res, 401, { ok: false, error: 'Thiếu hoặc sai X-Api-Key / Bearer token.' });
+      }
+
+      const refFilter = (url.searchParams.get('ref') || '').trim().toLowerCase();
+      const frameFilter = (url.searchParams.get('frameCode') || '').trim().toLowerCase();
+      const techFilter = (url.searchParams.get('tech') || url.searchParams.get('machine') || '').trim().toLowerCase();
+      const statusFilter = (url.searchParams.get('status') || '').trim().toUpperCase();
+      const confirmedParam = (url.searchParams.get('confirmed') || '').trim().toLowerCase();
+      const fromIso = (url.searchParams.get('from') || '').trim();
+      const toIso = (url.searchParams.get('to') || '').trim();
+      const isoRe = /^\d{4}-\d{2}-\d{2}$/;
+      if ((fromIso && !isoRe.test(fromIso)) || (toIso && !isoRe.test(toIso))) {
+        return sendJson(res, 400, { ok: false, error: 'Tham số from/to phải có dạng YYYY-MM-DD.' });
+      }
+
+      const normRef = (val) => String(val || '').trim().normalize('NFC').toUpperCase();
+      const appStateSnapshot = getAppState();
+      const registerFrames = Array.isArray(appStateSnapshot.state?.registerFrames) ? appStateSnapshot.state.registerFrames : [];
+      const registerByRef = new Map(registerFrames.map((rf) => [normRef(rf.ref || rf.id), rf]));
+
+      if (!cachedScreenRoomPlan) {
+        const plan = db.prepare('SELECT file_name, synced_at, rows_by_ref_json FROM screen_room_plan WHERE id = 1').get();
+        cachedScreenRoomPlan = plan
+          ? { fileName: plan.file_name, syncedAt: plan.synced_at, rowsByRef: JSON.parse(plan.rows_by_ref_json) }
+          : { fileName: null, syncedAt: null, rowsByRef: {} };
+      }
+
+      const reqRows = refFilter
+        ? db.prepare('SELECT payload_json, updated_at FROM prep_requests_records WHERE lower(style_code) = ? ORDER BY needed_date ASC, id ASC').all(refFilter)
+        : db.prepare('SELECT payload_json, updated_at FROM prep_requests_records ORDER BY needed_date ASC, id ASC').all();
+
+      const items = [];
+      for (const row of reqRows) {
+        let r;
+        try {
+          r = JSON.parse(row.payload_json);
+        } catch {
+          continue;
+        }
+        if (frameFilter && String(r.groupSize || '').trim().toLowerCase() !== frameFilter) continue;
+        if (techFilter && !String(r.machine || '').toLowerCase().includes(techFilter)) continue;
+        if (statusFilter && statusFilter !== 'ALL' && String(r.status || '').toUpperCase() !== statusFilter) continue;
+        const confirmed = r.status === 'DA_XONG';
+        if (confirmedParam === '1' || confirmedParam === 'true') {
+          if (!confirmed) continue;
+        } else if (confirmedParam === '0' || confirmedParam === 'false') {
+          if (confirmed) continue;
+        }
+        const refDay = r.plannedDate || r.neededDate || String(row.updated_at || '').slice(0, 10);
+        if (fromIso && refDay && refDay < fromIso) continue;
+        if (toIso && refDay && refDay > toIso) continue;
+
+        const framesTotal = Number(r.framesCount || 0);
+        const confirmedIndices = confirmed
+          ? Array.from({ length: framesTotal }, (_, i) => i)
+          : Array.isArray(r.completedFrameIndices)
+            ? r.completedFrameIndices
+            : [];
+        const doneSet = new Set(confirmedIndices);
+        const layers = Array.isArray(r.selectedLayers) ? r.selectedLayers : [];
+        const keys = Array.isArray(r.frameApprovalKeys) ? r.frameApprovalKeys : [];
+        const frameDetails = Array.from({ length: Math.max(framesTotal, layers.length) }, (_, idx) => ({
+          index: idx,
+          label: layers[idx] || `Khung #${idx + 1}`,
+          approvalKey: keys[idx] || null,
+          confirmed: doneSet.has(idx),
+        }));
+
+        items.push({
+          id: r.id,
+          demandOrderId: r.demandOrderId || null,
+          groupSizeId: r.groupSizeId || null,
+          ref: r.styleCode,
+          customer: r.customer || '',
+          season: r.kehoachSeason || null,
+          poNumber: r.poNumber || '',
+          machine: r.machine || '',
+          artworkCode: r.artworkCode || '',
+          frameCode: r.kehoachNoFrameCode ? null : (r.groupSize || null),
+          noFrameCode: Boolean(r.kehoachNoFrameCode),
+          nhomSize: r.nhomSize || [],
+          sizes: r.sizes || [],
+          theoNhomSize: Boolean(r.theoNhomSize),
+          type: r.type || 'SAN_XUAT',
+          status: r.status || 'CHO_XEP',
+          confirmed,
+          urgent: Boolean(r.urgent),
+          late: Boolean(r.kehoachLate),
+          artworkLocked: Boolean(r.artworkLocked),
+          orderCancelled: Boolean(r.orderCancelled),
+          framesTotal,
+          framesConfirmed: confirmedIndices.length,
+          confirmedFrameIndices: confirmedIndices,
+          frames: frameDetails,
+          colors: Object.keys(r.kehoachColorDays || {}),
+          colorDays: r.kehoachColorDays || {},
+          productionDate: r.productionDate || null,
+          neededDate: r.neededDate || null,
+          neededTime: r.neededTime || null,
+          plannedDate: r.plannedDate || null,
+          plannedShift: r.plannedShift || null,
+          createdBy: r.createdBy || null,
+          createdAt: r.createdAt || null,
+          confirmedBy: r.completedBy || null,
+          confirmedAt: r.completedAt || null,
+          partialBy: r.partialUpdatedBy || null,
+          partialAt: r.partialUpdatedAt || null,
+          partialNote: r.partialNote || null,
+          editedBy: r.screenEditedBy || null,
+          editedAt: r.screenEditedAt || null,
+          note: r.note || null,
+          updatedAt: row.updated_at,
+        });
+      }
+
+      const demRows = refFilter
+        ? db.prepare('SELECT payload_json, updated_at FROM demands_records WHERE lower(style_code) = ?').all(refFilter)
+        : db.prepare('SELECT payload_json, updated_at FROM demands_records').all();
+      const demandsList = [];
+      const inspections = [];
+      for (const row of demRows) {
+        let d;
+        try {
+          d = JSON.parse(row.payload_json);
+        } catch {
+          continue;
+        }
+        if (techFilter && !String(d.machine || '').toLowerCase().includes(techFilter)) continue;
+        const refDay = d.productionDate || d.neededDate || String(row.updated_at || '').slice(0, 10);
+        if (fromIso && refDay && refDay < fromIso) continue;
+        if (toIso && refDay && refDay > toIso) continue;
+        const matchedGs = (d.groupSizes || []).filter(
+          (g) => !frameFilter || String(g.groupSize || '').trim().toLowerCase() === frameFilter
+        );
+        if (frameFilter && matchedGs.length === 0) continue;
+        demandsList.push({
+          id: d.id,
+          ref: d.styleCode,
+          poNumber: d.poNumber || '',
+          customer: d.customer || '',
+          artworkCode: d.artworkCode || '',
+          artworkVersion: d.artworkVersion || '',
+          artworkLocked: Boolean(d.artworkLocked),
+          artworkLockDate: d.artworkLockDate || null,
+          machine: d.machine || '',
+          parallelMachines: Boolean(d.parallelMachines),
+          productionDate: d.productionDate || null,
+          productionTime: d.productionTime || null,
+          neededDate: d.neededDate || null,
+          quantity: d.quantity ?? null,
+          type: d.type || 'SAN_XUAT',
+          orderCancelled: Boolean(d.orderCancelled),
+          groupSizes: matchedGs.map((g) => ({
+            id: g.id,
+            frameCode: g.groupSize,
+            framesRequired: Number(g.framesRequired || 0),
+            framesToPrep: Number(g.framesToPrep || 0),
+            colorLayers: g.colorLayers || [],
+            inspectionStatus: g.inspectionStatus,
+            ready: g.inspectionStatus === 'DU_KHUNG',
+            awaitingFinalConfirm: Boolean(g.awaitingFinalConfirm),
+            inspectedBy: g.inspectedBy || null,
+            inspectedAt: g.inspectedAt || null,
+            inspectionNote: g.inspectionNote || null,
+            nhomSize: g.nhomSize || [],
+            sizes: g.sizes || [],
+            theoNhomSize: Boolean(g.theoNhomSize),
+          })),
+          updatedAt: row.updated_at,
+        });
+        for (const g of matchedGs) {
+          inspections.push({
+            demandId: d.id,
+            groupSizeId: g.id,
+            ref: d.styleCode,
+            customer: d.customer || '',
+            machine: d.machine || '',
+            frameCode: g.groupSize,
+            inspectionStatus: g.inspectionStatus,
+            ready: g.inspectionStatus === 'DU_KHUNG',
+            framesRequired: Number(g.framesRequired || 0),
+            framesToPrep: Number(g.framesToPrep || 0),
+            inspectedBy: g.inspectedBy || null,
+            inspectedAt: g.inspectedAt || null,
+            inspectionNote: g.inspectionNote || null,
+            updatedAt: row.updated_at,
+          });
+        }
+      }
+
+      const dispRows = refFilter
+        ? db.prepare('SELECT payload_json, updated_at FROM disposal_records WHERE lower(style_code) = ?').all(refFilter)
+        : db.prepare('SELECT payload_json, updated_at FROM disposal_records').all();
+      const disposalsList = [];
+      for (const row of dispRows) {
+        let disp;
+        try {
+          disp = JSON.parse(row.payload_json);
+        } catch {
+          continue;
+        }
+        if (frameFilter && String(disp.groupSize || '').trim().toLowerCase() !== frameFilter) continue;
+        if (techFilter && !String(disp.machineTech || '').toLowerCase().includes(techFilter)) continue;
+        disposalsList.push({
+          id: disp.id,
+          ref: disp.styleCode,
+          customer: disp.customer || '',
+          artworkCode: disp.artworkCode || '',
+          frameCode: disp.groupSize || '',
+          colorLayer: disp.colorLayer || '',
+          machineTech: disp.machineTech || null,
+          frameSize: disp.frameSize || null,
+          framesCount: disp.framesCount ?? null,
+          condition: disp.condition,
+          reason: disp.reason || '',
+          status: disp.status,
+          requestedBy: disp.requestedBy || null,
+          requestedAt: disp.requestedAt || null,
+          approvedBy: disp.approvedBy || null,
+          approvedAt: disp.approvedAt || null,
+          okDecision: disp.okDecision || null,
+          keepUntilDate: disp.keepUntilDate || null,
+          approvalNote: disp.approvalNote || null,
+          executedBy: disp.executedBy || null,
+          executedAt: disp.executedAt || null,
+          executionNote: disp.executionNote || null,
+          updatedAt: row.updated_at,
+        });
+      }
+
+      // Gom toàn bộ dữ liệu chi tiết theo từng mã hàng (ref)
+      const stylesMap = new Map();
+      const ensureStyle = (refRaw, customer = '') => {
+        const key = normRef(refRaw);
+        let entry = stylesMap.get(key);
+        if (!entry) {
+          const rf = registerByRef.get(key) || null;
+          const srpRows = Object.hasOwn(cachedScreenRoomPlan.rowsByRef, key) ? cachedScreenRoomPlan.rowsByRef[key] : [];
+          entry = {
+            ref: String(refRaw || key).trim(),
+            customer,
+            seasons: [],
+            machines: [],
+            framesTotal: 0,
+            framesConfirmed: 0,
+            confirmedAll: false,
+            registerFrame: rf
+              ? { status: rf.status, sharedWith: rf.sharedWith || null, updatedBy: rf.updatedBy || null, updatedAt: rf.updatedAt || null }
+              : null,
+            requests: [],
+            demands: [],
+            disposals: [],
+            screenRoomPlan: srpRows,
+          };
+          stylesMap.set(key, entry);
+        } else if (!entry.customer && customer) {
+          entry.customer = customer;
+        }
+        return entry;
+      };
+
+      for (const it of items) {
+        const s = ensureStyle(it.ref, it.customer);
+        s.requests.push(it);
+        if (it.season && !s.seasons.includes(it.season)) s.seasons.push(it.season);
+        if (it.machine && !s.machines.includes(it.machine)) s.machines.push(it.machine);
+        if (!it.orderCancelled) {
+          s.framesTotal += it.framesTotal;
+          s.framesConfirmed += it.framesConfirmed;
+        }
+      }
+      for (const d of demandsList) {
+        const s = ensureStyle(d.ref, d.customer);
+        s.demands.push(d);
+        if (d.machine && !s.machines.includes(d.machine)) s.machines.push(d.machine);
+      }
+      for (const disp of disposalsList) {
+        const s = ensureStyle(disp.ref, disp.customer);
+        s.disposals.push(disp);
+      }
+
+      const styles = Array.from(stylesMap.values())
+        .map((s) => ({
+          ...s,
+          seasons: s.seasons.sort(),
+          confirmedAll: s.requests.some((r) => !r.orderCancelled) && s.requests.filter((r) => !r.orderCancelled).every((r) => r.confirmed),
+        }))
+        .sort((a, b) => a.ref.localeCompare(b.ref, 'vi', { numeric: true }));
+
+      const shortageAlerts = Array.isArray(appStateSnapshot.state?.shortageAlerts) ? appStateSnapshot.state.shortageAlerts : [];
+
+      return sendJson(res, 200, {
+        ok: true,
+        generatedAt: new Date().toISOString(),
+        stateVersion: appStateSnapshot.version,
+        stateUpdatedAt: appStateSnapshot.updatedAt,
+        count: items.length,
+        confirmedCount: items.filter((it) => it.confirmed).length,
+        summary: {
+          stylesCount: styles.length,
+          requestsTotal: items.length,
+          requestsConfirmed: items.filter((it) => it.confirmed).length,
+          demandsTotal: demandsList.length,
+          inspectionsTotal: inspections.length,
+          disposalsTotal: disposalsList.length,
+          shortageAlertsOpen: shortageAlerts.filter((a) => a.status === 'OPEN').length,
+        },
+        system: {
+          settings: appStateSnapshot.state?.settings || null,
+          days: appStateSnapshot.state?.days || [],
+          shortageAlerts,
+          screenRoomPlanMeta: {
+            sourceName: cachedScreenRoomPlan.fileName,
+            syncedAt: cachedScreenRoomPlan.syncedAt,
+          },
+        },
+        styles,
+        items,
+        inspections,
+        disposals: disposalsList,
+      });
     }
 
     // Export database records by date range (?from=YYYY-MM-DD&to=YYYY-MM-DD)

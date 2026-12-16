@@ -40,6 +40,7 @@ export interface WeekItem {
   key: string;
   ref: string;
   customer: string;
+  seasons: string[];
   tech: string;
   frames: number;
   frameList: WeekFrame[];
@@ -87,7 +88,10 @@ export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
         <header className="flex items-start gap-3 border-b border-ink-border px-4 py-3">
           <div className="min-w-0 flex-1">
             <h2 id={titleId} className="break-all tabular-nums text-base font-semibold text-ink-charcoal">{item.ref}</h2>
-            <p className="text-xs text-ink-muted">{item.customer} · {item.tech}</p>
+            <p className="text-xs text-ink-muted">
+              {item.customer} · {item.tech}
+              {item.seasons.length > 0 ? ` · Mùa ${item.seasons.join(', ')}` : ''}
+            </p>
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
               {badge}
               <span className="text-xs text-ink-charcoal">
