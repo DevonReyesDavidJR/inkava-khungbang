@@ -196,16 +196,19 @@ export function getMachineTechnology(machine?: string | null): string {
   return getMachineTechnologies(machine)[0];
 }
 
-export function buildRollingDays(startIso: string, count = 6): DayCapacityConfig[] {
+export function buildRollingDays(refIso: string, count = 6): DayCapacityConfig[] {
+  // Hiển thị cố định theo tuần lịch (Thứ 2 -> Thứ 7 của tuần hiện tại), không trượt 7 ngày từ hôm nay.
+  const monday = getWeekMonday(refIso);
+  const tomorrow = addIsoDays(refIso, 1);
   const result: DayCapacityConfig[] = [];
   let offset = 0;
   while (result.length < count) {
-    const date = addIsoDays(startIso, offset);
+    const date = addIsoDays(monday, offset);
     offset += 1;
     const dow = getIsoWeekday(date);
     if (dow === 0) continue; // Nghỉ Chủ Nhật (chỉ xếp T2 -> T7)
     const short = formatVnDateFull(date);
-    const prefix = date === startIso ? 'Hôm nay' : result.length === 1 && offset <= 2 ? 'Ngày mai' : WEEKDAY_LABELS[dow];
+    const prefix = date === refIso ? 'Hôm nay' : date === tomorrow ? 'Ngày mai' : WEEKDAY_LABELS[dow];
     result.push({
       date,
       label: `${prefix} (${short})`,

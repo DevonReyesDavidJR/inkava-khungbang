@@ -33,6 +33,7 @@ import {
   refreshToday,
   TODAY,
   addIsoDays,
+  getWeekMonday,
 } from '../data/seedData';
 import { mergeStates, newRecordId, MAX_AUDIT_LOGS, MAX_NOTIFICATIONS } from '../utils/stateMerge';
 import { registerFrameKey } from '../utils/registerFrame';
@@ -580,7 +581,10 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     kccInFlightRef.current = true;
     setRealtimeSync((prev) => ({ ...prev, loading: true }));
     try {
-      const resp = await fetchKhungCanChup(from, to);
+      // Mặc định đồng bộ trọn tuần hiện tại (Thứ 2 -> Chủ Nhật) để không mất các mã đầu tuần.
+      const weekStart = from ?? getWeekMonday(TODAY);
+      const weekEnd = to ?? addIsoDays(weekStart, 6);
+      const resp = await fetchKhungCanChup(weekStart, weekEnd);
       const assignments = getKehoachScheduledAssignments(resp);
       const syncKey = JSON.stringify([resp.from, resp.to, resp.asOf?.datasetVersion, resp.asOf?.syncRun, assignments]);
       const chuaCount = (resp.items || []).filter((it) => it.chupKhung?.state === 'chua').length;

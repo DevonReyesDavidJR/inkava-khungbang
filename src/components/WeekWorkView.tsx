@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { addIsoDays, TODAY } from '../data/seedData';
+import { addIsoDays, getWeekMonday, TODAY } from '../data/seedData';
 import { extractChecklistFromKhungResponse, fetchKhungByRef, getKehoachTechnology, sortSizesNaturally, type KehoachKhungResponse, type KehoachTechnology } from '../services/kehoachApi';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
 import { PageHeader } from './PageHeader';
@@ -45,7 +45,10 @@ export function WeekWorkView({ onNavigate }: Props) {
       setSyncMsg({ error: true, text: res.error || 'Không đồng bộ được file Phòng Bảng.' });
     }
   };
-  const dates = useMemo(() => Array.from({ length: 7 }, (_, i) => addIsoDays(TODAY, i)), [TODAY]);
+  const dates = useMemo(() => {
+    const mon = getWeekMonday(TODAY);
+    return Array.from({ length: 7 }, (_, i) => addIsoDays(mon, i));
+  }, [TODAY]);
   const [filter, setFilter] = useState<'ALL' | 'TODO'>('TODO');
   const [openBlock, setOpenBlock] = useState<string | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -461,7 +464,7 @@ export function WeekWorkView({ onNavigate }: Props) {
 
         {days.length === 0 ? (
           <p className="rounded-xl border border-dashed border-ink-border px-4 py-8 text-center text-sm text-ink-muted">
-            {rows.length === 0 ? 'Chưa có mã nào trong lịch Kế hoạch 7 ngày tới' : filter === 'TODO' ? 'Tất cả mã trong tuần đã chụp' : 'Không có mã nào'}
+            {rows.length === 0 ? 'Chưa có mã nào trong lịch Kế hoạch tuần này' : filter === 'TODO' ? 'Tất cả mã trong tuần đã chụp' : 'Không có mã nào'}
           </p>
         ) : (
           days.map(([day, list]) => {
