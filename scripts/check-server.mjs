@@ -299,3 +299,86 @@ test('GET /public/confirmations xác thực bằng X-Api-Key và lọc đúng d�
   assert.ok(Array.isArray(data.disposals));
   assert.ok(Array.isArray(data.system.days));
 });
+
+test('GET /public/shot-frames chỉ trả các khung đã chụp (đủ bộ & chụp tạm) kèm chi tiết từng khung', async () => {
+  // Chưa có key -> 401
+  const noAuth = await api('/public/shot-frames');
+  assert.equal(noAuth.status, 401);
+
+  // Thêm 1 phiếu chụp tạm (1/2 khung đã chụp) vào state hiện có
+  const cur = await api('/state', { token: adminToken });
+  const put = await api('/state', {
+    method: 'PUT',
+    token: adminToken,
+    body: {
+      baseVersion: cur.json.version,
+      state: {
+        ...cur.json.state,
+        requests: [
+          ...(cur.json.state.requests || []),
+          {
+            id: 'REQ-PARTIAL-3',
+            styleCode: '310977',
+            customer: 'Decathlon',
+            kehoachSeason: 'SS27',
+            poNumber: 'PO-310977',
+            machine: 'Oval (OV24)',
+            artworkCode: 'OR+NEO',
+            groupSize: '285OV_DB2C_OR+NEO',
+            framesCount: 2,
+            neededDate: '2026-12-16',
+            plannedDate: '2026-12-16',
+            status: 'DA_XEP',
+            completedFrameIndices: [1],
+            partialUpdatedBy: 'Tổ trưởng (@lead1)',
+            partialUpdatedAt: '16/12/2026 10:15',
+            selectedLayers: ['Khung 1 - Lót', 'Khung 2 - Màu trắng'],
+            frameApprovalKeys: ['KEY-1', 'KEY-2'],
+            nhomSize: ['XS->XL'],
+            sizes: ['XS', 'S', 'M', 'L', 'XL'],
+            kehoachColorDays: { '8562352': ['2026-12-16'] },
+            urgent: false,
+            type: 'SAN_XUAT',
+            artworkLocked: true,
+          },
+        ],
+      },
+    },
+  });
+  assert.equal(put.status, 200);
+
+  // Mặc định trả cả khung đã chốt đủ (12557: 1 khung) + khung chụp tạm (310977: chỉ khung #2), bỏ qua 12327 chưa chụp
+  const res = await fetch(`${BASE}/public/shot-frames`, { headers: { 'X-Api-Key': EXT_KEY } });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.summary.totalShotFrames, 2);
+  assert.equal(body.summary.fullSetFrames, 1);
+  assert.equal(body.summary.partialSetFrames, 1);
+  assert.equal(body.frames.length, 2);
+
+  const f1 = body.frames.find((f) => f.ref === '12557');
+  assert.ok(f1);
+  assert.equal(f1.frameCode, '131K_DB2C_AW+ILP');
+  assert.equal(f1.confirmationType, 'FULL');
+  assert.equal(f1.shotBy, 'Admin (@admin_test)');
+  assert.equal(f1.shotAt, '16/12/2026 09:00');
+
+  const f2 = body.frames.find((f) => f.ref === '310977');
+  assert.ok(f2);
+  assert.equal(f2.frameIndex, 1);
+  assert.equal(f2.frameNumber, 2);
+  assert.equal(f2.frameLabel, 'Khung 2 - Màu trắng');
+  assert.equal(f2.approvalKey, 'KEY-2');
+  assert.equal(f2.confirmationType, 'PARTIAL');
+  assert.equal(f2.framesShotInSet, 1);
+  assert.equal(f2.framesTotalInSet, 2);
+  assert.equal(f2.shotBy, 'Tổ trưởng (@lead1)');
+
+  // ?fullOnly=1 chỉ lấy khung của bộ đã chốt xong (DA_XONG)
+  const fullRes = await fetch(`${BASE}/public/shot-frames?fullOnly=1`, { headers: { 'X-Api-Key': EXT_KEY } });
+  assert.equal(fullRes.status, 200);
+  const fullBody = await fullRes.json();
+  assert.equal(fullBody.summary.totalShotFrames, 1);
+  assert.equal(fullBody.frames[0].ref, '12557');
+});

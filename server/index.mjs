@@ -907,6 +907,151 @@ const server = http.createServer(async (req, res) => {
     }
 
     // External integration API: trả toàn bộ thông tin hệ thống chi tiết theo từng mã hàng (chụp khung, từng khung chi tiết, kiểm kho, hủy khung, khung rập, Phòng Bảng).
+    // Public API chỉ trả các khung ĐÃ CHỤP (kèm đầy đủ chi tiết từng khung) cho hệ thống bên ngoài.
+    // Xác thực bằng header X-Api-Key (EXTERNAL_API_KEY) hoặc Bearer token đăng nhập.
+    if (route === '/public/shot-frames' && method === 'GET') {
+      const auth = authenticateExternalApi(req);
+      if (!auth) {
+        return sendJson(res, 401, { ok: false, error: 'Thiếu hoặc sai X-Api-Key / Bearer token.' });
+      }
+
+      const refFilter = (url.searchParams.get('ref') || '').trim().toLowerCase();
+      const frameFilter = (url.searchParams.get('frameCode') || '').trim().toLowerCase();
+      const techFilter = (url.searchParams.get('tech') || url.searchParams.get('machine') || '').trim().toLowerCase();
+      const fullOnlyParam = (url.searchParams.get('fullOnly') || '').trim().toLowerCase();
+      const fullOnly = fullOnlyParam === '1' || fullOnlyParam === 'true';
+      const fromIso = (url.searchParams.get('from') || '').trim();
+      const toIso = (url.searchParams.get('to') || '').trim();
+      const isoRe = /^\d{4}-\d{2}-\d{2}$/;
+      if ((fromIso && !isoRe.test(fromIso)) || (toIso && !isoRe.test(toIso))) {
+        return sendJson(res, 400, { ok: false, error: 'Tham số from/to phải có dạng YYYY-MM-DD.' });
+      }
+
+      const normRef = (val) => String(val || '').trim().normalize('NFC').toUpperCase();
+      const appStateSnapshot = getAppState();
+      const registerFrames = Array.isArray(appStateSnapshot.state?.registerFrames) ? appStateSnapshot.state.registerFrames : [];
+      const registerByRef = new Map(registerFrames.map((rf) => [normRef(rf.ref || rf.id), rf]));
+
+      const reqRows = refFilter
+        ? db.prepare('SELECT payload_json, updated_at FROM prep_requests_records WHERE lower(style_code) = ? ORDER BY needed_date ASC, id ASC').all(refFilter)
+        : db.prepare('SELECT payload_json, updated_at FROM prep_requests_records ORDER BY needed_date ASC, id ASC').all();
+
+      const frames = [];
+      const styleSet = new Set();
+      const requestSet = new Set();
+      let fullSetFrames = 0;
+      let partialSetFrames = 0;
+
+      for (const row of reqRows) {
+        let r;
+        try {
+          r = JSON.parse(row.payload_json);
+        } catch {
+          continue;
+        }
+        if (r.orderCancelled) continue;
+        const isFullDone = r.status === 'DA_XONG';
+        if (fullOnly && !isFullDone) continue;
+
+        const framesTotal = Number(r.framesCount || 0);
+        const layers = Array.isArray(r.selectedLayers) ? r.selectedLayers : [];
+        const keys = Array.isArray(r.frameApprovalKeys) ? r.frameApprovalKeys : [];
+        const totalSlots = Math.max(framesTotal, layers.length);
+
+        const shotIndices = isFullDone
+          ? Array.from({ length: totalSlots }, (_, i) => i)
+          : Array.isArray(r.completedFrameIndices)
+            ? Array.from(new Set(r.completedFrameIndices.filter((i) => Number.isInteger(i) && i >= 0 && i < totalSlots))).sort((a, b) => a - b)
+            : [];
+        if (shotIndices.length === 0) continue;
+
+        if (frameFilter && String(r.groupSize || '').trim().toLowerCase() !== frameFilter) continue;
+        if (techFilter && !String(r.machine || '').toLowerCase().includes(techFilter)) continue;
+
+        const refDay = r.plannedDate || r.neededDate || String(row.updated_at || '').slice(0, 10);
+        if (fromIso && refDay && refDay < fromIso) continue;
+        if (toIso && refDay && refDay > toIso) continue;
+
+        const registerFrame = registerByRef.get(normRef(r.styleCode)) || null;
+        const shotBy = isFullDone ? (r.completedBy || r.partialUpdatedBy || null) : (r.partialUpdatedBy || null);
+        const shotAt = isFullDone ? (r.completedAt || r.partialUpdatedAt || null) : (r.partialUpdatedAt || null);
+        const colors = Object.keys(r.kehoachColorDays || {});
+
+        styleSet.add(normRef(r.styleCode));
+        requestSet.add(r.id);
+
+        for (const idx of shotIndices) {
+          if (isFullDone) fullSetFrames += 1;
+          else partialSetFrames += 1;
+
+          frames.push({
+            frameId: `${r.id}:${idx}`,
+            requestId: r.id,
+            demandOrderId: r.demandOrderId || null,
+            groupSizeId: r.groupSizeId || null,
+            ref: r.styleCode,
+            customer: r.customer || '',
+            season: r.kehoachSeason || null,
+            poNumber: r.poNumber || '',
+            type: r.type || 'SAN_XUAT',
+            machine: r.machine || '',
+            artworkCode: r.artworkCode || '',
+            frameCode: r.kehoachNoFrameCode ? null : (r.groupSize || null),
+            noFrameCode: Boolean(r.kehoachNoFrameCode),
+            frameIndex: idx,
+            frameNumber: idx + 1,
+            frameLabel: layers[idx] || `Khung #${idx + 1}`,
+            approvalKey: keys[idx] || null,
+            framesTotalInSet: framesTotal,
+            framesShotInSet: shotIndices.length,
+            nhomSize: r.nhomSize || [],
+            sizes: r.sizes || [],
+            theoNhomSize: Boolean(r.theoNhomSize),
+            colors,
+            colorDays: r.kehoachColorDays || {},
+            requestStatus: r.status || 'CHO_XEP',
+            confirmationType: isFullDone ? 'FULL' : 'PARTIAL',
+            shotBy,
+            shotAt,
+            plannedDate: r.plannedDate || null,
+            plannedShift: r.plannedShift || null,
+            neededDate: r.neededDate || null,
+            neededTime: r.neededTime || null,
+            productionDate: r.productionDate || null,
+            registerFrame,
+            urgent: Boolean(r.urgent),
+            artworkLocked: Boolean(r.artworkLocked),
+            note: r.note || null,
+            partialNote: r.partialNote || null,
+            editedBy: r.screenEditedBy || null,
+            editedAt: r.screenEditedAt || null,
+            updatedAt: row.updated_at,
+          });
+        }
+      }
+
+      return sendJson(res, 200, {
+        ok: true,
+        generatedAt: new Date().toISOString(),
+        filters: {
+          ref: refFilter || null,
+          frameCode: frameFilter || null,
+          tech: techFilter || null,
+          from: fromIso || null,
+          to: toIso || null,
+          fullOnly,
+        },
+        summary: {
+          totalShotFrames: frames.length,
+          fullSetFrames,
+          partialSetFrames,
+          totalRequests: requestSet.size,
+          totalStyles: styleSet.size,
+        },
+        frames,
+      });
+    }
+
     // Xác thực bằng header X-Api-Key (EXTERNAL_API_KEY) hoặc Bearer token đăng nhập.
     if (route === '/public/confirmations' && method === 'GET') {
       const auth = authenticateExternalApi(req);
