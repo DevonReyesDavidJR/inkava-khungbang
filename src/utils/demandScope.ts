@@ -1,4 +1,4 @@
-import { buildWeekDays, TODAY } from '../data/seedData';
+import { addIsoDays, getWeekMonday, TODAY } from '../data/seedData';
 import type { DemandOrder, PrepRequest } from '../types/khungban';
 
 export const styleKey = (code: string) => code.trim().normalize('NFC').toUpperCase();
@@ -8,17 +8,41 @@ export function countStyles(demands: DemandOrder[]): number {
   return new Set(demands.map((d) => styleKey(d.styleCode))).size;
 }
 
-/** Đầu tuần hiện tại (mốc bắt đầu thu thập kiểm khung). */
-export function getInspectionWeekStart(demands: DemandOrder[]): string {
-  const dates = new Set(demands.filter((d) => !d.orderCancelled).map((d) => d.productionDate || d.neededDate).filter(Boolean));
-  return buildWeekDays(TODAY, dates)[0]?.date ?? TODAY;
+/** Khung tuần hiện tại (Thứ Hai → Chủ Nhật) để gom phạm vi kiểm kho khung. */
+export function getInspectionWeekRange(): { weekStart: string; weekEnd: string } {
+  const weekStart = getWeekMonday(TODAY);
+  return { weekStart, weekEnd: addIsoDays(weekStart, 6) };
 }
 
-/** Lệnh nằm trong phạm vi kiểm khung: chưa hủy và có lịch từ đầu tuần này trở đi (không ngày thì giữ). */
-export function inInspectionScope(d: DemandOrder, weekStart: string): boolean {
+/** Tập mã hàng có lịch sản xuất trên máy trong tuần hiện tại (T2→CN). */
+export function getWeekPlannedStyles(
+  assignments: Array<{ day: string; ref: string }>,
+  weekStart: string,
+  weekEnd: string
+): Set<string> {
+  const set = new Set<string>();
+  for (const a of assignments) {
+    if (a.day >= weekStart && a.day <= weekEnd && a.ref) {
+      set.add(styleKey(a.ref));
+    }
+  }
+  return set;
+}
+
+/** Lệnh nằm trong phạm vi kiểm khung: chưa hủy, lịch trong tuần hiện tại T2→CN, và khớp mã đang có lịch sản xuất trong tuần. */
+export function inInspectionScope(
+  d: DemandOrder,
+  weekStart: string,
+  weekEnd: string,
+  plannedStyles?: Set<string>
+): boolean {
   if (d.orderCancelled) return false;
   const target = d.productionDate || d.neededDate;
-  return !target || target >= weekStart;
+  if (target && (target < weekStart || target > weekEnd)) return false;
+  if (plannedStyles && plannedStyles.size > 0 && d.id.startsWith('KCC-V1:')) {
+    return plannedStyles.has(styleKey(d.styleCode));
+  }
+  return true;
 }
 
 export const isUnchecked = (d: DemandOrder) =>

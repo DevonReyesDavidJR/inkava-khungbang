@@ -1,4 +1,4 @@
-import { countStyles, getInspectionWeekStart, inInspectionScope, isOpenUrgentRequest, isUnchecked, isWaitingRequest } from '../utils/demandScope';
+import { countStyles, getInspectionWeekRange, getWeekPlannedStyles, inInspectionScope, isOpenUrgentRequest, isUnchecked, isWaitingRequest } from '../utils/demandScope';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
@@ -38,6 +38,7 @@ export const Layout: React.FC<LayoutProps> = ({
     disposals,
     shortageAlerts,
     demands,
+    kehoachAssignments,
     notifications,
     markNotificationRead,
     markAllNotificationsRead,
@@ -101,9 +102,10 @@ export const Layout: React.FC<LayoutProps> = ({
     disposals.filter(
       (d) => d.status === 'CHO_DUYET_NG' || d.status === 'CHO_DUYET_OK' || d.status === 'DA_DUYET_CHO_HUY'
     ).length + openShortageCount;
-  const inspectionWeekStart = getInspectionWeekStart(demands);
+  const { weekStart: inspectionWeekStart, weekEnd: inspectionWeekEnd } = getInspectionWeekRange();
+  const weekPlannedStyles = getWeekPlannedStyles(kehoachAssignments, inspectionWeekStart, inspectionWeekEnd);
   const uncheckedCount = countStyles(
-    demands.filter((d) => inInspectionScope(d, inspectionWeekStart) && isUnchecked(d))
+    demands.filter((d) => inInspectionScope(d, inspectionWeekStart, inspectionWeekEnd, weekPlannedStyles) && isUnchecked(d))
   );
 
   const perms = getPermissions(currentRole);

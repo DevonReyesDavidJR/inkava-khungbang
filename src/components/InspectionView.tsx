@@ -1,4 +1,4 @@
-import { countStyles, inInspectionScope, styleKey } from '../utils/demandScope';
+import { countStyles, getInspectionWeekRange, getWeekPlannedStyles, inInspectionScope, styleKey } from '../utils/demandScope';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle,
@@ -277,22 +277,21 @@ export const InspectionView: React.FC = () => {
       .filter(Boolean)
   );
   const weekDays = buildWeekDays(TODAY, scheduledDateSet);
-  const weekStart = weekDays[0]?.date ?? TODAY;
-  const weekEnd = weekDays[weekDays.length - 1]?.date ?? TODAY;
+  const { weekStart, weekEnd } = getInspectionWeekRange();
+  const weekPlannedStyles = useMemo(
+    () => getWeekPlannedStyles(kehoachAssignments, weekStart, weekEnd),
+    [kehoachAssignments, weekStart, weekEnd]
+  );
 
-  const isInThisWeek = (d: DemandOrder) => {
-    const target = d.productionDate || d.neededDate;
-    if (!target) return true;
-    return target >= weekStart && target <= weekEnd;
-  };
+  const isInThisWeek = (d: DemandOrder) => inInspectionScope(d, weekStart, weekEnd, weekPlannedStyles);
 
-  const weeklyDemands = demands.filter((d) => !d.orderCancelled && isInThisWeek(d));
+  const weeklyDemands = demands.filter(isInThisWeek);
 
   const syncedDemands = useMemo(
     () => (kehoachAssignments.length ? demands.map((d) => syncDemandMachineWithKehoach(d, kehoachAssignments)) : demands),
     [demands, kehoachAssignments]
   );
-  const scopedAll = syncedDemands.filter((d) => inInspectionScope(d, weekStart));
+  const scopedAll = syncedDemands.filter((d) => inInspectionScope(d, weekStart, weekEnd, weekPlannedStyles));
 
   const searchedAssignments = useMemo(() => findKehoachAssignmentsForStyle(kehoachAssignments, search), [kehoachAssignments, search]);
   const scopedDemands = searchedAssignments.length ? syncedDemands.flatMap((demand) => {
@@ -300,12 +299,10 @@ export const InspectionView: React.FC = () => {
     return projected ? [projected] : [];
   }) : syncedDemands;
 
-  // Bắt đầu thu thập từ tuần này: khung của lịch trước đầu tuần coi như đã xác nhận, không đưa vào danh sách kiểm.
-  // Từ tuần này trở đi, khung nào vào lịch Kế hoạch thì mới được kiểm và bổ sung dần.
+  // Chỉ thu thập trong tuần hiện tại (T2→CN) và khớp mã đang có lịch sản xuất tuần này.
   const baseFilteredDemands = scopedDemands
     .filter((d) => {
-      const target = d.productionDate || d.neededDate;
-      if (target && target < weekStart) return false;
+      if (!inInspectionScope(d, weekStart, weekEnd, weekPlannedStyles)) return false;
       const q = search.trim().toLowerCase();
       const matchesSearch =
         !q ||

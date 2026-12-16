@@ -1,5 +1,5 @@
 import { KehoachWeekByMachine } from './KehoachWeekByMachine';
-import { countStyles, styleKey, isWaitingRequest } from '../utils/demandScope';
+import { countStyles, getInspectionWeekRange, getWeekPlannedStyles, inInspectionScope, isWaitingRequest, styleKey } from '../utils/demandScope';
 import React, { useCallback, useState } from 'react';
 import {
   WarningOctagon,
@@ -9,7 +9,7 @@ import {
   ClockCountdown,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
-import { buildWeekDays, formatVnDateFull, getMachineTechnologies, ROLES, TODAY } from '../data/seedData';
+import { formatVnDateFull, getMachineTechnologies, ROLES, TODAY } from '../data/seedData';
 import { LOAD_BAR_THRESHOLD_LABEL, TechLoadBar } from './TechLoadBar';
 import { getPermissions } from '../auth/permissions';
 import { FeatureIcon } from './FeatureIcon';
@@ -138,17 +138,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const canhKhungDisposals = [...awaitingStripDisposals, ...pendingOkDisposals, ...pendingNgDisposals];
   const sxDisposals = [...awaitingStripDisposals, ...pendingNgDisposals.filter((d) => d.requestedRole === 'SX_LEAD')];
 
-  // Demands & SX readiness (T2 - T7 weekly plan; CN only when scheduled overtime)
+  // Demands & SX readiness (T2 - CN weekly plan)
   const allActiveDemands = demands.filter((d) => !d.orderCancelled);
-  const activeDemandDates = new Set(allActiveDemands.map((d) => d.productionDate || d.neededDate).filter(Boolean));
-  const sxWeekDays = buildWeekDays(TODAY, activeDemandDates);
-  const weekStartDate = sxWeekDays[0]?.date ?? TODAY;
-  const weekEndDate = sxWeekDays[sxWeekDays.length - 1]?.date ?? TODAY;
-  // Thu thập từ tuần này: lệnh có lịch trước đầu tuần không tính vào các chỉ số kiểm khung (khớp trang Kiểm kho khung).
-  const activeDemands = allActiveDemands.filter((d) => {
-    const target = d.productionDate || d.neededDate;
-    return !target || target >= weekStartDate;
-  });
+  const { weekStart: weekStartDate, weekEnd: weekEndDate } = getInspectionWeekRange();
+  const weekPlannedStyles = getWeekPlannedStyles(kehoachAssignments, weekStartDate, weekEndDate);
+  // Chỉ tính trong tuần hiện tại T2→CN và khớp mã có lịch sản xuất tuần này (khớp badge menu và trang Kiểm kho khung).
+  const activeDemands = allActiveDemands.filter((d) => inInspectionScope(d, weekStartDate, weekEndDate, weekPlannedStyles));
   const weeklyDemands = activeDemands
     .filter((d) => {
       const target = d.productionDate || d.neededDate;
