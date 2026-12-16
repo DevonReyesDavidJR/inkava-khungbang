@@ -298,14 +298,17 @@ textarea:focus-visible {
   }
 }
 
-/* Hàng nút lọc: điện thoại cuộn ngang một dòng để danh sách hiện sớm; từ sm trở lên xuống dòng như cũ. */
+/* Hàng nút lọc: điện thoại cuộn ngang một dòng với khoảng cách chạm >= 8px; từ sm trở lên xuống dòng gọn. */
 @layer components {
   .chip-row {
     display: flex;
     align-items: center;
-    gap: 0.375rem;
+    gap: 0.5rem;
     flex-wrap: nowrap;
     overflow-x: auto;
+    touch-action: pan-x pan-y;
+    -webkit-overflow-scrolling: touch;
+    scroll-padding-inline: 0.5rem;
     scrollbar-width: none;
   }
   .chip-row::-webkit-scrollbar { display: none; }

@@ -184,7 +184,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
           )}
         </header>
 
-        <div className="min-h-24 space-y-5 overflow-y-auto p-4 sm:p-5">
+        <div className="min-h-24 space-y-5 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5">
           {currentAssignments.length > 0 && (
             <div className="rounded-lg bg-ink-cobalt-soft px-3 py-2 text-xs text-ink-charcoal">
               <p className="font-semibold">{planConfirmed ? 'Máy đã xếp theo API Kế hoạch' : 'Máy ở lần đồng bộ API gần nhất'}</p>

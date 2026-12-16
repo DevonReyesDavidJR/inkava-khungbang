@@ -194,7 +194,7 @@ export const Layout: React.FC<LayoutProps> = ({
     <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-ink-paper text-ink-charcoal flex flex-col">
       {/* Clean Minimalist Light Top Header */}
       <header className="fixed top-0 inset-x-0 z-40 w-full max-w-full overflow-x-clip border-b border-ink-border bg-white pt-[env(safe-area-inset-top)]">
-        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-2 px-3 sm:px-6 lg:px-8">
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
           {/* Left: Crisp Brand Mark */}
           <a
             href="#dashboard"
@@ -215,8 +215,8 @@ export const Layout: React.FC<LayoutProps> = ({
           </a>
 
           {/* Right: Role Badge (chỉ đọc) + Urgent CTA + Notif + Logout */}
-          <div className="flex min-w-0 items-center justify-end gap-1.5 sm:gap-2">
-            <div className="flex h-9 min-w-0 max-w-[132px] items-center gap-1.5 rounded-lg border border-ink-border bg-ink-paper px-2.5 text-xs font-medium text-ink-charcoal sm:max-w-[205px] sm:text-sm">
+          <div className="flex min-w-0 items-center justify-end gap-2">
+            <div className="flex h-10 min-w-0 max-w-[136px] items-center gap-1.5 rounded-lg border border-ink-border bg-ink-paper px-2.5 text-xs font-medium text-ink-charcoal sm:h-9 sm:max-w-[205px] sm:text-sm">
               <UserCircle size={16} weight="fill" className="hidden shrink-0 text-ink-cobalt sm:block" aria-hidden="true" />
               <span className="truncate">{roleMeta.label}</span>
             </div>
@@ -241,7 +241,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 aria-label="Thông báo"
                 aria-expanded={notifOpen}
                 aria-controls="notif-popover"
-                className="relative inline-flex h-9 min-w-[36px] items-center justify-center rounded-lg border border-ink-border bg-white px-2 text-slate-600 transition-colors hover:bg-ink-well hover:text-ink-charcoal"
+                className="relative inline-flex h-10 min-w-10 items-center justify-center rounded-lg border border-ink-border bg-white px-2 text-slate-600 transition-colors hover:bg-ink-well hover:text-ink-charcoal sm:h-9 sm:min-w-[36px]"
               >
                 <Bell size={18} weight={unreadCount > 0 ? 'fill' : 'regular'} aria-hidden="true" />
                 {unreadCount > 0 && (
@@ -313,7 +313,7 @@ export const Layout: React.FC<LayoutProps> = ({
               onClick={logout}
               title="Đăng xuất"
               aria-label="Đăng xuất"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-ink-border bg-white text-slate-600 transition-colors hover:bg-ink-well hover:text-ink-charcoal"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-ink-border bg-white text-slate-600 transition-colors hover:bg-ink-well hover:text-ink-charcoal sm:h-9 sm:w-9"
             >
               <SignOut size={17} aria-hidden="true" />
             </button>
@@ -341,7 +341,7 @@ export const Layout: React.FC<LayoutProps> = ({
       )}
 
       {/* Clean Spacious Main Shell */}
-      <div className="mx-auto flex w-full min-w-0 max-w-[1440px] flex-1 overflow-x-clip px-3 sm:px-6 lg:px-8 pt-[70px] lg:pt-[78px] pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-10 lg:gap-7">
+      <div className="mx-auto flex w-full min-w-0 max-w-[1440px] flex-1 overflow-x-clip px-4 sm:px-6 lg:px-8 pt-[72px] lg:pt-[78px] pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-10 lg:gap-7">
         {/* Clean Light Desktop Sidebar */}
         <aside className="hidden lg:flex lg:w-56 lg:shrink-0 lg:flex-col lg:self-start lg:sticky lg:top-[78px]">
           <nav className="space-y-5" aria-label="Điều hướng chính">
@@ -564,10 +564,12 @@ export const Layout: React.FC<LayoutProps> = ({
             type="button"
             onClick={() => setMobileNavOpen(true)}
             aria-label="Mở thêm mục điều hướng"
-            className="flex min-w-0 flex-1 min-h-11 flex-col items-center justify-center gap-1 px-1 py-2 text-xs font-medium text-ink-muted active:bg-ink-paper"
+            className="relative flex min-w-0 flex-1 min-h-14 flex-col items-center justify-center gap-1 px-1 py-2 text-xs font-medium text-ink-muted active:bg-ink-paper"
           >
-            <List size={18} className="my-1" aria-hidden="true" />
-            <span className="max-w-full truncate leading-none">Thêm</span>
+            <span className="rounded-lg px-3.5 py-1">
+              <List size={20} aria-hidden="true" />
+            </span>
+            <span className="max-w-full truncate leading-tight">Thêm</span>
           </button>
         )}
       </nav>

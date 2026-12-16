@@ -434,7 +434,7 @@ export const InspectionView: React.FC = () => {
                   setFilterMode(f.id as typeof filterMode);
                   if (f.id !== 'THIS_WEEK') setSelectedWeekDay(null);
                 }}
-                className={`min-h-9 rounded-lg border px-3 py-1 text-xs font-medium transition-colors ${
+                className={`min-h-10 sm:min-h-9 rounded-lg border px-3 py-1 text-xs font-medium transition-colors ${
                   filterMode === f.id
                     ? 'border-ink-cobalt bg-ink-cobalt text-white'
                     : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
@@ -448,7 +448,7 @@ export const InspectionView: React.FC = () => {
 
         {filterMode === 'THIS_WEEK' && (
           <div
-            className={`chip-row border-t border-ink-border pt-3 sm:grid sm:grid-cols-3 ${
+            className={`chip-row border-t border-ink-border pt-3 sm:grid sm:grid-cols-3 sm:gap-2 ${
               weekDays.length === 7 ? 'lg:grid-cols-7' : 'lg:grid-cols-6'
             }`}
           >
@@ -463,7 +463,7 @@ export const InspectionView: React.FC = () => {
                   key={wd.date}
                   type="button"
                   onClick={() => setSelectedWeekDay((prev) => (prev === wd.date ? null : wd.date))}
-                  className={`rounded-lg border px-2.5 py-2 text-left transition-colors ${
+                  className={`min-h-11 rounded-lg border px-3 py-2 text-left transition-colors sm:px-2.5 ${
                     active
                       ? 'border-ink-cobalt bg-ink-cobalt text-white'
                       : dayUnchecked > 0
@@ -658,7 +658,7 @@ export const InspectionView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => openInspectModal(group, techName)}
-                            className={`inline-flex min-h-9 w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                            className={`inline-flex min-h-11 sm:min-h-9 w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 sm:py-1.5 text-xs font-medium transition-colors ${
                               status.kind === 'AWAITING'
                                 ? 'bg-ink-cobalt text-white hover:bg-ink-cobalt-hover'
                                 : status.kind === 'DONE'
@@ -893,11 +893,11 @@ export const InspectionView: React.FC = () => {
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-ink-border bg-ink-paper px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <div className="grid grid-cols-2 gap-2 border-t border-ink-border bg-ink-paper px-4 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:flex sm:flex-wrap sm:items-center sm:justify-end sm:px-5">
               <button
                 type="button"
                 onClick={() => setInspectingGroup(null)}
-                className="min-h-9 rounded-lg border border-ink-border bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-ink-well"
+                className="min-h-11 rounded-lg border border-ink-border bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-ink-well sm:min-h-9"
               >
                 Hủy
               </button>
@@ -905,7 +905,7 @@ export const InspectionView: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleConfirmAllReady}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-ink-cobalt px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-ink-cobalt-hover"
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-ink-cobalt-hover sm:min-h-9"
                 >
                   <CheckCircle size={16} weight="fill" aria-hidden="true" />
                   Xác nhận đủ tất cả ({totalModalFrames}/{totalModalFrames})
@@ -914,7 +914,7 @@ export const InspectionView: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleReportMissingFrames}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-ink-cobalt px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-ink-cobalt-hover"
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-ink-cobalt-hover sm:min-h-9"
                 >
                   <Wrench size={15} weight="bold" aria-hidden="true" />
                   Báo phòng bảng thiếu {missingCount} khung

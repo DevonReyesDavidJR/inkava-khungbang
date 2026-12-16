@@ -878,11 +878,11 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       <div className="space-y-3 rounded-xl border border-ink-border bg-white p-3.5 shadow-2xs">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         {canManageSchedule ? (
-          <div className="grid grid-cols-2 rounded-lg bg-ink-well p-1 sm:inline-flex">
+          <div className="grid grid-cols-2 gap-1 rounded-lg bg-ink-well p-1 sm:inline-flex">
             <button
               type="button"
               onClick={() => setViewMode('BY_DAY')}
-              className={`min-h-9 min-w-0 truncate rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`min-h-10 sm:min-h-9 min-w-0 truncate rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                 viewMode === 'BY_DAY' ? 'bg-white text-ink-cobalt shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
               }`}
             >
@@ -891,7 +891,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
             <button
               type="button"
               onClick={() => setViewMode('WAITING')}
-              className={`min-h-9 min-w-0 truncate rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`min-h-10 sm:min-h-9 min-w-0 truncate rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                 viewMode === 'WAITING' ? 'bg-white text-ink-cobalt shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
               }`}
             >
@@ -924,13 +924,13 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
             />
           </div>
           {!isSampleTeam && (
-            <div className="grid grid-cols-4 gap-1 sm:flex sm:flex-wrap">
+            <div className="grid grid-cols-4 gap-2 sm:flex sm:flex-wrap sm:gap-1.5">
               {(['ALL', 'SAN_XUAT', 'MAU', 'AD_HOC'] as const).map((t) => (
                 <button
                   key={t}
                   type="button"
                   onClick={() => setTypeFilter(t)}
-                  className={`min-h-9 min-w-0 truncate rounded-lg border px-2 py-1 text-xs font-medium transition-colors sm:px-2.5 ${
+                  className={`min-h-10 sm:min-h-9 min-w-0 truncate rounded-lg border px-2 py-1 text-xs font-medium transition-colors sm:px-2.5 ${
                     typeFilter === t
                       ? 'border-ink-charcoal bg-ink-charcoal text-white'
                       : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
@@ -1247,11 +1247,11 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       {(!canManageSchedule || viewMode === 'BY_DAY') && (
         <div className="space-y-3">
           {/* 1-Week Selector: Cả tuần + T2..T7 */}
-          <div className="chip-row sm:grid sm:grid-cols-4 lg:grid-cols-7">
+          <div className="chip-row sm:grid sm:grid-cols-4 sm:gap-2 lg:grid-cols-7">
             <button
               type="button"
               onClick={() => setSelectedDay('WEEK')}
-              className={`flex items-center justify-between gap-1.5 rounded-lg border px-3 py-2.5 text-left transition-colors ${
+              className={`flex min-h-11 items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
                 selectedDay === 'WEEK'
                   ? 'border-ink-cobalt bg-ink-cobalt text-white shadow-xs'
                   : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-paper'
@@ -1273,7 +1273,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                   key={d.date}
                   type="button"
                   onClick={() => setSelectedDay(d.date)}
-                  className={`flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-2.5 text-left transition-colors ${
+                  className={`flex min-h-11 items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors sm:px-2.5 ${
                     active
                       ? 'border-ink-cobalt bg-ink-cobalt text-white shadow-xs'
                       : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-paper'
@@ -1439,9 +1439,9 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                         {g.requests.some((r) => r.kehoachNoFrameCode) && <NoFrameCodeNote />}
                         {g.type !== 'AD_HOC' && <RegisterFrameTag refCodes={g.styleCodes} />}
                       </div>
-                      <div className="flex items-center justify-end gap-1.5 pt-1">
+                      <div className="flex items-center justify-end gap-2 pt-1.5">
                         {allDone ? (
-                          <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-900">
+                          <span className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-900">
                             <CheckCircle size={14} weight="fill" aria-hidden="true" /> Đã xong
                           </span>
                         ) : canConfirmFrames && firstPending ? (
@@ -1449,28 +1449,28 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                             <button
                               type="button"
                               onClick={() => openConfirmGroupModal(g)}
-                              className={`inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-white bg-ink-cobalt`}
+                              className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-3.5 py-2 text-xs font-semibold text-white"
                             >
-                              <ListChecks size={15} weight="bold" aria-hidden="true" />
+                              <ListChecks size={16} weight="bold" aria-hidden="true" />
                               Kiểm &amp; duyệt
                             </button>
                             {canManageSchedule && (
                               <button
                                 type="button"
                                 onClick={() => handleUnscheduleGroup(g)}
-                                className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-ink-border bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
+                                className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-ink-border bg-white px-3 py-2 text-xs font-medium text-slate-700"
                               >
                                 <ArrowUUpLeft size={14} aria-hidden="true" /> Đổi
                               </button>
                             )}
                           </>
                         ) : canReschedule && firstPending ? (
-                          <div className="flex w-full items-center gap-1.5">
+                          <div className="flex w-full items-center gap-2">
                             <select
                               aria-label={`Dời ngày chụp mã ${g.styleCode}`}
                               value={draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY}
                               onChange={(e) => setDraftDateByReq((p) => ({ ...p, [`move:${g.key}`]: e.target.value }))}
-                              className="min-h-9 min-w-0 flex-1 rounded-lg border border-ink-border bg-white px-2 tabular-nums text-xs"
+                              className="min-h-11 min-w-0 flex-1 rounded-lg border border-ink-border bg-white px-2.5 tabular-nums text-xs"
                             >
                               {dayLoadSummaries.map((d) => (
                                 <option key={d.date} value={d.date}>
@@ -1482,7 +1482,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                               type="button"
                               disabled={(draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY) === g.requests[0]?.plannedDate}
                               onClick={() => handleMoveGroupDate(g, draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY)}
-                              className="inline-flex min-h-9 shrink-0 items-center rounded-lg bg-ink-cobalt px-3 text-xs font-medium text-white disabled:opacity-45"
+                              className="inline-flex min-h-11 shrink-0 items-center rounded-lg bg-ink-cobalt px-3.5 text-xs font-medium text-white disabled:opacity-45"
                             >
                               Dời ngày
                             </button>
@@ -2060,7 +2060,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-ink-border bg-ink-paper px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <div className="grid grid-cols-2 gap-2 border-t border-ink-border bg-ink-paper px-4 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:flex sm:flex-wrap sm:items-center sm:justify-end">
               <button
                 type="button"
                 onClick={closeApproval}
@@ -2072,7 +2072,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 <button
                   type="button"
                   onClick={handleSaveDoneEdits}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-ink-cobalt px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-ink-cobalt-hover"
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-ink-cobalt-hover"
                 >
                   Lưu sửa duyệt ({editedDoneRequests.length} bộ)
                 </button>
@@ -2083,7 +2083,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                     type="button"
                     disabled={!canSavePartial}
                     onClick={handleSavePartial}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-ink-cobalt px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-ink-cobalt disabled:bg-slate-300 disabled:text-slate-500"
+                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-ink-cobalt-hover disabled:bg-slate-300 disabled:text-slate-500"
                   >
                     <PauseCircle size={16} weight="fill" aria-hidden="true" />
                     Xác nhận tạm ({checkedCount}/{totalConfirmFrames})
@@ -2093,7 +2093,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                     disabled={actualCheckedCount <= 0}
                     onClick={handleConfirmActualComplete}
                     title="Chốt hoàn tất theo đúng số khung thực tế đã chụp (vd K3 chỉ chụp 2 khung thay vì 4 khung theo công thức mực)"
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-emerald-700 bg-emerald-50 px-3.5 py-2 text-xs font-medium text-emerald-900 transition-colors hover:bg-emerald-100 disabled:border-slate-300 disabled:bg-slate-100 disabled:text-slate-400"
+                    className="col-span-2 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-emerald-700 bg-emerald-50 px-3.5 py-2 text-xs font-medium text-emerald-900 transition-colors hover:bg-emerald-100 disabled:border-slate-300 disabled:bg-slate-100 disabled:text-slate-400 sm:col-span-1"
                   >
                     <CheckCircle size={16} weight="fill" aria-hidden="true" />
                     Hoàn tất thực tế ({actualCheckedCount} khung)
@@ -2104,7 +2104,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 type="button"
                 disabled={!allFramesChecked || !editableRequests.length}
                 onClick={handleConfirmComplete}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-ink-cobalt px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-ink-cobalt-hover disabled:bg-slate-300 disabled:text-slate-500"
+                className="col-span-2 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-ink-cobalt-hover disabled:bg-slate-300 disabled:text-slate-500 sm:col-span-1"
               >
                 <CheckCircle size={16} weight="fill" aria-hidden="true" />
                 Xác nhận đã xong ({checkedCount}/{totalConfirmFrames})

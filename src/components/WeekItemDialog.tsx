@@ -232,7 +232,7 @@ export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
           </section>
         </div>
 
-        <footer className="border-t border-ink-border px-4 py-3">
+        <footer className="border-t border-ink-border px-4 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
           <button
             type="button"
             onClick={() => onOpenFullList(item.ref)}
