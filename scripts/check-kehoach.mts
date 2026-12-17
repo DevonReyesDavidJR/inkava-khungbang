@@ -175,4 +175,15 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(assignments[0].soKhung, 1);
 }
 
+// 10. 12328 K3-02 ngày 17/12: lệnh không có nhóm size, API gắn 2 bộ khung theo size -> vẫn lên lịch máy, không gắn khung, phiếu chụp như khi bỏ lệnh.
+{
+  const amb = job({ source: 'chot', day: '2026-12-17', machine: 'K3-02', ref: '12328', model: '508', khungUngVien: ['S75', 'S100'] });
+  const resp = { ...base, items: ['S75', 'S100'].map((khung) => item({ khung, theoNhomSize: true, jobs: [amb] })) } as any;
+  const assignments = api.getKehoachScheduledAssignments(resp);
+  assert.equal(assignments.length, 1);
+  assert.deepEqual([assignments[0].machine, assignments[0].frameCode, assignments[0].models?.[0].model], ['K3-02', null, '508']);
+  assert.deepEqual(api.mapKhungCanChupToPrepRequests(resp), api.mapKhungCanChupToPrepRequests(api.dropAmbiguousSizeJobs(resp)));
+  assert.ok(api.mapKhungCanChupToPrepRequests(resp).pendingRequests.every((r) => !r.kehoachColorDays?.['508']));
+}
+
 console.log('check-kehoach: OK');

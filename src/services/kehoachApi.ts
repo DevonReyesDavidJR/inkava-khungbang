@@ -571,7 +571,7 @@ export function buildKehoachRequestId(machineType: string, khung: string, ref: s
 
 export function getKehoachScheduledAssignments(response: KhungCanChupResponse): KehoachScheduledAssignment[] {
   const jobs = new Map<string, { assignment: KehoachScheduledAssignment; frames: Map<string, KehoachScheduledAssignment> }>();
-  const jobKey = (job: KhungCanChupJob) => {
+  const jobKey = (job: KhungCanChupJob, countFrames = true) => {
     const day = kehoachPlanDay(job.day);
     if (!job.ref?.trim() || !day || (response.from && day < response.from) || (response.to && day > response.to) ||
         !/^(chot|lich)$/.test(job.source)) return undefined;
@@ -590,6 +590,7 @@ export function getKehoachScheduledAssignments(response: KhungCanChupResponse): 
       };
       jobs.set(key, entry);
     }
+    if (!countFrames) return entry;
     const shooting = job.chupKhung?.state || 'khong_ro';
     const quantity = positiveFrameCount(job.soKhung);
     const { scheduledTotals, pendingTotals, shootStates } = entry.assignment;
@@ -602,10 +603,12 @@ export function getKehoachScheduledAssignments(response: KhungCanChupResponse): 
   };
   for (const item of response.items ?? []) {
     for (const job of item.jobs ?? []) {
-      const entry = jobKey(job);
+      // Lệnh không rõ size (vd. 125427, TS-301, 12328 ngày 17/12): vẫn lên lịch máy cho khớp API, nhưng không gắn bộ khung size nào.
+      const ambiguous = isAmbiguousSizeJob(item, job);
+      const entry = jobKey(job, !ambiguous);
       if (!entry) continue;
       addKehoachModel(entry.assignment, job);
-      if (!job.machineType || job.machineType !== item.machineType) continue;
+      if (ambiguous || !job.machineType || job.machineType !== item.machineType) continue;
       for (const print of item.prints ?? []) {
         const assignment = entry.assignment;
         if (kehoachRefKey(print.ref) === kehoachRefKey(job.ref) &&
@@ -858,7 +861,8 @@ export function dropAmbiguousSizeJobs(response: KhungCanChupResponse): KhungCanC
 }
 
 export function fetchKhungCanChup(from?: string, to?: string, signal?: AbortSignal): Promise<KhungCanChupResponse> {
-  return readKhungCanChupResponse(async (response) => alignOvalFamilyJobs(dropAmbiguousSizeJobs(normalizeKhungCanChupTotals(await response.json()))), from, to, signal);
+  // Lệnh không rõ size chỉ bị bỏ khi tính khung cần chụp (map*), lịch máy vẫn giữ.
+  return readKhungCanChupResponse(async (response) => alignOvalFamilyJobs(normalizeKhungCanChupTotals(await response.json())), from, to, signal);
 }
 
 export function fetchKhungCanChupRawJson(): Promise<Blob> {
@@ -1291,6 +1295,7 @@ function getItemRefEntries(item: KhungCanChupItem): Array<{ ref: string; season:
 }
 
 export function mapKhungCanChupToDemandOrders(resp: KhungCanChupResponse): DemandOrder[] {
+  resp = dropAmbiguousSizeJobs(resp);
   const grouped = new Map<
     string,
     {
@@ -1437,6 +1442,7 @@ export function mapKhungCanChupToPrepRequests(resp: KhungCanChupResponse): {
   pendingRequests: PrepRequest[];
   completedIds: Set<string>;
 } {
+  resp = dropAmbiguousSizeJobs(resp);
   const pendingRequests: PrepRequest[] = [];
   const completedIds = new Set<string>();
   const todayIso = resp.today;
