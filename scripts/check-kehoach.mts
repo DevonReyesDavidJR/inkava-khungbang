@@ -186,4 +186,20 @@ const item = (o: Record<string, unknown>) => ({
   assert.ok(api.mapKhungCanChupToPrepRequests(resp).pendingRequests.every((r) => !r.kehoachColorDays?.['508']));
 }
 
+// 11. 12557 K3 xếp ngày 14/12, kế hoạch chạy 14, 16, 17/12: liệt kê (và đếm) ở 17/12; phiếu tồn chỉ hiện ngày còn chạy.
+{
+  const resp = { ...base, from: '2026-12-14', items: [item({ khung: '131K_DB2C_AW+ILP', jobs: ['2026-12-14', '2026-12-16', '2026-12-17'].map((day) => job({ source: 'chot', day })) })] } as any;
+  const assignments = api.getKehoachScheduledAssignments(resp);
+  const req = { id: assignments[0].requestId!, styleCode: '12557', machine: 'K3 (K3-02)', status: 'DA_XEP', plannedDate: '2026-12-14', neededDate: '2026-12-14' };
+  const days = api.kehoachRequestDays(assignments, req);
+  assert.deepEqual([...new Set(days)].sort(), ['2026-12-14', '2026-12-16', '2026-12-17']);
+  assert.ok(api.isRequestListedOnDay(req, '2026-12-17', days));
+  assert.ok(!api.isRequestListedOnDay(req, '2026-12-15', days));
+  assert.ok(!api.isRequestListedOnDay({ ...req, status: 'CHO_XEP' }, '2026-12-17', days));
+  const late = { ...req, kehoachLate: true, plannedDate: '2026-12-18' };
+  assert.ok(api.isRequestListedOnDay(late, '2026-12-17', days));
+  assert.ok(!api.isRequestListedOnDay(late, '2026-12-18', days));
+  assert.ok(api.isRequestListedOnDay(late, '2026-12-18', days, true));
+}
+
 console.log('check-kehoach: OK');
