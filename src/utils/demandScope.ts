@@ -14,6 +14,8 @@ export function verifiedFrameKey(styleCode: string, machine: string, groupSize: 
 
 /** Kho chứa khung giữ bản ghi kiểm/chụp trong 6 tháng gần nhất; bản cũ hơn tự rời kho khi có dữ liệu mới. */
 export const FRAME_WAREHOUSE_MONTHS = 6;
+/** Kho bắt đầu ghi từ 01/12/2026; trước ngày này không tính vào kho. */
+export const FRAME_WAREHOUSE_START = '2026-12-01';
 
 /** Ngày ISO của dấu thời gian "dd/mm/yyyy[ hh:mm]" hoặc "yyyy-mm-dd…"; '' nếu không đọc được. */
 export function stampIsoDate(stamp: string): string {
@@ -26,7 +28,8 @@ export function stampIsoDate(stamp: string): string {
 export function frameWarehouseCutoff(today: string = TODAY): string {
   const d = new Date(`${today}T00:00:00Z`);
   d.setUTCMonth(d.getUTCMonth() - FRAME_WAREHOUSE_MONTHS);
-  return d.toISOString().slice(0, 10);
+  const rolling = d.toISOString().slice(0, 10);
+  return rolling > FRAME_WAREHOUSE_START ? rolling : FRAME_WAREHOUSE_START;
 }
 
 /** Bỏ bản ghi cũ hơn 6 tháng; bản không đọc được ngày thì giữ lại để không mất dữ liệu. */

@@ -203,16 +203,18 @@ const item = (o: Record<string, unknown>) => ({
 }
 
 
-// 12. Kho chứa khung: giữ 6 tháng gần nhất, bản không đọc được ngày vẫn giữ.
+// 12. Kho chứa khung: từ 01/12/2026, giữ 6 tháng gần nhất, bản không đọc được ngày vẫn giữ.
 {
   const ds = await import('../src/utils/demandScope');
   assert.equal(ds.stampIsoDate('05/12/2026 08:30'), '2026-12-05');
-  assert.equal(ds.frameWarehouseCutoff('2026-12-17'), '2026-06-17');
+  assert.equal(ds.frameWarehouseCutoff('2026-12-17'), '2026-12-01');
+  assert.deepEqual(ds.pruneFrameWarehouse([{ verifiedAt: '30/11/2026' }, { verifiedAt: '01/12/2026 07:00' }], '2026-12-17').map((v) => v.verifiedAt), ['01/12/2026 07:00']);
+  assert.equal(ds.frameWarehouseCutoff('2027-08-17'), '2027-02-17');
   const kept = ds.pruneFrameWarehouse(
-    [{ verifiedAt: '16/06/2026' }, { verifiedAt: '17/06/2026 07:00' }, { verifiedAt: '2026-12-01' }, { verifiedAt: 'Đã chụp trước' }],
-    '2026-12-17'
+    [{ verifiedAt: '16/02/2027' }, { verifiedAt: '17/02/2027 07:00' }, { verifiedAt: '2027-08-01' }, { verifiedAt: 'Đã chụp trước' }],
+    '2027-08-17'
   ).map((v) => v.verifiedAt);
-  assert.deepEqual(kept, ['17/06/2026 07:00', '2026-12-01', 'Đã chụp trước']);
+  assert.deepEqual(kept, ['17/02/2027 07:00', '2027-08-01', 'Đã chụp trước']);
 }
 
 console.log('check-kehoach: OK');
