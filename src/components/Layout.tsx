@@ -16,7 +16,7 @@ import { useFocusTrap } from '../motion/motionTokens';
 import { getPermissions } from '../auth/permissions';
 import { FeatureIcon } from './FeatureIcon';
 
-export type NavTab = 'dashboard' | 'week' | 'inspection' | 'schedule' | 'disposal' | 'reports' | 'api' | 'accounts';
+export type NavTab = 'dashboard' | 'week' | 'inspection' | 'warehouse' | 'schedule' | 'disposal' | 'reports' | 'api' | 'accounts';
 
 interface LayoutProps {
   activeTab: NavTab;
@@ -141,6 +141,12 @@ export const Layout: React.FC<LayoutProps> = ({
       mobileLabel: 'Kiểm kho',
       group: 'core',
       badge: uncheckedCount || undefined,
+    },
+    {
+      id: 'warehouse',
+      label: 'Kho chứa khung',
+      mobileLabel: 'Kho khung',
+      group: 'core',
     },
     {
       id: 'schedule',

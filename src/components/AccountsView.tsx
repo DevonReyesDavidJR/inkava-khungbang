@@ -29,6 +29,7 @@ const ASSIGNABLE_ROLES: UserRole[] = [
 const TAB_LABELS: Array<{ id: Exclude<NavTab, 'accounts'>; label: string }> = [
   { id: 'dashboard', label: 'Tổng quan & tải 5 ngày' },
   { id: 'inspection', label: 'Kiểm kho khung' },
+  { id: 'warehouse', label: 'Kho chứa khung (6 tháng)' },
   { id: 'schedule', label: 'Kế hoạch căng khung' },
   { id: 'disposal', label: 'Đề nghị & duyệt hủy' },
   { id: 'reports', label: 'Báo cáo & lịch sử' },

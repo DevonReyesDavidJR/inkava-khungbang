@@ -12,6 +12,32 @@ export function verifiedFrameKey(styleCode: string, machine: string, groupSize: 
   return `${s}|${tech}|${g}`;
 }
 
+/** Kho chứa khung giữ bản ghi kiểm/chụp trong 6 tháng gần nhất; bản cũ hơn tự rời kho khi có dữ liệu mới. */
+export const FRAME_WAREHOUSE_MONTHS = 6;
+
+/** Ngày ISO của dấu thời gian "dd/mm/yyyy[ hh:mm]" hoặc "yyyy-mm-dd…"; '' nếu không đọc được. */
+export function stampIsoDate(stamp: string): string {
+  const s = String(stamp || '').trim();
+  const vn = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (vn) return `${vn[3]}-${vn[2].padStart(2, '0')}-${vn[1].padStart(2, '0')}`;
+  return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : '';
+}
+
+export function frameWarehouseCutoff(today: string = TODAY): string {
+  const d = new Date(`${today}T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() - FRAME_WAREHOUSE_MONTHS);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Bỏ bản ghi cũ hơn 6 tháng; bản không đọc được ngày thì giữ lại để không mất dữ liệu. */
+export function pruneFrameWarehouse<T extends { verifiedAt: string }>(list: T[], today: string = TODAY): T[] {
+  const cutoff = frameWarehouseCutoff(today);
+  return list.filter((v) => {
+    const iso = stampIsoDate(v.verifiedAt);
+    return !iso || iso >= cutoff;
+  });
+}
+
 /** Tập khóa (groupSizeId và khóa mã+công nghệ+khung) của các phiếu đang chờ chụp bên Kế hoạch chụp. */
 export function getOpenShootKeys(requests: PrepRequest[]): Set<string> {
   const keys = new Set<string>();

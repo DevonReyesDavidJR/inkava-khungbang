@@ -38,7 +38,7 @@ import {
 } from '../data/seedData';
 import { mergeStates, newRecordId, MAX_AUDIT_LOGS, MAX_NOTIFICATIONS } from '../utils/stateMerge';
 import { registerFrameKey } from '../utils/registerFrame';
-import { getOpenShootKeys, isGroupSizeWaitingShoot, styleKey, verifiedFrameKey } from '../utils/demandScope';
+import { getOpenShootKeys, isGroupSizeWaitingShoot, pruneFrameWarehouse, styleKey, verifiedFrameKey } from '../utils/demandScope';
 import { SCREEN_ROOM_SHOT_MIN_DATE, type SampleExcelRow, type SampleParseMeta } from '../utils/excelUtils';
 import {
   fetchKhungCanChup,
@@ -169,7 +169,7 @@ function upsertVerifiedFrames(
       note: item.note,
     });
   }
-  return Array.from(map.values());
+  return pruneFrameWarehouse(Array.from(map.values()));
 }
 
 function removeVerifiedForStyleFrame(
@@ -714,8 +714,10 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               source: 'SHOT',
             });
           }
+          // Bản ghi ngoài 6 tháng của Kho chứa khung không nạp lại mỗi lần đồng bộ.
+          const freshBackfill = pruneFrameWarehouse(backfillVerified);
           const nextVerifiedFrames =
-            backfillVerified.length > 0 ? upsertVerifiedFrames(prev.verifiedFrames, backfillVerified) : prev.verifiedFrames;
+            freshBackfill.length > 0 ? upsertVerifiedFrames(prev.verifiedFrames, freshBackfill) : prev.verifiedFrames;
           const verifiedById = new Map((nextVerifiedFrames ?? []).map((v) => [v.id, v]));
 
           const applyVerifiedReorder = (inc: DemandOrder, gs: GroupSizeDemand): GroupSizeDemand => {

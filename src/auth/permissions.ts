@@ -1,7 +1,7 @@
 import type { AccountPermissionOverrides, UserRole } from '../types/khungban';
 import type { NavTab } from '../components/Layout';
 
-export const NAV_TABS: NavTab[] = ['dashboard', 'week', 'inspection', 'schedule', 'disposal', 'reports', 'api', 'accounts'];
+export const NAV_TABS: NavTab[] = ['dashboard', 'week', 'inspection', 'warehouse', 'schedule', 'disposal', 'reports', 'api', 'accounts'];
 
 export interface RolePermissions {
   defaultTab: NavTab;
@@ -47,7 +47,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
   },
   SX_LEAD: {
     defaultTab: 'dashboard',
-    allowedTabs: ['inspection', 'week', 'schedule', 'disposal', 'dashboard'],
+    allowedTabs: ['inspection', 'warehouse', 'week', 'schedule', 'disposal', 'dashboard'],
     canCreateAdHoc: true,
     canInspectWarehouse: true,
     canEditKhsx: false,
@@ -154,16 +154,23 @@ export function setActivePermissionOverrides(overrides?: AccountPermissionOverri
 }
 
 /** Tăng khi đổi mặc định quyền của vai trò; quyền đã lưu ở bản cũ được chuyển theo (xem migrateOverrides). */
-export const PERMISSIONS_REV = 2;
+export const PERMISSIONS_REV = 3;
 
 /** Bản lưu cũ là snapshot đầy đủ: thêm tab mới (Việc tuần này) và gỡ quyền xếp lịch của Kế hoạch (chỉ xem). */
 function migrateOverrides(role: UserRole, overrides: AccountPermissionOverrides): AccountPermissionOverrides {
   if (overrides.baseRev === PERMISSIONS_REV) return overrides;
   const next: AccountPermissionOverrides = { ...overrides };
-  if (next.allowedTabs && ROLE_PERMISSIONS[role].allowedTabs.includes('week') && !next.allowedTabs.includes('week')) {
-    next.allowedTabs = [...next.allowedTabs, 'week'];
+  const rev = overrides.baseRev ?? 0;
+  if (rev < 2) {
+    if (next.allowedTabs && ROLE_PERMISSIONS[role].allowedTabs.includes('week') && !next.allowedTabs.includes('week')) {
+      next.allowedTabs = [...next.allowedTabs, 'week'];
+    }
+    if (role === 'PLANNER') delete next.canSchedulePrep;
   }
-  if (role === 'PLANNER') delete next.canSchedulePrep;
+  // Rev 3: ai đang được kiểm kho khung thì có thêm Kho chứa khung.
+  if (rev < 3 && next.allowedTabs?.includes('inspection') && !next.allowedTabs.includes('warehouse')) {
+    next.allowedTabs = [...next.allowedTabs, 'warehouse'];
+  }
   return next;
 }
 
