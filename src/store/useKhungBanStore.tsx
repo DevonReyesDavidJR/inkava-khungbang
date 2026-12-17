@@ -108,7 +108,7 @@ function normalizeStyleKey(styleCode: string): string {
   return styleCode.trim().normalize('NFC').toUpperCase();
 }
 
-function isNoFrameCodeRequest(r: Pick<PrepRequest, 'kehoachNoFrameCode' | 'groupSize'>): boolean {
+export function isNoFrameCodeRequest(r: Pick<PrepRequest, 'kehoachNoFrameCode' | 'groupSize'>): boolean {
   return Boolean(r.kehoachNoFrameCode) || r.groupSize.trim().toUpperCase() === 'KHÔNG CÓ MÃ KHUNG';
 }
 

@@ -16,7 +16,7 @@ import {
   PauseCircle,
   WarningCircle,
 } from '@phosphor-icons/react';
-import { useKhungBan } from '../store/useKhungBanStore';
+import { isNoFrameCodeRequest, useKhungBan } from '../store/useKhungBanStore';
 import { RegisterFramePicker, RegisterFrameTag } from './RegisterFramePicker';
 import {
   formatVnDateFull,
@@ -776,16 +776,14 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     return assignmentsIndex.getByStyle(r.styleCode).filter((a) => !tech || a.technology === tech).map((a) => a.day);
   };
 
-  const dayList = scopedRequests
-    .filter((r) => {
+  const inDay = (r: (typeof scopedRequests)[number], day: string, backlog: boolean) => {
       if (!isSampleTeam && r.status !== 'DA_XEP' && r.status !== 'DA_XONG') return false;
       if (r.orderCancelled) return false;
       // Mã xếp từ ngày trước (kể cả tồn) mà kế hoạch còn cho chạy ngày đang xem thì vẫn liệt kê ở ngày đó.
-      const onPlanDay = !isSampleTeam && selectedDay !== 'WEEK' && !showBacklog && kehoachDaysOf(r).includes(selectedDay);
-      if (!isSampleTeam && !onPlanDay && Boolean(r.kehoachLate) !== showBacklog) return false;
+      const onPlanDay = !isSampleTeam && day !== 'WEEK' && !backlog && kehoachDaysOf(r).includes(day);
+      if (!isSampleTeam && !onPlanDay && Boolean(r.kehoachLate) !== backlog) return false;
       if (!isSampleTeam && r.status === 'DA_XONG') return false; // khung đã chụp xong thì ẩn
-      if (!matchesFilters(r)) return false;
-      if (selectedDay === 'WEEK') {
+      if (day === 'WEEK') {
         if (isSampleTeam) return true;
         if (!r.plannedDate || weekDateSet.has(r.plannedDate)) return true;
         if (realtimeSync.from && realtimeSync.to && r.plannedDate >= realtimeSync.from && r.plannedDate <= realtimeSync.to) {
@@ -793,8 +791,23 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         }
         return false;
       }
-      return onPlanDay || (r.plannedDate || r.neededDate) === selectedDay;
-    })
+      return onPlanDay || (r.plannedDate || r.neededDate) === day;
+  };
+
+  // Số khung còn chụp trên thanh ngày: đếm đúng các phiếu danh sách ngày đó liệt kê (bỏ bộ lọc), cùng mã khung chỉ tính một bộ.
+  const dayRemaining = (day: string) => {
+    const byFrame = new Map<string, number>();
+    for (const r of scopedRequests) {
+      if (!inDay(r, day, false)) continue;
+      const left = r.status === 'DA_XONG' ? 0 : Math.max(0, r.framesCount - (r.completedFrameIndices?.length ?? 0));
+      const k = r.id.startsWith('KCC-REQ:') && r.type !== 'AD_HOC' && !isNoFrameCodeRequest(r) && r.groupSize.trim() ? r.groupSize.trim().toUpperCase() : r.id;
+      byFrame.set(k, Math.max(byFrame.get(k) ?? 0, left));
+    }
+    return Array.from(byFrame.values()).reduce((s, n) => s + n, 0);
+  };
+
+  const dayList = scopedRequests
+    .filter((r) => matchesFilters(r) && inDay(r, selectedDay, showBacklog))
     .sort(
       (a, b) =>
         (a.plannedDate || '9999-99-99').localeCompare(b.plannedDate || '9999-99-99') ||
@@ -1347,7 +1360,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
             </button>
             {dayLoadSummaries.map((d) => {
               const active = d.date === selectedDay;
-              const isPastPending = d.date < TODAY && d.remaining > 0;
+              const remaining = isSampleTeam ? d.remaining : dayRemaining(d.date);
+              const isPastPending = d.date < TODAY && remaining > 0;
               return (
                 <button
                   key={d.date}
@@ -1375,7 +1389,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                           : 'bg-ink-cobalt-soft text-ink-cobalt'
                     }`}
                   >
-                    {d.remaining}
+                    {remaining}
                   </span>
                 </button>
               );
