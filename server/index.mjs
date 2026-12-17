@@ -1925,7 +1925,7 @@ async function syncSampleFileFromSharePoint() {
 }
 
 function startScreenRoomSync() {
-  const minutes = Math.max(1, Number(process.env.SCREEN_ROOM_SYNC_MINUTES) || 60);
+  const minutes = Math.max(1, Number(process.env.SCREEN_ROOM_SYNC_MINUTES) || 1);
   // Luôn hẹn giờ: link có thể được Admin đặt sau trên giao diện; chưa có link thì hàm đồng bộ tự bỏ qua.
   const run = () => {
     if (getSharePointUrl('phong-bang')) void syncScreenRoomPlanFromSharePoint();

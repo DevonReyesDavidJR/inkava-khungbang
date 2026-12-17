@@ -3,7 +3,7 @@ import { lookupScreenRoomPlans } from '../services/screenRoomPlan';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { refKey, shortRefKey } from '../utils/screenRoomStatus';
 
-const POLL_MS = 3 * 60_000;
+const POLL_MS = 60_000;
 
 /**
  * Tự đối chiếu file Phòng Bảng: màu nào đã tô xanh thì tích luôn các khung của màu đó trong hệ thống

@@ -768,11 +768,21 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
 
   const backlogTotal = dayLoadSummaries.reduce((s, d) => s + d.backlog, 0);
 
+  // Ngày kế hoạch cho lệnh chạy của phiếu (cùng cách tra như phần Màu): một mã khung có thể lên máy nhiều ngày.
+  const kehoachDaysOf = (r: (typeof scopedRequests)[number]) => {
+    const byId = assignmentsIndex.byReqId.get(r.id);
+    if (byId?.length) return byId.map((a) => a.day);
+    const tech = getKehoachTechnology(r.machine);
+    return assignmentsIndex.getByStyle(r.styleCode).filter((a) => !tech || a.technology === tech).map((a) => a.day);
+  };
+
   const dayList = scopedRequests
     .filter((r) => {
       if (!isSampleTeam && r.status !== 'DA_XEP' && r.status !== 'DA_XONG') return false;
       if (r.orderCancelled) return false;
-      if (!isSampleTeam && Boolean(r.kehoachLate) !== showBacklog) return false;
+      // Mã xếp từ ngày trước (kể cả tồn) mà kế hoạch còn cho chạy ngày đang xem thì vẫn liệt kê ở ngày đó.
+      const onPlanDay = !isSampleTeam && selectedDay !== 'WEEK' && !showBacklog && kehoachDaysOf(r).includes(selectedDay);
+      if (!isSampleTeam && !onPlanDay && Boolean(r.kehoachLate) !== showBacklog) return false;
       if (!isSampleTeam && r.status === 'DA_XONG') return false; // khung đã chụp xong thì ẩn
       if (!matchesFilters(r)) return false;
       if (selectedDay === 'WEEK') {
@@ -783,7 +793,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         }
         return false;
       }
-      return (r.plannedDate || r.neededDate) === selectedDay;
+      return onPlanDay || (r.plannedDate || r.neededDate) === selectedDay;
     })
     .sort(
       (a, b) =>

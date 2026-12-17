@@ -6,7 +6,7 @@ import { parseSampleExcelFile } from '../utils/excelUtils';
 
 // v2: nạp lại một lần để dòng đã hoàn thành được tính là khung đã xong.
 const MARKER_KEY = 'ink_sample_file_synced_at_v2';
-const POLL_MS = 10 * 60_000;
+const POLL_MS = 60_000;
 
 /**
  * Tự nạp danh sách mã mẫu từ file Phòng Mẫu mà server đã tải về.
