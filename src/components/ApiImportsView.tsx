@@ -480,7 +480,7 @@ export function ApiImportsView() {
           <div>
             <h2 className="flex items-center gap-2 text-base font-semibold text-ink-charcoal">
               <FeatureIcon name="production" size="section" />
-              Đồng bộ tự động API Khung cần chụp (60 giây/lần)
+              Đồng bộ tự động API Khung cần chụp (1 giờ/lần)
             </h2>
             <p className="text-xs text-ink-muted">
               Mặc định đọc toàn bộ dữ liệu và nạp vào CSDL từ:{' '}

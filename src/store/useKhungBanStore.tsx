@@ -913,7 +913,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
-  // Automatic realtime sync every 60s (1 req/min << 30 req/min limit), paused when tab is hidden
+  // Automatic sync every hour, paused when tab is hidden
   useEffect(() => {
     if (!currentUser) return;
     void triggerRealtimeSync();
@@ -921,7 +921,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!document.hidden) {
         void triggerRealtimeSync();
       }
-    }, 60_000);
+    }, 60 * 60_000);
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser?.id]);
