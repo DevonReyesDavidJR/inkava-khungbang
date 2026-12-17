@@ -202,4 +202,17 @@ const item = (o: Record<string, unknown>) => ({
   assert.ok(api.isRequestListedOnDay(late, '2026-12-18', days, true));
 }
 
+
+// 12. Kho chứa khung: giữ 6 tháng gần nhất, bản không đọc được ngày vẫn giữ.
+{
+  const ds = await import('../src/utils/demandScope');
+  assert.equal(ds.stampIsoDate('05/12/2026 08:30'), '2026-12-05');
+  assert.equal(ds.frameWarehouseCutoff('2026-12-17'), '2026-06-17');
+  const kept = ds.pruneFrameWarehouse(
+    [{ verifiedAt: '16/06/2026' }, { verifiedAt: '17/06/2026 07:00' }, { verifiedAt: '2026-12-01' }, { verifiedAt: 'Đã chụp trước' }],
+    '2026-12-17'
+  ).map((v) => v.verifiedAt);
+  assert.deepEqual(kept, ['17/06/2026 07:00', '2026-12-01', 'Đã chụp trước']);
+}
+
 console.log('check-kehoach: OK');

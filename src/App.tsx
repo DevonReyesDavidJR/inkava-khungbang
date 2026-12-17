@@ -16,6 +16,9 @@ const WeekWorkView = lazy(() =>
 const InspectionView = lazy(() =>
   import('./components/InspectionView').then((m) => ({ default: m.InspectionView }))
 );
+const FrameWarehouseView = lazy(() =>
+  import('./components/FrameWarehouseView').then((m) => ({ default: m.FrameWarehouseView }))
+);
 const ScheduleView = lazy(() =>
   import('./components/ScheduleView').then((m) => ({ default: m.ScheduleView }))
 );
@@ -141,6 +144,7 @@ const AppContent: React.FC = () => {
               <WeekWorkView onNavigate={(tab) => handleNavigate(tab)} />
             )}
             {activeTab === 'inspection' && perms.allowedTabs.includes('inspection') && <InspectionView />}
+            {activeTab === 'warehouse' && perms.allowedTabs.includes('warehouse') && <FrameWarehouseView />}
             {activeTab === 'schedule' && perms.allowedTabs.includes('schedule') && (
               <ScheduleView
                 onOpenAdHoc={() => {
