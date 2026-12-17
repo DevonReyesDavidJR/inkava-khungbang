@@ -60,6 +60,8 @@ import {
   type KehoachDemandImport,
   type KehoachScheduledAssignment,
   kehoachPendingDate,
+  kehoachRequestDays,
+  isRequestListedOnDay,
 } from '../services/kehoachApi';
 import { refKey as screenRefKey } from '../utils/screenRoomStatus';
 import { tickRequestByScreenColors } from '../utils/screenRoomTick';
@@ -203,7 +205,8 @@ interface DayLoadSummary {
   over: number;
   under: number;
   overtimeApproved: boolean;
-  remaining: number; // khung trong ngày còn phải chụp (đã trừ khung chụp xong)
+  remaining: number; // khung còn phải chụp của các phiếu liệt kê trong ngày (isRequestListedOnDay), số ở menu và thanh ngày
+  plannedRemaining: number; // như remaining nhưng chỉ phiếu xếp đúng ngày này: mỗi khung tính một lần, dùng cộng cả tuần
   backlog: number; // khung tồn từ trước (API đánh dấu trễ), không tính vào total
 }
 
@@ -394,8 +397,22 @@ function loadInitialState(): KhungBanState {
 }
 
 function getDayLoadSummaries(
-  days: DayCapacityConfig[], requests: PrepRequest[], sampleMaxPercent: number
+  days: DayCapacityConfig[], requests: PrepRequest[], sampleMaxPercent: number, assignments: KehoachScheduledAssignment[]
 ): DayLoadSummary[] {
+  const runDays = new Map(
+    requests.filter((r) => r.status === 'DA_XEP' && !r.orderCancelled).map((r) => [r.id, kehoachRequestDays(assignments, r)])
+  );
+  const frameKey = (r: PrepRequest) =>
+    r.id.startsWith('KCC-REQ:') && r.type !== 'AD_HOC' && !isNoFrameCodeRequest(r) && r.groupSize.trim() ? r.groupSize.trim().toUpperCase() : r.id;
+  // Cùng mã khung trong ngày chỉ tính một bộ (lấy phiếu còn nhiều khung nhất).
+  const framesLeft = (list: PrepRequest[]) => {
+    const byFrame = new Map<string, number>();
+    for (const r of list) {
+      const left = r.status === 'DA_XONG' ? 0 : Math.max(0, r.framesCount - (r.completedFrameIndices?.length ?? 0));
+      byFrame.set(frameKey(r), Math.max(byFrame.get(frameKey(r)) ?? 0, left));
+    }
+    return Array.from(byFrame.values()).reduce((s, n) => s + n, 0);
+  };
   return days.map((day) => {
     const scheduledAll = requests.filter(
       (r) => (r.status === 'DA_XEP' || r.status === 'DA_XONG') && r.plannedDate === day.date && !r.orderCancelled
@@ -431,10 +448,11 @@ function getDayLoadSummaries(
     const mau = dedupedScheduled.filter((r) => r.type === 'MAU').reduce((s, r) => s + r.framesCount, 0);
     const adHoc = dedupedScheduled.filter((r) => r.type === 'AD_HOC').reduce((s, r) => s + r.framesCount, 0);
     const total = sanXuat + mau + adHoc;
-    const remaining = dedupedScheduled.reduce(
+    const plannedRemaining = dedupedScheduled.reduce(
       (s, r) => s + (r.status === 'DA_XONG' ? 0 : Math.max(0, r.framesCount - (r.completedFrameIndices?.length ?? 0))),
       0
     );
+    const remaining = framesLeft(requests.filter((r) => isRequestListedOnDay(r, day.date, runDays.get(r.id) ?? [])));
     const capacity = day.overtimeApproved ? day.overtimeCapacity : day.baseCapacity;
     const sampleCap = Math.floor((capacity * sampleMaxPercent) / 100);
     return {
@@ -452,6 +470,7 @@ function getDayLoadSummaries(
       under: Math.max(0, capacity - total),
       overtimeApproved: day.overtimeApproved,
       remaining,
+      plannedRemaining,
       backlog,
     };
   });
@@ -1168,8 +1187,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const dayLoadSummaries = useMemo(
-    () => getDayLoadSummaries(state.days, state.requests, state.settings.sampleMaxPercent),
-    [state.days, state.requests, state.settings.sampleMaxPercent]
+    () => getDayLoadSummaries(state.days, state.requests, state.settings.sampleMaxPercent, kehoachAssignments),
+    [state.days, state.requests, state.settings.sampleMaxPercent, kehoachAssignments]
   );
 
   const setCurrentRole = (role: UserRole) => {

@@ -16,7 +16,7 @@ import {
   PauseCircle,
   WarningCircle,
 } from '@phosphor-icons/react';
-import { isNoFrameCodeRequest, useKhungBan } from '../store/useKhungBanStore';
+import { useKhungBan } from '../store/useKhungBanStore';
 import { RegisterFramePicker, RegisterFrameTag } from './RegisterFramePicker';
 import {
   formatVnDateFull,
@@ -42,7 +42,7 @@ import {
   groupRequestsByStyle,
   type StyleRequestGroup,
 } from '../utils/scheduleGrouping';
-import { extractChecklistFromKhungResponse, fetchKhungByRef, findKehoachAssignmentsForStyle, formatKehoachSizeSummary, getFrameApprovalVersion, getKehoachPlannedMachineLabel, getKehoachTechnology, sortSizesNaturally } from '../services/kehoachApi';
+import { extractChecklistFromKhungResponse, fetchKhungByRef, findKehoachAssignmentsForStyle, formatKehoachSizeSummary, getFrameApprovalVersion, getKehoachPlannedMachineLabel, getKehoachTechnology, isRequestListedOnDay, kehoachRequestDays, sortSizesNaturally } from '../services/kehoachApi';
 
 /** Lệnh API chưa có mã khung: chưa biết bộ khung nào, chỉ đối chiếu file Phòng Bảng theo màu. */
 function NoFrameCodeNote() {
@@ -764,46 +764,20 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const weekDateSet = new Set(dayLoadSummaries.map((d) => d.date));
   const weekTotalFrames = isSampleTeam
     ? scopedRequests.filter((r) => !r.orderCancelled).reduce((s, r) => s + r.framesCount, 0)
-    : dayLoadSummaries.reduce((s, d) => s + d.remaining, 0);
+    : dayLoadSummaries.reduce((s, d) => s + d.plannedRemaining, 0); // mỗi khung tính một lần, không cộng dồn qua các ngày chạy
 
   const backlogTotal = dayLoadSummaries.reduce((s, d) => s + d.backlog, 0);
 
-  // Ngày kế hoạch cho lệnh chạy của phiếu (cùng cách tra như phần Màu): một mã khung có thể lên máy nhiều ngày.
-  const kehoachDaysOf = (r: (typeof scopedRequests)[number]) => {
-    const byId = assignmentsIndex.byReqId.get(r.id);
-    if (byId?.length) return byId.map((a) => a.day);
-    const tech = getKehoachTechnology(r.machine);
-    return assignmentsIndex.getByStyle(r.styleCode).filter((a) => !tech || a.technology === tech).map((a) => a.day);
-  };
-
   const inDay = (r: (typeof scopedRequests)[number], day: string, backlog: boolean) => {
-      if (!isSampleTeam && r.status !== 'DA_XEP' && r.status !== 'DA_XONG') return false;
-      if (r.orderCancelled) return false;
-      // Mã xếp từ ngày trước (kể cả tồn) mà kế hoạch còn cho chạy ngày đang xem thì vẫn liệt kê ở ngày đó.
-      const onPlanDay = !isSampleTeam && day !== 'WEEK' && !backlog && kehoachDaysOf(r).includes(day);
-      if (!isSampleTeam && !onPlanDay && Boolean(r.kehoachLate) !== backlog) return false;
-      if (!isSampleTeam && r.status === 'DA_XONG') return false; // khung đã chụp xong thì ẩn
-      if (day === 'WEEK') {
-        if (isSampleTeam) return true;
-        if (!r.plannedDate || weekDateSet.has(r.plannedDate)) return true;
-        if (realtimeSync.from && realtimeSync.to && r.plannedDate >= realtimeSync.from && r.plannedDate <= realtimeSync.to) {
-          return true;
-        }
-        return false;
-      }
-      return onPlanDay || (r.plannedDate || r.neededDate) === day;
-  };
-
-  // Số khung còn chụp trên thanh ngày: đếm đúng các phiếu danh sách ngày đó liệt kê (bỏ bộ lọc), cùng mã khung chỉ tính một bộ.
-  const dayRemaining = (day: string) => {
-    const byFrame = new Map<string, number>();
-    for (const r of scopedRequests) {
-      if (!inDay(r, day, false)) continue;
-      const left = r.status === 'DA_XONG' ? 0 : Math.max(0, r.framesCount - (r.completedFrameIndices?.length ?? 0));
-      const k = r.id.startsWith('KCC-REQ:') && r.type !== 'AD_HOC' && !isNoFrameCodeRequest(r) && r.groupSize.trim() ? r.groupSize.trim().toUpperCase() : r.id;
-      byFrame.set(k, Math.max(byFrame.get(k) ?? 0, left));
+    if (day !== 'WEEK') {
+      // Cùng quy tắc với số ở menu và thanh ngày (isRequestListedOnDay); đội mẫu xem cả phiếu đã xong.
+      if (isSampleTeam) return !r.orderCancelled && (r.plannedDate || r.neededDate) === day;
+      return isRequestListedOnDay(r, day, kehoachRequestDays(kehoachAssignments, r), backlog);
     }
-    return Array.from(byFrame.values()).reduce((s, n) => s + n, 0);
+    if (isSampleTeam) return !r.orderCancelled;
+    if (r.status !== 'DA_XEP' || r.orderCancelled || Boolean(r.kehoachLate) !== backlog) return false;
+    if (!r.plannedDate || weekDateSet.has(r.plannedDate)) return true;
+    return Boolean(realtimeSync.from && realtimeSync.to && r.plannedDate >= realtimeSync.from && r.plannedDate <= realtimeSync.to);
   };
 
   const dayList = scopedRequests
@@ -1360,8 +1334,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
             </button>
             {dayLoadSummaries.map((d) => {
               const active = d.date === selectedDay;
-              const remaining = isSampleTeam ? d.remaining : dayRemaining(d.date);
-              const isPastPending = d.date < TODAY && remaining > 0;
+              const isPastPending = d.date < TODAY && d.remaining > 0;
               return (
                 <button
                   key={d.date}
@@ -1389,7 +1362,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                           : 'bg-ink-cobalt-soft text-ink-cobalt'
                     }`}
                   >
-                    {remaining}
+                    {d.remaining}
                   </span>
                 </button>
               );

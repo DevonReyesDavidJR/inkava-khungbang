@@ -707,6 +707,32 @@ export function findKehoachAssignmentsForStyle(assignments: KehoachScheduledAssi
   return assignments.filter((entry) => kehoachRefKey(entry.ref).startsWith(`${key}-`));
 }
 
+/** Các ngày kế hoạch cho lệnh chạy của một phiếu: theo id phiếu, không có thì theo mã hàng cùng công nghệ. */
+export function kehoachRequestDays(
+  assignments: KehoachScheduledAssignment[],
+  req: { id: string; styleCode: string; machine: string }
+): string[] {
+  const byId = assignments.filter((a) => a.requestId === req.id);
+  if (byId.length) return byId.map((a) => a.day);
+  const tech = getKehoachTechnology(req.machine);
+  return findKehoachAssignmentsForStyle(assignments, req.styleCode).filter((a) => !tech || a.technology === tech).map((a) => a.day);
+}
+
+/**
+ * Phiếu đã xếp có nằm trong danh sách chụp của ngày `day` không: ngày xếp đúng ngày đó, hoặc kế hoạch còn cho chạy ngày đó
+ * (mã xếp từ ngày trước, kể cả tồn). Dùng chung cho danh sách ngày, số trên thanh ngày và số ở menu.
+ */
+export function isRequestListedOnDay(
+  req: { status: string; orderCancelled?: boolean; kehoachLate?: boolean; plannedDate?: string; neededDate: string },
+  day: string,
+  runDays: readonly string[],
+  backlog = false
+): boolean {
+  if (req.status !== 'DA_XEP' || req.orderCancelled) return false;
+  if (!backlog && runDays.includes(day)) return true;
+  return Boolean(req.kehoachLate) === backlog && (req.plannedDate || req.neededDate) === day;
+}
+
 export function getKehoachPlannedMachineLabel(assignments: KehoachScheduledAssignment[]) {
   return [...new Set(assignments.map(({ machine, technologyLabel }) =>
     machine && technologyLabel ? `${technologyLabel} (${machine})` : machine || technologyLabel,
