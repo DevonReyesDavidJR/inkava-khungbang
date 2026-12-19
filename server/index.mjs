@@ -1738,7 +1738,7 @@ const server = http.createServer(async (req, res) => {
         const upstreamResp = await fetch(upstreamUrl.toString(), {
           method: 'GET',
           headers,
-          signal: AbortSignal.timeout(15_000),
+          signal: AbortSignal.timeout(40_000),
         });
         const text = await upstreamResp.text();
         if (upstreamResp.ok) {
