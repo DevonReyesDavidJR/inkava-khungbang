@@ -10,7 +10,7 @@ export function ScreenRoomPlanByRef({ plan, error, samples = [], historical = fa
   samples?: ScreenRoomSampleContext[];
   historical?: boolean;
 }) {
-  const rows = plan?.rows.map((row) => ({ row, matchesSample: samples.some((sample) => sameScreenRoomSample(row, sample)) })) ?? [];
+  const rows = plan?.rows.filter((row) => row.sheet === 'NANG-LUC-CHUP-BANG').map((row) => ({ row, matchesSample: samples.some((sample) => sameScreenRoomSample(row, sample)) })) ?? [];
   const matches = rows.filter(({ matchesSample }) => matchesSample).length;
 
   return (
@@ -33,15 +33,14 @@ export function ScreenRoomPlanByRef({ plan, error, samples = [], historical = fa
             {plan.sourceName} · Chỉ lấy dữ liệu khung đã chụp từ <strong>01/04/2026</strong> trở về sau (khung trước T4/2026 đã hủy).
           </p>
           {matches > 0 && <p className="text-xs text-emerald-900">Dòng tô xanh trùng khách hàng, công nghệ và ngày cần mẫu.</p>}
-          {(['NANG-LUC-CHUP-BANG', 'CANG_THEO_MA_HANG'] as const).map((sheet) => {
-            const isPlan = sheet === 'NANG-LUC-CHUP-BANG';
+          {(['NANG-LUC-CHUP-BANG'] as const).map((sheet) => {
             const sheetRows = rows.filter(({ row }) => row.sheet === sheet)
               .sort((a, b) => Number(b.matchesSample) - Number(a.matchesSample) || b.row.row - a.row.row);
             if (!sheetRows.length) return null;
-            const label = isPlan ? 'Kế hoạch chụp bảng' : 'Căng theo mã hàng';
-            const shotGreenCount = isPlan ? sheetRows.filter(({ row }) => Boolean(row.shotCompleted)).length : 0;
+            const label = 'Kế hoạch chụp bảng';
+            const shotGreenCount = sheetRows.filter(({ row }) => Boolean(row.shotCompleted)).length;
             const headings = ['Dòng', 'Khách hàng', 'Công nghệ', 'Mùa / Mã code', 'Màu vải', 'PO', 'Group size', 'Số khung',
-              isPlan ? 'Ngày chụp' : 'Ngày', isPlan ? 'Ngày cần' : 'Ngày đã chụp', isPlan ? 'Trạng thái / File mềm' : 'Tình trạng', 'Chi tiết'];
+              'Ngày chụp', 'Ngày cần', 'Trạng thái / File mềm', 'Chi tiết'];
             return (
               <section key={sheet}>
                 <h3 className="mb-1.5 flex flex-wrap items-center gap-2 text-xs font-medium text-ink-charcoal">
@@ -67,7 +66,7 @@ export function ScreenRoomPlanByRef({ plan, error, samples = [], historical = fa
                           row.status || '-'
                         );
                         const cells = [row.row, row.customer, row.technology, row.season, row.color, row.po, row.groupSize, row.frames,
-                          displayDate(row.date), displayDate(isPlan ? row.neededDate : row.shotDate), statusCell, row.detail];
+                          displayDate(row.date), displayDate(row.neededDate), statusCell, row.detail];
                         return <tr key={row.row} className={row.shotCompleted ? 'bg-emerald-50/70' : matchesSample ? 'bg-emerald-50' : 'even:bg-ink-paper/60'}>
                           {cells.map((cell, index) => <td key={headings[index]} className="max-w-56 break-words px-2.5 py-2 align-top">{cell || '-'}</td>)}
                         </tr>;

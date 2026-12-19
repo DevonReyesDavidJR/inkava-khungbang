@@ -240,4 +240,43 @@ const item = (o: Record<string, unknown>) => ({
   assert.deepEqual(scheduled.filter((a) => a.ref === '12557').map((a) => [a.day, Boolean(a.chot)]), [['2026-12-18', true], ['2026-12-19', false]]);
 }
 
+// 14. Mã khung chưa chốt: file Phòng Bảng tô xanh thì tự xác nhận đã chụp, chưa xanh / khác công nghệ / lần chụp quá cũ thì không.
+{
+  const tick = await import('../src/utils/screenRoomTick');
+  const { TODAY, addIsoDays } = await import('../src/data/seedData');
+  const day = addIsoDays(TODAY, 5);
+  const resp = { ...base, from: TODAY, to: addIsoDays(TODAY, 13), today: TODAY, items: [item({
+    firstNeeded: day,
+    prints: [{ printId: 4948, print: 'AW+ILP', ref: '12557', season: 'SS27', soKhung: 1, khungChiTiet: [row({})] }],
+    jobs: [job({ jobId: 'A', day })],
+  })] } as any;
+  const [frame] = api.getPlannedFrames(resp, 'lich').frames;
+  const sheetRow = (o: Record<string, unknown>) => ({ sheet: 'NANG-LUC-CHUP-BANG', ref: '12557', customer: 'ARENA', technology: 'K3', color: '708', groupSize: '', detail: '', frames: '1', date: TODAY, neededDate: '', shotDate: TODAY, shotCompleted: true, ...o });
+  const state = (rows: unknown[], requests: unknown[] = []) =>
+    tick.plannedFrameState(frame, tick.getPlannedRequestProgress(resp, requests as any, rows as any, addIsoDays(TODAY, -60))).state;
+  assert.equal(state([]), 'chua');
+  assert.equal(state([sheetRow({})]), 'dat');
+  assert.equal(state([sheetRow({ shotCompleted: false })]), 'chua');
+  assert.equal(state([sheetRow({ technology: 'BTĐ' })]), 'chua');
+  assert.equal(state([sheetRow({ date: addIsoDays(TODAY, -40) })]), 'chua');
+  const [req] = api.mapKhungCanChupToPrepRequests(resp).pendingRequests;
+  assert.equal(state([sheetRow({})], [{ ...req, screenTickManual: true }]), 'chua');
+  assert.equal(state([], [{ ...req, status: 'DA_XONG' }]), 'dat');
+}
+
+// 15. File Phòng Bảng: chỉ đọc sheet NANG-LUC-CHUP-BANG, sheet khác đổi cột không làm hỏng đồng bộ, cột size đổi đuôi vẫn nhận.
+{
+  const xlsx = await import('xlsx');
+  const X = ((xlsx as any).default ?? xlsx) as typeof import('xlsx');
+  const { parseScreenRoomWorkbookData } = await import('../server/screenRoomWorkbook.mjs');
+  const wb = X.utils.book_new();
+  X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet([
+    ['NGÀY CHỤP', 'KHÁCH HÀNG', 'MÃ HÀNG', 'MÀU VẢI', 'GROUP SIZE / CHI TIẾT', 'SỐ KHUNG', 'CÔNG NGHỆ', 'NGÀY CẦN'],
+    ['2026-12-18', 'ARENA', '12557', '708', 'SIZE 8-16A', '1', 'K3', '2026-12-19'],
+  ]), 'NANG-LUC-CHUP-BANG');
+  X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet([['MA HANG'], ['999']]), 'CANG_THEO_MA_HANG');
+  const rows = parseScreenRoomWorkbookData(X, X.write(wb, { type: 'buffer', bookType: 'xlsx' }), 'buffer');
+  assert.deepEqual(rows.map((r) => [r.ref, r.groupSize, r.date]), [['12557', 'SIZE 8-16A', '2026-12-18']]);
+}
+
 console.log('check-kehoach: OK');

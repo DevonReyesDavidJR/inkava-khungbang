@@ -1,10 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { addIsoDays, formatVnDateFull, TODAY } from '../data/seedData';
-import { fetchKhungCanChup, getPlannedFrames, type KhungCanChupResponse } from '../services/kehoachApi';
+import { fetchKhungCanChup, getPlannedFrames, mapKhungCanChupToPrepRequests, type KhungCanChupResponse } from '../services/kehoachApi';
+import { lookupScreenRoomPlans } from '../services/screenRoomPlan';
+import { useKhungBan } from '../store/useKhungBanStore';
+import type { PrepRequest, ScreenRoomPlanRow } from '../types/khungban';
+import { SCREEN_ROOM_SHOT_MIN_DATE } from '../utils/excelUtils';
+import { shortRefKey } from '../utils/screenRoomStatus';
+import { getPlannedRequestProgress, plannedFrameState } from '../utils/screenRoomTick';
 
 const SHOOT_STATE: Record<string, { label: string; tone: string }> = {
   dat: { label: 'Đã chụp', tone: 'bg-emerald-100 text-emerald-900' },
   chua: { label: 'Chưa chụp', tone: 'bg-amber-100 text-amber-900' },
+  mot_phan: { label: 'Đã chụp một phần', tone: 'bg-amber-100 text-amber-900' },
   khong_ap_dung: { label: 'Không cần chụp', tone: 'bg-ink-well text-ink-charcoal' },
 };
 const COLUMNS = ['Mã khung', 'Công nghệ', 'Mã hàng', 'Khách hàng', 'Lên máy sớm nhất', 'Máy', 'Số khung', 'Sản lượng', 'Tình trạng'];
@@ -21,6 +28,9 @@ export function PlannedFramesPanels({ syncing, ...filters }: Filters & { syncing
   const [resp, setResp] = useState<KhungCanChupResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const { requests } = useKhungBan();
+  const [screenRows, setScreenRows] = useState<ScreenRoomPlanRow[]>([]);
+  const [screenError, setScreenError] = useState(false);
   const to = addIsoDays(TODAY, 13);
 
   // Đợi đồng bộ chung xong mới tải, và tải lại sau mỗi lần đồng bộ.
@@ -39,18 +49,40 @@ export function PlannedFramesPanels({ syncing, ...filters }: Filters & { syncing
     return () => ctrl.abort();
   }, [syncing, to, attempt]);
 
+  // Dòng Phòng Bảng của các mã API còn báo chưa chụp, đọc lại mỗi phút như tự xác nhận phiếu chụp.
+  useEffect(() => {
+    if (!resp) return;
+    const refs = mapKhungCanChupToPrepRequests(resp).pendingRequests
+      .flatMap((req) => [req.styleCode, shortRefKey(req.styleCode)])
+      .filter((ref): ref is string => Boolean(ref));
+    if (!refs.length) return;
+    const ctrl = new AbortController();
+    const load = () => lookupScreenRoomPlans(refs, ctrl.signal)
+      .then((res) => { if (!ctrl.signal.aborted) { setScreenRows(res.rows); setScreenError(false); } })
+      .catch(() => { if (!ctrl.signal.aborted) setScreenError(true); });
+    void load();
+    const timer = window.setInterval(() => { if (!document.hidden) void load(); }, 60_000);
+    return () => { ctrl.abort(); window.clearInterval(timer); };
+  }, [resp]);
+  const progress = useMemo(
+    () => (resp ? getPlannedRequestProgress(resp, requests, screenRows, SCREEN_ROOM_SHOT_MIN_DATE) : new Map<string, PrepRequest>()),
+    [resp, requests, screenRows]
+  );
+
   const retry = () => { setError(null); setAttempt((n) => n + 1); };
   const range = `${formatVnDateFull(TODAY)} đến ${formatVnDateFull(to)}`;
   return (
     <>
-      <FramesPanel {...filters} resp={resp} error={error} onRetry={retry} source="chot" title="Mã khung đã chốt" note={`Lịch đã chốt, ${range}.`} />
-      <FramesPanel {...filters} resp={resp} error={error} onRetry={retry} source="lich" title="Mã khung chưa chốt (dự kiến)" note={`Lịch dự kiến chưa chốt, ${range}. Máy và giờ còn có thể đổi.`} />
+      <FramesPanel {...filters} resp={resp} progress={progress} screenError={screenError} error={error} onRetry={retry} source="chot" title="Mã khung đã chốt" note={`Lịch đã chốt, ${range}.`} />
+      <FramesPanel {...filters} resp={resp} progress={progress} screenError={screenError} error={error} onRetry={retry} source="lich" title="Mã khung chưa chốt (dự kiến)" note={`Lịch dự kiến chưa chốt, ${range}. Máy và giờ còn có thể đổi.`} />
     </>
   );
 }
 
-function FramesPanel({ search, tech, machine, onOpen, onRetry, resp, error, source, title, note }: Filters & {
+function FramesPanel({ search, tech, machine, onOpen, onRetry, resp, progress, screenError, error, source, title, note }: Filters & {
   resp: KhungCanChupResponse | null;
+  progress: Map<string, PrepRequest>;
+  screenError: boolean;
   error: string | null;
   onRetry: () => void;
   source: 'chot' | 'lich';
@@ -61,12 +93,13 @@ function FramesPanel({ search, tech, machine, onOpen, onRetry, resp, error, sour
   const data = useMemo(() => (resp ? getPlannedFrames(resp, source) : null), [resp, source]);
 
   const query = search.trim().toLocaleLowerCase('vi-VN');
-  const matched = useMemo(() => (data?.frames ?? []).filter((f) =>
+  const frames = useMemo(() => (data?.frames ?? []).map((f) => ({ ...f, ...plannedFrameState(f, progress) })), [data, progress]);
+  const matched = useMemo(() => frames.filter((f) =>
     (tech === 'ALL' || f.technology === tech) &&
     (machine === 'ALL' || f.machines.includes(machine)) &&
     (!query || [f.frameCode, ...f.refs, ...f.customers, ...f.machines].some((v) => v.toLocaleLowerCase('vi-VN').includes(query)))
-  ), [data, tech, machine, query]);
-  const missing = matched.filter((f) => f.shootState === 'chua');
+  ), [frames, tech, machine, query]);
+  const missing = matched.filter((f) => f.state === 'chua' || f.state === 'mot_phan');
   const rows = onlyMissing ? missing : matched;
 
   return (
@@ -77,7 +110,8 @@ function FramesPanel({ search, tech, machine, onOpen, onRetry, resp, error, sour
       <div className="space-y-2 px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-ink-muted">
-            {note} Tình trạng chụp theo API Kế hoạch.
+            {note} Khung API báo chưa chụp nhưng đã tô xanh trong file Phòng Bảng thì tự xác nhận đã chụp.
+            {screenError && ' Chưa đọc được file Phòng Bảng.'}
           </p>
           <label className="inline-flex min-h-9 items-center gap-2 text-xs font-medium text-ink-charcoal">
             <input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} />
@@ -102,7 +136,7 @@ function FramesPanel({ search, tech, machine, onOpen, onRetry, resp, error, sour
               </thead>
               <tbody className="divide-y divide-ink-border">
                 {rows.map((f) => {
-                  const state = SHOOT_STATE[f.shootState] ?? { label: 'Chưa rõ', tone: 'bg-ink-well text-ink-charcoal' };
+                  const state = SHOOT_STATE[f.state] ?? { label: 'Chưa rõ', tone: 'bg-ink-well text-ink-charcoal' };
                   return (
                     <tr key={f.key} className="align-top even:bg-ink-paper/60">
                       <th scope="row" className="px-3 py-2 text-left font-semibold tabular-nums">
@@ -123,7 +157,7 @@ function FramesPanel({ search, tech, machine, onOpen, onRetry, resp, error, sour
                       <td className="px-3 py-2 font-semibold">{f.machines.join(', ') || 'Chưa có máy'}</td>
                       <td className="px-3 py-2 tabular-nums">{f.soKhung ?? '—'}</td>
                       <td className="px-3 py-2 tabular-nums">{f.pcs.toLocaleString('vi-VN')}</td>
-                      <td className="px-3 py-2"><span className={`whitespace-nowrap rounded-md px-2 py-0.5 font-medium ${state.tone}`}>{state.label}</span></td>
+                      <td className="px-3 py-2"><span className={`whitespace-nowrap rounded-md px-2 py-0.5 font-medium ${state.tone}`}>{state.label}</span>{f.confirmedBy && <div className="mt-0.5 max-w-48 text-ink-muted">{f.confirmedBy}</div>}</td>
                     </tr>
                   );
                 })}

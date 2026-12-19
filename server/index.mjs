@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { assertSharePointUrl, getSharePointSourceFile, handleSharePointFile } from './sharepoint.mjs';
-import { parseScreenRoomWorkbookData } from './screenRoomWorkbook.mjs';
+import { parseScreenRoomWorkbookData, SCREEN_ROOM_SHEET } from './screenRoomWorkbook.mjs';
 import {
   getBearerToken,
   hashPassword,
@@ -1857,13 +1857,12 @@ const server = http.createServer(async (req, res) => {
 });
 
 const screenRoomRefKey = (ref) => ref.normalize('NFC').trim().replace(/\s+/g, ' ').toUpperCase();
-const SCREEN_ROOM_SHEET_NAMES = ['NANG-LUC-CHUP-BANG', 'CANG_THEO_MA_HANG'];
 
 function storeScreenRoomPlan(sourceName, rows) {
   const rowsByRef = Object.create(null);
   for (const row of rows) {
     if (typeof row?.ref !== 'string' || !screenRoomRefKey(row.ref) || !Number.isInteger(row.row) || row.row < 2 ||
-        !SCREEN_ROOM_SHEET_NAMES.includes(row.sheet)) {
+        row.sheet !== SCREEN_ROOM_SHEET) {
       throw new Error('Một dòng trong kế hoạch Phòng Bảng thiếu mã hàng hoặc vị trí nguồn.');
     }
     (rowsByRef[screenRoomRefKey(row.ref)] ??= []).push(row);
