@@ -64,6 +64,8 @@ export interface KehoachScheduledAssignment {
   printGroups?: KehoachPrintGroup[];
   /** Lệnh in của mã khung này bị API đánh dấu trễ (tồn từ trước). */
   late?: boolean;
+  /** true: lệnh thuộc bản đã chốt; không có: lịch dự kiến, chưa chốt. */
+  chot?: boolean;
   scheduledTotals: number[];
   pendingTotals: number[];
   shootStates: string[];
@@ -590,6 +592,10 @@ export function getKehoachScheduledAssignments(response: KhungCanChupResponse): 
       };
       jobs.set(key, entry);
     }
+    if (job.source === 'chot') {
+      entry.assignment.chot = true;
+      for (const frame of entry.frames.values()) frame.chot = true;
+    }
     if (!countFrames) return entry;
     const shooting = job.chupKhung?.state || 'khong_ro';
     const quantity = positiveFrameCount(job.soKhung);
@@ -692,6 +698,56 @@ export function getKehoachScheduledAssignments(response: KhungCanChupResponse): 
   }
   return [...jobs.values()].flatMap(({ assignment, frames }) => frames.size ? [...frames.values()] : [assignment])
     .sort((a, b) => a.day.localeCompare(b.day) || a.ref.localeCompare(b.ref) || (a.machine ?? '').localeCompare(b.machine ?? ''));
+}
+
+export interface PlannedFrame {
+  key: string;
+  frameCode: string;
+  technology: string;
+  shootState: string;
+  soKhung: number | null;
+  nhomSize: string[];
+  refs: string[];
+  customers: string[];
+  machines: string[];
+  pcs: number;
+  /** Lượt chạy sớm nhất trong phần lịch đang xét. */
+  first: { day: string; start: string | null; machine: string | null };
+  /** Mọi lệnh của khung đều không rõ size, API gắn cho nhiều bộ khung. */
+  sizeUnclear: boolean;
+}
+
+/** Mã khung có lệnh trong bản chốt (chot) hoặc lịch dự kiến chưa chốt (lich), sớm nhất trước; kèm các mã hàng đã có lịch mà API chưa có mã khung. */
+export function getPlannedFrames(response: KhungCanChupResponse, source: 'chot' | 'lich'): { frames: PlannedFrame[]; refsWithoutCode: string[] } {
+  // Ngày sản xuất tính từ 06:00, nên giờ 00:00-05:59 là cuối ngày; chưa có giờ thì xếp sau cùng trong ngày.
+  const order = (job: { day: string; start: string | null }) =>
+    `${kehoachPlanDay(job.day)} ${!job.start ? '2' : job.start < '06:00' ? '1' : '0'}${job.start ?? ''}`;
+  const unique = (values: (string | null | undefined)[]) => Array.from(new Set(values.filter((v): v is string => Boolean(v))));
+  const frames = (response.items ?? []).flatMap((item): PlannedFrame[] => {
+    // Một lệnh có nhiều hình in thì lặp lại trong mục khung, chỉ cộng số lượng một lần.
+    const jobs = [...new Map((item.jobs ?? [])
+      .filter((job) => job.source === source && job.machineType === item.machineType && kehoachPlanDay(job.day))
+      .map((job) => [JSON.stringify([job.jobId, job.day, job.machine, job.start, job.ref, job.model, job.po, job.pcs]), job] as const)).values()]
+      .sort((a, b) => order(a).localeCompare(order(b)));
+    if (!item.khung || !jobs.length) return [];
+    return [{
+      key: `${item.machineType}:${item.khung}`,
+      frameCode: item.khung,
+      technology: FACTORY_MACHINE_GROUPS.find((group) => group.id === item.machineType)?.label || item.machineLabel,
+      shootState: item.chupKhung?.state || 'khong_ro',
+      soKhung: positiveFrameCount(item.soKhung) ?? null,
+      nhomSize: unique(item.nhomSize ?? []),
+      refs: unique(jobs.map((job) => job.ref)),
+      customers: unique(jobs.map((job) => job.customer)),
+      machines: unique(jobs.map((job) => job.machine)),
+      pcs: jobs.reduce((sum, job) => sum + (job.pcs ?? 0), 0),
+      first: { day: kehoachPlanDay(jobs[0].day), start: jobs[0].start, machine: jobs[0].machine },
+      sizeUnclear: jobs.every((job) => isAmbiguousSizeJob(item, job)),
+    }];
+  }).sort((a, b) => order(a.first).localeCompare(order(b.first)) || a.frameCode.localeCompare(b.frameCode));
+  const refsWithoutCode = unique([...(response.chuaCoMaKhung ?? []), ...(response.chuaKhopHinhIn ?? [])]
+    .filter((job) => job.source === source).map((job) => job.ref)).sort();
+  return { frames, refsWithoutCode };
 }
 
 export function findKehoachAssignmentsForRef(assignments: KehoachScheduledAssignment[], ref: string) {

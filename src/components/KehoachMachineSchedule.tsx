@@ -16,6 +16,10 @@ export function KehoachMachineSchedule({ assignments, search, from, to, lastSync
       .some((value) => value?.toLocaleLowerCase('vi-VN').includes(query))) : assignments;
   const refs = new Set(rows.map((row) => row.ref.toUpperCase())).size;
   const requirements = getPlannedKehoachFrameLists(null, getKehoachAssignedTechnologies(rows));
+  const sections = [
+    { title: 'Đã chốt', rows: rows.filter((row) => row.chot) },
+    { title: 'Chưa chốt (dự kiến)', rows: rows.filter((row) => !row.chot) },
+  ];
   const columns = ['Mã hàng', 'Khách hàng', 'Mùa', 'Ngày lên máy', 'Máy', 'Công nghệ', 'Mã khung'];
 
   return (
@@ -38,14 +42,16 @@ export function KehoachMachineSchedule({ assignments, search, from, to, lastSync
         )}
         {!rows.length ? (
           <p className="text-xs text-ink-muted">{lastSyncAt ? 'Không tìm thấy lệnh đã xếp theo bộ lọc hiện tại.' : 'Chưa có lịch máy đồng bộ từ API.'}</p>
-        ) : (
-          <div role="region" aria-label="Lịch máy Kế hoạch" tabIndex={0} className="max-h-80 overflow-auto rounded-lg border border-ink-border">
+        ) : sections.map((section) => (
+          <section key={section.title} className="space-y-1.5">
+          <h3 className="text-xs font-semibold text-ink-charcoal">{section.title} · {new Set(section.rows.map((row) => row.ref.toUpperCase())).size} mã hàng</h3>
+          {section.rows.length > 0 && <div role="region" aria-label={`Lịch máy Kế hoạch, ${section.title}`} tabIndex={0} className="max-h-80 overflow-auto rounded-lg border border-ink-border">
             <table className="w-full min-w-max text-left text-xs text-ink-charcoal">
               <thead className="sticky top-0 border-b border-ink-border bg-ink-paper">
                 <tr>{columns.map((label) => <th key={label} scope="col" className="whitespace-nowrap px-3 py-2">{label}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-ink-border">
-                {rows.map((row) => (
+                {section.rows.map((row) => (
                   <tr key={JSON.stringify([row.ref, row.season, row.day, row.machine, row.technology, row.frameCode])} className="even:bg-ink-paper/60">
                     <th scope="row" className="px-3 py-2 text-left tabular-nums">
                       <button type="button" onClick={() => onOpen(row.ref)} className="font-semibold text-ink-cobalt underline underline-offset-2">{row.ref}</button>
@@ -60,8 +66,9 @@ export function KehoachMachineSchedule({ assignments, search, from, to, lastSync
                 ))}
               </tbody>
             </table>
-          </div>
-        )}
+          </div>}
+          </section>
+        ))}
       </div>
     </details>
   );

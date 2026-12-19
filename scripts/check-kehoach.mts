@@ -217,4 +217,27 @@ const item = (o: Record<string, unknown>) => ({
   assert.deepEqual(kept, ['17/02/2027 07:00', '2027-08-01', 'Đã chụp trước']);
 }
 
+// 13. Mã khung theo lịch: tách đã chốt và chưa chốt, không cộng trùng hình in, 00:00-05:59 là cuối ngày sản xuất.
+{
+  const lich = (o: Record<string, unknown>) => job({ jobId: 'A', day: '2026-12-19', start: '22:42', pcs: 100, ...o });
+  const resp = {
+    ...base,
+    items: [
+      item({ khung: 'DEM', jobs: [lich({ start: '01:00' })] }),
+      item({ khung: 'TOI', jobs: [lich({ jobId: 'B', day: '2026-12-21', machine: 'K3-02', pcs: 50 }), lich({ printId: 1 }), lich({ printId: 2 })] }),
+      item({ khung: 'CHOT', jobs: [lich({ source: 'chot' }), lich({ source: 'book' })] }),
+    ],
+    chuaCoMaKhung: [lich({ ref: '347054' }), lich({ ref: '347054' }), lich({ ref: '999', source: 'book' })],
+  } as any;
+  const { frames, refsWithoutCode } = api.getPlannedFrames(resp, 'lich');
+  assert.deepEqual(frames.map((f) => f.frameCode), ['TOI', 'DEM']);
+  assert.equal(frames[0].pcs, 150);
+  assert.deepEqual(frames[0].machines, ['K3-01', 'K3-02']);
+  assert.equal(frames[0].first.day, '2026-12-19');
+  assert.deepEqual(refsWithoutCode, ['347054']);
+  assert.deepEqual(api.getPlannedFrames(resp, 'chot').frames.map((f) => f.frameCode), ['CHOT']);
+  const scheduled = api.getKehoachScheduledAssignments({ ...resp, items: [item({ khung: 'C', jobs: [lich({ source: 'chot', day: '2026-12-18' }), lich({})] })] } as any);
+  assert.deepEqual(scheduled.filter((a) => a.ref === '12557').map((a) => [a.day, Boolean(a.chot)]), [['2026-12-18', true], ['2026-12-19', false]]);
+}
+
 console.log('check-kehoach: OK');
