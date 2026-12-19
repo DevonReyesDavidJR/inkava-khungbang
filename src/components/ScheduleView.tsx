@@ -30,6 +30,7 @@ import { FeatureIcon } from './FeatureIcon';
 import { PageHeader } from './PageHeader';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
 import { KehoachMachineSchedule } from './KehoachMachineSchedule';
+import { PlannedFramesPanels } from './PlannedFramesPanel';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { getPermissions } from '../auth/permissions';
@@ -1026,6 +1027,14 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         to={realtimeSync.to}
         lastSyncAt={realtimeSync.lastSyncAt}
         stale={Boolean(realtimeSync.error)}
+        onOpen={(ref) => setFrameList({ ref })}
+      />}
+
+      {!isSampleTeam && <PlannedFramesPanels
+        search={search}
+        tech={techFilter}
+        machine={machineFilter}
+        refreshKey={realtimeSync.lastSyncAt}
         onOpen={(ref) => setFrameList({ ref })}
       />}
 
