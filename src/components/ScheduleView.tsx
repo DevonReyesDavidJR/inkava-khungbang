@@ -1034,7 +1034,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         search={search}
         tech={techFilter}
         machine={machineFilter}
-        refreshKey={realtimeSync.lastSyncAt}
+        syncing={realtimeSync.loading}
         onOpen={(ref) => setFrameList({ ref })}
       />}
 

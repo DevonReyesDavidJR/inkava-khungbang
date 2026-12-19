@@ -885,7 +885,8 @@ async function readKhungCanChupResponse<T>(
   const abort = () => controller.abort();
   signal?.throwIfAborted();
   signal?.addEventListener('abort', abort, { once: true });
-  const timer = window.setTimeout(() => controller.abort(), 15_000);
+  // Dài hơn giới hạn của server (40 giây) và nginx (45 giây) để nhận được lỗi cụ thể từ server.
+  const timer = window.setTimeout(() => controller.abort(new Error('API Kế hoạch phản hồi quá lâu. Vui lòng thử tải lại.')), 50_000);
   try {
     const useBackendProxy = isServerApiMode();
     const { apiBaseUrl } = getDataSourceInfo();

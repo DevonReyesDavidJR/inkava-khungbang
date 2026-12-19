@@ -17,12 +17,15 @@ interface Filters {
 }
 
 /** Mã khung 14 ngày tới, tách bản đã chốt và lịch dự kiến. Chỉ để xem, tải riêng vì đồng bộ chung chỉ lấy tuần này. */
-export function PlannedFramesPanels({ refreshKey, ...filters }: Filters & { refreshKey: string | null }) {
+export function PlannedFramesPanels({ syncing, ...filters }: Filters & { syncing: boolean }) {
   const [resp, setResp] = useState<KhungCanChupResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const to = addIsoDays(TODAY, 13);
 
+  // Đợi đồng bộ chung xong mới tải, và tải lại sau mỗi lần đồng bộ.
   useEffect(() => {
+    if (syncing) return;
     const ctrl = new AbortController();
     fetchKhungCanChup(TODAY, to, ctrl.signal)
       .then((next) => {
@@ -34,20 +37,22 @@ export function PlannedFramesPanels({ refreshKey, ...filters }: Filters & { refr
         if (!ctrl.signal.aborted) setError(err instanceof Error ? err.message : 'Không tải được lịch Kế hoạch.');
       });
     return () => ctrl.abort();
-  }, [refreshKey, to]);
+  }, [syncing, to, attempt]);
 
+  const retry = () => { setError(null); setAttempt((n) => n + 1); };
   const range = `${formatVnDateFull(TODAY)} đến ${formatVnDateFull(to)}`;
   return (
     <>
-      <FramesPanel {...filters} resp={resp} error={error} source="chot" title="Mã khung đã chốt" note={`Lịch đã chốt, ${range}.`} />
-      <FramesPanel {...filters} resp={resp} error={error} source="lich" title="Mã khung chưa chốt (dự kiến)" note={`Lịch dự kiến chưa chốt, ${range}. Máy và giờ còn có thể đổi.`} />
+      <FramesPanel {...filters} resp={resp} error={error} onRetry={retry} source="chot" title="Mã khung đã chốt" note={`Lịch đã chốt, ${range}.`} />
+      <FramesPanel {...filters} resp={resp} error={error} onRetry={retry} source="lich" title="Mã khung chưa chốt (dự kiến)" note={`Lịch dự kiến chưa chốt, ${range}. Máy và giờ còn có thể đổi.`} />
     </>
   );
 }
 
-function FramesPanel({ search, tech, machine, onOpen, resp, error, source, title, note }: Filters & {
+function FramesPanel({ search, tech, machine, onOpen, onRetry, resp, error, source, title, note }: Filters & {
   resp: KhungCanChupResponse | null;
   error: string | null;
+  onRetry: () => void;
   source: 'chot' | 'lich';
   title: string;
   note: string;
@@ -81,7 +86,8 @@ function FramesPanel({ search, tech, machine, onOpen, resp, error, source, title
         </div>
         {error && (
           <p role="status" className="text-xs text-amber-900">
-            {error}{data ? ' Danh sách dưới đây lấy từ lần tải trước.' : ''}
+            {error}{data ? ' Danh sách dưới đây lấy từ lần tải trước.' : ''}{' '}
+            <button type="button" onClick={onRetry} className="font-semibold text-ink-cobalt underline underline-offset-2">Tải lại</button>
           </p>
         )}
         {!data ? (
