@@ -19,7 +19,7 @@ export type WorkOrderType = 'SAN_XUAT' | 'MAU' | 'AD_HOC';
 
 export type ImportSource = 'ke-hoach' | 'phong-bang' | 'phat-trien-mau';
 
-export type ScreenRoomSheet = 'NANG-LUC-CHUP-BANG' | 'CANG_THEO_MA_HANG';
+export type ScreenRoomSheet = 'NANG-LUC-CHUP-BANG';
 
 export interface ScreenRoomPlanRow {
   sheet: ScreenRoomSheet;

@@ -64,7 +64,7 @@ import {
   isRequestListedOnDay,
 } from '../services/kehoachApi';
 import { refKey as screenRefKey } from '../utils/screenRoomStatus';
-import { tickRequestByScreenColors } from '../utils/screenRoomTick';
+import { completeRequestByShot, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, normalizeStyleKey, tickRequestByScreenColors } from '../utils/screenRoomTick';
 import { getPermissions } from '../auth/permissions';
 import { useAuth } from '../auth/authStore';
 import { getDataSourceInfo, withDefaultImportSourceUrls } from '../services/dataAdapter';
@@ -79,19 +79,6 @@ function nextUid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36).slice(-4).toUpperCase()}${String(uidSeq).padStart(2, '0')}`;
 }
 
-function isDamagedFrameText(text?: string): boolean {
-  if (!text) return false;
-  return /hỏng|rách|tụt|vỡ|hư|\bng\b/i.test(text);
-}
-
-function isDamagedOrReplacementRequest(r: PrepRequest): boolean {
-  return (
-    r.type === 'AD_HOC' ||
-    isDamagedFrameText(r.adHocReason) ||
-    isDamagedFrameText(r.note)
-  );
-}
-
 /**
  * Đặt ngày phiếu khung API theo màu chưa chụp sớm nhất (màu đã tích đủ khung thì bỏ qua).
  * Ví dụ mã khung chung GH0 (11/12, đã chụp) và F9W (12/12): phiếu nằm ở 12/12. Không còn khẩn nếu ngày sau hôm nay.
@@ -104,10 +91,6 @@ function placeByPendingColor(r: PrepRequest, live: KehoachScheduledAssignment[] 
   const machine = getKehoachPlannedMachineLabel(sameDay.length ? sameDay : live) || r.machine;
   if (r.status === 'DA_XEP' && r.plannedDate === apiDate && r.urgent === urgent && r.machine === machine) return r;
   return { ...r, status: 'DA_XEP', plannedDate: apiDate, plannedShift: r.plannedShift ?? 'CA_1', urgent, machine };
-}
-
-function normalizeStyleKey(styleCode: string): string {
-  return styleCode.trim().normalize('NFC').toUpperCase();
 }
 
 export function isNoFrameCodeRequest(r: Pick<PrepRequest, 'kehoachNoFrameCode' | 'groupSize'>): boolean {
@@ -2163,28 +2146,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const reconcileScreenRoomShotRows: KhungBanContextValue['reconcileScreenRoomShotRows'] = (rows) => {
     const cutoffIso = SCREEN_ROOM_SHOT_MIN_DATE;
 
-    const recentGreenRows = rows.filter(
-      (row) =>
-        row.sheet === 'NANG-LUC-CHUP-BANG' &&
-        row.shotCompleted &&
-        /^\d{4}-\d{2}-\d{2}$/.test(row.date) &&
-        row.date >= cutoffIso
-    );
-    if (recentGreenRows.length === 0) return 0;
-
-    const shotEntries: Array<{ tokens: string[]; tech: string; date: string; groupText: string }> = [];
-    for (const row of recentGreenRows) {
-      const tokens = row.ref
-        .split(/[+,/]|\s+_\s+/)
-        .map((part) => normalizeStyleKey(part))
-        .filter((part) => part.length >= 3);
-      shotEntries.push({
-        tokens,
-        tech: row.technology ? getMachineTechnology(row.technology) : '',
-        date: row.date,
-        groupText: normalizeStyleKey(`${row.groupSize} ${row.detail}`),
-      });
-    }
+    const shotEntries = getShotEntries(rows, cutoffIso);
+    if (shotEntries.length === 0) return 0;
 
     const completedAtTs = nowStr();
     const rowsByRef = new Map<string, ScreenRoomPlanRow[]>();
@@ -2211,37 +2174,10 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           if (byColor.changed) count += 1;
           return byColor.req;
         }
-        const reqStyle = normalizeStyleKey(req.styleCode);
-        const reqBase = reqStyle.split('-')[0];
-        const reqTech = getMachineTechnology(req.machine);
-
-        const lowerDate = /^\d{4}-\d{2}-\d{2}$/.test(req.neededDate) ? addIsoDays(req.neededDate, -30) : cutoffIso;
-        const match = shotEntries.find((entry) => {
-          // Tự chạy định kỳ nên chỉ nhận lần chụp gần ngày cần (bản cũ có thể đã hủy).
-          if (entry.date < lowerDate || entry.date > TODAY) return false;
-          const refMatches = entry.tokens.some(
-            (tok) =>
-              tok === reqStyle ||
-              tok === reqBase ||
-              (tok.length >= 4 && reqStyle.endsWith(tok))
-          );
-          if (!refMatches) return false;
-          if (entry.tech && entry.tech !== 'Chưa gán máy' && reqTech !== 'Chưa gán máy' && entry.tech !== reqTech) {
-            return false;
-          }
-          return true;
-        });
-
-        if (!match) return req;
+        const shot = completeRequestByShot(req, shotEntries, cutoffIso, completedAtTs);
+        if (!shot) return req;
         count += 1;
-        return {
-          ...req,
-          status: 'DA_XONG' as const,
-          completedFrameIndices: Array.from({ length: req.framesCount }, (_, i) => i),
-          partialNote: undefined,
-          completedAt: match.date ? formatVnDateFull(match.date) : completedAtTs,
-          completedBy: 'Phòng Bảng (Tích xanh NANG-LUC-CHUP-BANG)',
-        };
+        return shot;
       });
       return { next, count };
     };

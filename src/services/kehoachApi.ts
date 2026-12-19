@@ -702,6 +702,8 @@ export function getKehoachScheduledAssignments(response: KhungCanChupResponse): 
 
 export interface PlannedFrame {
   key: string;
+  /** Phiếu chụp của từng mã hàng dùng khung này. */
+  requestIds: string[];
   frameCode: string;
   technology: string;
   shootState: string;
@@ -732,6 +734,7 @@ export function getPlannedFrames(response: KhungCanChupResponse, source: 'chot' 
     if (!item.khung || !jobs.length) return [];
     return [{
       key: `${item.machineType}:${item.khung}`,
+      requestIds: unique(jobs.map((job) => buildKehoachRequestId(item.machineType, item.khung, job.ref))),
       frameCode: item.khung,
       technology: FACTORY_MACHINE_GROUPS.find((group) => group.id === item.machineType)?.label || item.machineLabel,
       shootState: item.chupKhung?.state || 'khong_ro',

@@ -1,6 +1,6 @@
 // Bộ đọc workbook Phòng Bảng dùng chung cho server và trình duyệt.
 // Quy ước: ô Mã hàng hoặc Ngày chụp tô xanh lá = đã chụp; mọi màu khác = chưa chụp.
-export const SCREEN_ROOM_SHEETS = ['NANG-LUC-CHUP-BANG', 'CANG_THEO_MA_HANG'];
+export const SCREEN_ROOM_SHEET = 'NANG-LUC-CHUP-BANG';
 export const SCREEN_ROOM_SHOT_MIN_DATE = '2026-04-01';
 export const MAX_SCREEN_ROOM_ROWS = 15000;
 
@@ -70,81 +70,69 @@ function isGreenFillCell(cell) {
 export function parseScreenRoomWorkbookData(XLSX, data, type = 'array') {
   const workbook = XLSX.read(data, {
     type,
-    sheets: SCREEN_ROOM_SHEETS,
+    sheets: [SCREEN_ROOM_SHEET],
     cellStyles: true,
     cellFormula: false,
     cellHTML: false,
     sheetRows: MAX_SCREEN_ROOM_ROWS + 1,
   });
   const rows = [];
-  for (const name of SCREEN_ROOM_SHEETS) {
-    const sheet = workbook.Sheets[name];
-    if (!sheet?.['!ref']) throw new Error(`Thiếu sheet ${name} trong workbook Phòng Bảng.`);
-    const range = XLSX.utils.decode_range(sheet['!ref']);
-    const header = new Map();
-    const cell = (r, c) => sheet[XLSX.utils.encode_cell({ r, c })];
-    for (let c = 0; c <= Math.min(range.e.c, 63); c += 1) {
-      const label = normalizeHeaderKey(String(cell(0, c)?.v ?? '')).replace(/\s*_\s*/g, '_');
-      if (label && !header.has(label)) header.set(label, c);
-    }
-    const isPlan = name === 'NANG-LUC-CHUP-BANG';
-    const dateColumn = isPlan ? 'NGAY CHUP' : 'NGAY';
-    const statusColumn = isPlan ? 'FILE MEM' : 'TINH TRANG';
-    for (const label of ['MA HANG', 'KHACH HANG', 'CONG NGHE', 'SO KHUNG', dateColumn, isPlan ? 'NGAY CAN' : 'NGAY DA CHUP']) {
-      if (!header.has(label)) throw new Error(`Sheet ${name} thiếu cột ${label}.`);
-    }
-    const fullRange = sheet['!fullref'];
-    if (range.e.r > MAX_SCREEN_ROOM_ROWS || (fullRange && XLSX.utils.decode_range(fullRange).e.r > MAX_SCREEN_ROOM_ROWS && range.e.r === MAX_SCREEN_ROOM_ROWS)) {
-      throw new Error(`Sheet ${name} vượt giới hạn ${MAX_SCREEN_ROOM_ROWS.toLocaleString('vi-VN')} dòng.`);
-    }
-    for (let r = 1; r <= range.e.r; r += 1) {
-      const getCell = (label) => {
-        const col = header.get(label);
-        return col === undefined ? undefined : cell(r, col);
-      };
-      const text = (label) => {
-        const value = getCell(label);
-        return value?.t === 'e' ? '' : String(value?.w ?? value?.v ?? '').trim();
-      };
-      const date = (label) => {
-        const raw = getCell(label)?.v;
-        if (raw === 0 || raw === '0') return '';
-        return parseFlexibleDate(raw) || text(label);
-      };
-      const ref = text('MA HANG');
-      if (!ref || ref === '0' || /^(MA HANG|TONG|TONG CONG|TOTAL)$/.test(normalizeHeaderKey(ref))) continue;
-      const isGreenShot = isPlan && (isGreenFillCell(getCell('MA HANG')) || isGreenFillCell(getCell(dateColumn)));
-      const rowDate = date(dateColumn);
-      const rowShotDate = isPlan ? (isGreenShot ? rowDate : '') : date('NGAY DA CHUP');
-      const effectiveShotDate = rowShotDate || (isGreenShot ? rowDate : '');
-      // Chỉ lấy các khung đã chụp từ T4/2026 (2026-04-01) trở về sau vì các khung trước đó đa số đã hủy
-      const isOldShotRow =
-        (isGreenShot || (!isPlan && Boolean(rowShotDate))) &&
-        /^\d{4}-\d{2}-\d{2}$/.test(effectiveShotDate) &&
-        effectiveShotDate < SCREEN_ROOM_SHOT_MIN_DATE;
-      if (isOldShotRow) continue;
-      // Bỏ qua các dòng cũ trước 01/04/2026 trên cả 2 sheet để tránh nhầm khung đã hủy
-      if (/^\d{4}-\d{2}-\d{2}$/.test(rowDate) && rowDate < SCREEN_ROOM_SHOT_MIN_DATE) continue;
-      const rawStatus = text(statusColumn);
-      rows.push({
-        sheet: name,
-        row: r + 1,
-        ref,
-        customer: text('KHACH HANG'),
-        technology: text('CONG NGHE'),
-        season: text('MUA_MA CODE'),
-        color: text('MAU VAI'),
-        po: text('PO'),
-        groupSize: text('GROUP SIZE/SIZE'),
-        frames: text('SO KHUNG'),
-        detail: text('CHI TIET'),
-        date: rowDate,
-        neededDate: isPlan ? date('NGAY CAN') : '',
-        shotDate: rowShotDate,
-        status: rawStatus || (isGreenShot ? 'Đã chụp (tích xanh)' : ''),
-        shotCompleted: isGreenShot || undefined,
-      });
-    }
+  const sheet = workbook.Sheets[SCREEN_ROOM_SHEET];
+  if (!sheet?.['!ref']) throw new Error(`Thiếu sheet ${SCREEN_ROOM_SHEET} trong workbook Phòng Bảng.`);
+  const range = XLSX.utils.decode_range(sheet['!ref']);
+  const header = new Map();
+  const cell = (r, c) => sheet[XLSX.utils.encode_cell({ r, c })];
+  for (let c = 0; c <= Math.min(range.e.c, 63); c += 1) {
+    const raw = normalizeHeaderKey(String(cell(0, c)?.v ?? '')).replace(/\s*([_/])\s*/g, '$1');
+    // Phòng Bảng hay đổi phần sau: "GROUP SIZE/SIZE", "GROUP SIZE / CHI TIẾT".
+    const label = raw.startsWith('GROUP SIZE') ? 'GROUP SIZE' : raw;
+    if (label && !header.has(label)) header.set(label, c);
+  }
+  for (const label of ['MA HANG', 'KHACH HANG', 'CONG NGHE', 'SO KHUNG', 'NGAY CHUP', 'NGAY CAN']) {
+    if (!header.has(label)) throw new Error(`Sheet ${SCREEN_ROOM_SHEET} thiếu cột ${label}.`);
+  }
+  const fullRange = sheet['!fullref'];
+  if (range.e.r > MAX_SCREEN_ROOM_ROWS || (fullRange && XLSX.utils.decode_range(fullRange).e.r > MAX_SCREEN_ROOM_ROWS && range.e.r === MAX_SCREEN_ROOM_ROWS)) {
+    throw new Error(`Sheet ${SCREEN_ROOM_SHEET} vượt giới hạn ${MAX_SCREEN_ROOM_ROWS.toLocaleString('vi-VN')} dòng.`);
+  }
+  for (let r = 1; r <= range.e.r; r += 1) {
+    const getCell = (label) => {
+      const col = header.get(label);
+      return col === undefined ? undefined : cell(r, col);
+    };
+    const text = (label) => {
+      const value = getCell(label);
+      return value?.t === 'e' ? '' : String(value?.w ?? value?.v ?? '').trim();
+    };
+    const date = (label) => {
+      const raw = getCell(label)?.v;
+      if (raw === 0 || raw === '0') return '';
+      return parseFlexibleDate(raw) || text(label);
+    };
+    const ref = text('MA HANG');
+    if (!ref || ref === '0' || /^(MA HANG|TONG|TONG CONG|TOTAL)$/.test(normalizeHeaderKey(ref))) continue;
+    const isGreenShot = isGreenFillCell(getCell('MA HANG')) || isGreenFillCell(getCell('NGAY CHUP'));
+    const rowDate = date('NGAY CHUP');
+    // Bỏ các dòng trước 01/04/2026: khung cũ đa số đã hủy, tránh nhận nhầm.
+    if (/^\d{4}-\d{2}-\d{2}$/.test(rowDate) && rowDate < SCREEN_ROOM_SHOT_MIN_DATE) continue;
+    rows.push({
+      sheet: SCREEN_ROOM_SHEET,
+      row: r + 1,
+      ref,
+      customer: text('KHACH HANG'),
+      technology: text('CONG NGHE'),
+      season: text('MUA_MA CODE'),
+      color: text('MAU VAI'),
+      po: text('PO'),
+      groupSize: text('GROUP SIZE'),
+      frames: text('SO KHUNG'),
+      detail: text('CHI TIET'),
+      date: rowDate,
+      neededDate: date('NGAY CAN'),
+      shotDate: isGreenShot ? rowDate : '',
+      status: text('FILE MEM') || (isGreenShot ? 'Đã chụp (tích xanh)' : ''),
+      shotCompleted: isGreenShot || undefined,
+    });
   }
   if (rows.length === 0) throw new Error('Workbook Phòng Bảng không có dòng mã hàng để đối chiếu.');
   return rows;

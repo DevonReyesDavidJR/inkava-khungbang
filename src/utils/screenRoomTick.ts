@@ -1,7 +1,7 @@
-import { addIsoDays } from '../data/seedData';
-import { kehoachFrameColors } from '../services/kehoachApi';
+import { addIsoDays, formatVnDateFull, getMachineTechnology, TODAY } from '../data/seedData';
+import { kehoachFrameColors, mapKhungCanChupToPrepRequests, mergeKehoachRequestProgress, type KhungCanChupResponse, type PlannedFrame } from '../services/kehoachApi';
 import type { PrepRequest, ScreenRoomPlanRow } from '../types/khungban';
-import { colorShotFromPlan, screenRowsForRef } from './screenRoomStatus';
+import { colorShotFromPlan, refKey, screenRowsForRef } from './screenRoomStatus';
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -61,4 +61,94 @@ export function tickRequestByScreenColors(
     greenColors,
     req: { ...req, completedFrameIndices: indices, partialNote: `Đã chụp theo file Phòng Bảng: màu ${greenColors.join(', ')}`, partialUpdatedAt: stamp },
   };
+}
+
+export function normalizeStyleKey(styleCode: string): string {
+  return styleCode.trim().normalize('NFC').toUpperCase();
+}
+
+export function isDamagedFrameText(text?: string): boolean {
+  if (!text) return false;
+  return /hỏng|rách|tụt|vỡ|hư|\bng\b/i.test(text);
+}
+
+export function isDamagedOrReplacementRequest(r: PrepRequest): boolean {
+  return (
+    r.type === 'AD_HOC' ||
+    isDamagedFrameText(r.adHocReason) ||
+    isDamagedFrameText(r.note)
+  );
+}
+
+export interface ShotEntry {
+  tokens: string[];
+  tech: string;
+  date: string;
+  groupText: string;
+}
+
+/** Các dòng đã tô xanh trong NANG-LUC-CHUP-BANG từ mốc cutoff, tách sẵn mã hàng để đối chiếu. */
+export function getShotEntries(rows: ScreenRoomPlanRow[], cutoffIso: string): ShotEntry[] {
+  return rows
+    .filter((row) => row.sheet === 'NANG-LUC-CHUP-BANG' && row.shotCompleted && ISO.test(row.date) && row.date >= cutoffIso)
+    .map((row) => ({
+      tokens: row.ref.split(/[+,/]|\s+_\s+/).map((part) => normalizeStyleKey(part)).filter((part) => part.length >= 3),
+      tech: row.technology ? getMachineTechnology(row.technology) : '',
+      date: row.date,
+      groupText: normalizeStyleKey(`${row.groupSize} ${row.detail}`),
+    }));
+}
+
+/** Phiếu không có khung ghi màu: có dòng xanh cùng mã hàng, cùng công nghệ, trong 30 ngày trước ngày cần thì coi là chụp xong. */
+export function completeRequestByShot(req: PrepRequest, entries: ShotEntry[], cutoffIso: string, stamp: string): PrepRequest | null {
+  const style = normalizeStyleKey(req.styleCode);
+  const base = style.split('-')[0];
+  const tech = getMachineTechnology(req.machine);
+  // Tự chạy định kỳ nên chỉ nhận lần chụp gần ngày cần (bản cũ có thể đã hủy).
+  const lower = ISO.test(req.neededDate) ? addIsoDays(req.neededDate, -30) : cutoffIso;
+  const match = entries.find((entry) =>
+    entry.date >= lower && entry.date <= TODAY &&
+    entry.tokens.some((tok) => tok === style || tok === base || (tok.length >= 4 && style.endsWith(tok))) &&
+    (!entry.tech || entry.tech === 'Chưa gán máy' || tech === 'Chưa gán máy' || entry.tech === tech));
+  if (!match) return null;
+  return {
+    ...req,
+    status: 'DA_XONG',
+    completedFrameIndices: Array.from({ length: req.framesCount }, (_, i) => i),
+    partialNote: undefined,
+    completedAt: match.date ? formatVnDateFull(match.date) : stamp,
+    completedBy: 'Phòng Bảng (Tích xanh NANG-LUC-CHUP-BANG)',
+  };
+}
+
+/**
+ * Tình trạng chụp của các bộ khung mà API còn báo chưa chụp, theo đúng quy tắc tự xác nhận phiếu chụp: giữ phần đã xác nhận
+ * trong hệ thống, rồi đối chiếu file Phòng Bảng. Chỉ tính để hiển thị, không ghi vào phiếu.
+ */
+export function getPlannedRequestProgress(
+  resp: KhungCanChupResponse,
+  requests: PrepRequest[],
+  rows: ScreenRoomPlanRow[],
+  cutoffIso: string
+): Map<string, PrepRequest> {
+  const existing = new Map(requests.map((req) => [req.id, req]));
+  const entries = getShotEntries(rows, cutoffIso);
+  const rowsByRef = new Map<string, ScreenRoomPlanRow[]>();
+  for (const row of rows) rowsByRef.set(refKey(row.ref), [...(rowsByRef.get(refKey(row.ref)) ?? []), row]);
+  return new Map(mapKhungCanChupToPrepRequests(resp).pendingRequests.map((incoming) => {
+    const previous = existing.get(incoming.id);
+    const req = previous ? mergeKehoachRequestProgress(incoming, previous) : incoming;
+    if (req.status === 'DA_XONG' || req.screenTickManual || isDamagedOrReplacementRequest(req) || !entries.length) return [req.id, req];
+    const byColor = tickRequestByScreenColors(req, rowsByRef, cutoffIso, '');
+    return [req.id, byColor ? byColor.req : completeRequestByShot(req, entries, cutoffIso, '') ?? req];
+  }));
+}
+
+/** Đã chụp khi phiếu của mọi mã hàng dùng khung đều xong; có khung xong nhưng chưa đủ thì là một phần. */
+export function plannedFrameState(frame: PlannedFrame, progress: Map<string, PrepRequest>): { state: string; confirmedBy: string | null } {
+  if (frame.shootState === 'dat' || frame.shootState === 'khong_ap_dung') return { state: frame.shootState, confirmedBy: null };
+  const reqs = frame.requestIds.map((id) => progress.get(id));
+  if (reqs.length && reqs.every((req) => req?.status === 'DA_XONG')) return { state: 'dat', confirmedBy: reqs[0]?.completedBy || null };
+  const partial = reqs.some((req) => req?.status === 'DA_XONG' || req?.completedFrameIndices?.length);
+  return { state: partial ? 'mot_phan' : frame.shootState, confirmedBy: null };
 }
