@@ -3,7 +3,6 @@ export type DataMode = 'local' | 'api';
 export interface DataSourceInfo {
   mode: DataMode;
   apiBaseUrl: string;
-  sharePointSampleUrl: string;
   syncIntervalSec: number;
   statusLabel: string;
 }
@@ -41,15 +40,11 @@ export function getDataSourceInfo(): DataSourceInfo {
   const apiBaseUrl = sanitizeBaseUrl(
     (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/screen-ops'
   );
-  const sharePointSampleUrl = (
-    (import.meta.env.VITE_SHAREPOINT_SAMPLE_URL as string | undefined) || ''
-  ).trim();
   const syncIntervalSec = Math.max(5, Number(import.meta.env.VITE_SYNC_INTERVAL_SEC || 10));
 
   return {
     mode,
     apiBaseUrl,
-    sharePointSampleUrl,
     syncIntervalSec,
     statusLabel: mode === 'api' ? 'Trực tuyến · Đồng bộ server' : 'Hệ thống sẵn sàng',
   };

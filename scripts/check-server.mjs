@@ -17,8 +17,9 @@ let tmpDir;
 let proc;
 let adminToken;
 
-async function api(route, { method = 'GET', token, body } = {}) {
+async function api(route, { method = 'GET', token, body, ip } = {}) {
   const headers = { Accept: 'application/json' };
+  if (ip) headers['X-Real-IP'] = ip;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(`${BASE}${route}`, {
@@ -96,6 +97,9 @@ test('chặn vai trò không hợp lệ khi tạo/sửa tài khoản và khóa s
   }
   const locked = await api('/auth/login', { method: 'POST', body: { username: 'sx1', password: 'wrong' } });
   assert.equal(locked.status, 429);
+  // Máy khác (IP khác) vẫn đăng nhập được: người gõ sai không khóa được chủ tài khoản.
+  const other = await api('/auth/login', { method: 'POST', ip: '10.0.0.9', body: { username: 'sx1', password: 'pw1234' } });
+  assert.equal(other.status, 200);
 });
 
 test('PUT /state bắt buộc baseVersion, phát hiện xung đột 409 và hoàn tác duyệt trái quyền', async () => {

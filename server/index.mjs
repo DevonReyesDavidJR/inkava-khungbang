@@ -23,7 +23,7 @@ const SECRET_FILE = path.join(DATA_DIR, '.session-secret');
 const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5 MB (supports full API sync payloads)
 const RETENTION_DAYS = 180; // Giữ dữ liệu sao lưu & log đồng bộ trong 6 tháng
 
-// Khóa theo tài khoản, không theo IP: IP lấy từ header X-Forwarded-For do người gửi tự đặt được.
+// Khóa theo tài khoản + IP từ X-Real-IP (Nginx tự ghi đè, người gửi không giả được), để người khác gõ sai không khóa được Admin thật.
 const failedLoginsByUser = new Map();
 // Mọi máy gọi cùng một URL trong 30 giây thì dùng chung một lần gọi API Kế hoạch (giới hạn 30 lần/phút cho cả khóa).
 const KEHOACH_CACHE_MS = 30_000;
@@ -634,7 +634,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { ok: false, error: 'Vui lòng nhập đầy đủ mã nhân viên và mật khẩu.' });
       }
 
-      const lockKey = username.toLowerCase();
+      const lockKey = `${username.toLowerCase()}|${String(req.headers['x-real-ip'] || '')}`;
       const now = Date.now();
       const guard = failedLoginsByUser.get(lockKey) || { count: 0, lockedUntil: 0 };
       if (guard.lockedUntil > now) {
@@ -1068,12 +1068,7 @@ const server = http.createServer(async (req, res) => {
       const registerFrames = Array.isArray(appStateSnapshot.state?.registerFrames) ? appStateSnapshot.state.registerFrames : [];
       const registerByRef = new Map(registerFrames.map((rf) => [normRef(rf.ref || rf.id), rf]));
 
-      if (!cachedScreenRoomPlan) {
-        const plan = db.prepare('SELECT file_name, synced_at, rows_by_ref_json FROM screen_room_plan WHERE id = 1').get();
-        cachedScreenRoomPlan = plan
-          ? { fileName: plan.file_name, syncedAt: plan.synced_at, rowsByRef: JSON.parse(plan.rows_by_ref_json) }
-          : { fileName: null, syncedAt: null, rowsByRef: {} };
-      }
+      loadScreenRoomPlan();
 
       const items = [];
       for (const { r, updatedAt } of loadPublicPrepRows(q)) {
@@ -1585,12 +1580,7 @@ const server = http.createServer(async (req, res) => {
       if (method === 'GET') {
         const refs = url.searchParams.getAll('ref').map(screenRoomRefKey).filter(Boolean).slice(0, 500);
         if (!refs.length) return sendJson(res, 400, { ok: false, error: 'Vui lòng cung cấp mã hàng.' });
-        if (!cachedScreenRoomPlan) {
-          const plan = db.prepare('SELECT file_name, synced_at, rows_by_ref_json FROM screen_room_plan WHERE id = 1').get();
-          cachedScreenRoomPlan = plan
-            ? { fileName: plan.file_name, syncedAt: plan.synced_at, rowsByRef: JSON.parse(plan.rows_by_ref_json) }
-            : { fileName: null, syncedAt: null, rowsByRef: {} };
-        }
+        loadScreenRoomPlan();
         const sync = db.prepare('SELECT attempted_at, error FROM screen_room_sync WHERE id = 1').get();
         const rows = refs.flatMap((ref) => (Object.hasOwn(cachedScreenRoomPlan.rowsByRef, ref) ? cachedScreenRoomPlan.rowsByRef[ref] : []));
         return sendJson(res, 200, {
@@ -1856,6 +1846,15 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+function loadScreenRoomPlan() {
+  if (cachedScreenRoomPlan) return cachedScreenRoomPlan;
+  const plan = db.prepare('SELECT file_name, synced_at, rows_by_ref_json FROM screen_room_plan WHERE id = 1').get();
+  cachedScreenRoomPlan = plan
+    ? { fileName: plan.file_name, syncedAt: plan.synced_at, rowsByRef: JSON.parse(plan.rows_by_ref_json) }
+    : { fileName: null, syncedAt: null, rowsByRef: {} };
+  return cachedScreenRoomPlan;
+}
+
 const screenRoomRefKey = (ref) => ref.normalize('NFC').trim().replace(/\s+/g, ' ').toUpperCase();
 
 function storeScreenRoomPlan(sourceName, rows) {
@@ -1868,6 +1867,7 @@ function storeScreenRoomPlan(sourceName, rows) {
     (rowsByRef[screenRoomRefKey(row.ref)] ??= []).push(row);
   }
   const syncedAt = new Date().toISOString();
+  lastScreenRoomHash = ''; // Admin nạp tay thì lần tự đồng bộ sau đọc lại file SharePoint.
   db.prepare(`INSERT OR REPLACE INTO screen_room_plan (id, file_name, synced_at, rows_by_ref_json)
               VALUES (1, ?, ?, ?)`).run(sourceName.trim(), syncedAt, JSON.stringify(rowsByRef));
   cachedScreenRoomPlan = { fileName: sourceName.trim(), syncedAt, rowsByRef };
@@ -1876,6 +1876,8 @@ function storeScreenRoomPlan(sourceName, rows) {
 
 // Tự đọc file Phòng Bảng trên SharePoint theo chu kỳ. Lỗi thì giữ bản cũ và ghi lại lý do.
 let screenRoomSyncing = false;
+// Dấu vân tay file lần trước: file không đổi thì không đọc lại Excel (việc đọc chặn mọi request khác trong lúc chạy).
+let lastScreenRoomHash = '';
 async function syncScreenRoomPlanFromSharePoint() {
   const url = getSharePointUrl('phong-bang');
   if (!url) return 'Server chưa cấu hình link SharePoint Phòng Bảng.';
@@ -1884,9 +1886,13 @@ async function syncScreenRoomPlanFromSharePoint() {
   let error = null;
   try {
     const file = await getSharePointSourceFile({ url, source: 'phong-bang' });
-    const XLSX = await import('xlsx');
-    const rows = parseScreenRoomWorkbookData(XLSX, file.buffer, 'buffer');
-    storeScreenRoomPlan(file.name, rows);
+    const hash = crypto.createHash('sha256').update(Buffer.from(file.buffer)).digest('hex');
+    if (hash !== lastScreenRoomHash) {
+      const XLSX = await import('xlsx');
+      const rows = parseScreenRoomWorkbookData(XLSX, file.buffer, 'buffer');
+      storeScreenRoomPlan(file.name, rows);
+      lastScreenRoomHash = hash;
+    }
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);
     console.error('[screen-room-sync]', error);

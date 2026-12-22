@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { getPermissions } from '../auth/permissions';
-import { getDataSourceInfo } from '../services/dataAdapter';
 import { fetchSharePointFile, normalizeSharePointImportUrl, SHAREPOINT_TIMEOUT_MS } from '../services/sharePointFileApi';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { isServerApiMode, serverApiRequest } from '../services/serverSync';
@@ -26,7 +25,7 @@ export function SampleFileImport({
   // Chế độ server: link cố định trên server, trình duyệt gửi link trống.
   const apiUrl = isServerApiMode()
     ? ''
-    : normalizeSharePointImportUrl(importSourceUrls?.['phat-trien-mau'] ?? getDataSourceInfo().sharePointSampleUrl, 'phat-trien-mau');
+    : normalizeSharePointImportUrl(importSourceUrls?.['phat-trien-mau'] ?? '', 'phat-trien-mau');
   const readRef = useRef<AbortController | null>(null);
   const [reading, setReading] = useState(false);
   const [inspectedFile, setInspectedFile] = useState<SampleFilePreview | null>(null);
