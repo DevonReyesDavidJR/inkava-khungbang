@@ -279,7 +279,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
 
     setFeedbackBanner({
       type: dupWarning ? 'warning' : 'success',
-      text: `Đã kiểm mã ${inspectingGroup.styleCode}: báo phòng bảng căng ${totalPrepFrames} khung thiếu/hỏng (${prepGroups} bộ)${readyGroups > 0 ? `, ${readyGroups} bộ đủ khung` : ''}${frameDamaged ? ' - Đã tự động xếp khung hỏng vào kho chờ hủy bên Phòng bản' : ''}.${dupWarning ? ` ${dupWarning}` : ''}`,
+      text: `Đã kiểm mã ${inspectingGroup.styleCode}: báo Phòng Bảng căng ${totalPrepFrames} khung thiếu/hỏng (${prepGroups} bộ)${readyGroups > 0 ? `, ${readyGroups} bộ đủ khung` : ''}${frameDamaged ? ' - Đã tự động xếp khung hỏng vào kho chờ hủy bên Phòng Bảng' : ''}.${dupWarning ? ` ${dupWarning}` : ''}`,
     });
     setInspectingGroup(null);
   };
@@ -1231,10 +1231,10 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                 </label>
                 <input
                   type="text"
-                  aria-label="Ghi chú gửi phòng bảng"
+                  aria-label="Ghi chú gửi Phòng Bảng"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  placeholder="Ghi chú gửi phòng bảng (vd: rách lụa, hỏng khung, thiếu màu trắng lót...)"
+                  placeholder="Ghi chú gửi Phòng Bảng (vd: rách lụa, hỏng khung, thiếu màu trắng lót...)"
                   className="h-9 w-full rounded-lg border border-ink-border bg-white px-3 text-xs text-ink-charcoal"
                 />
               </div>
@@ -1264,7 +1264,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                   className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-ink-accent px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-ink-accent-hover sm:min-h-9"
                 >
                   <Wrench size={15} weight="bold" aria-hidden="true" />
-                  Báo phòng bảng thiếu {missingCount} khung
+                  Báo Phòng Bảng thiếu {missingCount} khung
                 </button>
               )}
             </div>

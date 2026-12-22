@@ -114,7 +114,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
 
   const currentAssignments = findKehoachAssignmentsForStyle(kehoachAssignments, styleCode);
   customerRef.current = currentAssignments[0]?.customer ?? '';
-  // Mã mẫu: dữ liệu nằm trong file Phát triển mẫu (Phòng Mẫu), không nằm trong sheet Phòng Bảng hay API Kế hoạch.
+  // Mã mẫu: dữ liệu nằm trong file Phát Triển Mẫu (Phòng Mẫu), không nằm trong sheet Phòng Bảng hay API Kế hoạch.
   const sampleRequests = requests
     .filter((r) => r.type === 'MAU' && !r.orderCancelled && refKey(r.styleCode) === refKey(styleCode))
     .filter((r) => !samples.length || samples.some((smp) => refKey(smp.customer) === refKey(r.customer) && (!smp.neededDate || smp.neededDate === r.neededDate)))
@@ -204,14 +204,14 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
           {sampleMode ? (
             <section aria-labelledby={`${titleId}-sample`} className="space-y-3">
               <div className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-950">
-                <p id={`${titleId}-sample`} className="font-semibold">Lịch chụp mẫu theo file Phát triển mẫu</p>
+                <p id={`${titleId}-sample`} className="font-semibold">Lịch chụp mẫu theo file Phát Triển Mẫu</p>
                 <p>
                   {sampleFile ? `${sampleFile.name} · server đọc lúc ${sampleFile.syncedAt.slice(0, 16).replace('T', ' ')} (UTC)` : 'File Phòng Mẫu (sheet MẪU)'}.
                   {' '}Dòng có X ở cột "đã hoàn thành" tính là khung đã xong.
                 </p>
               </div>
               {sampleRequests.length === 0 ? (
-                <p role="status" className="text-sm text-ink-muted">Mã này chưa được nạp từ file Phát triển mẫu vào hệ thống.</p>
+                <p role="status" className="text-sm text-ink-muted">Mã này chưa được nạp từ file Phát Triển Mẫu vào hệ thống.</p>
               ) : sampleRequests.map((r) => {
                 const done = new Set(r.status === 'DA_XONG' ? r.selectedLayers.map((_, i) => i) : r.completedFrameIndices ?? []);
                 return (

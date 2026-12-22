@@ -133,7 +133,7 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
         </p>
         <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-charcoal">
           <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-md bg-emerald-300" aria-hidden="true" />Đã tích đủ khung</span>
-          <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-md bg-amber-300" aria-hidden="true" />Còn khung chưa tích, cần kiểm lại hoặc báo phòng bảng</span>
+          <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-md bg-amber-300" aria-hidden="true" />Còn khung chưa tích, cần kiểm lại hoặc báo Phòng Bảng</span>
           {missingToday > 0 && <strong className="font-semibold text-amber-900">{missingToday} mã hôm nay chưa chụp</strong>}
         </p>
         {stale && (
@@ -225,7 +225,7 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
                                 ].filter(Boolean).join(' · ');
                                 const statusText =
                                   status === 'done' ? 'Phòng Bảng: đã chụp'
-                                  : status === 'missing' ? 'Phòng Bảng: chưa chụp hoặc chưa có dòng, cần kiểm lại hoặc báo phòng bảng'
+                                  : status === 'missing' ? 'Phòng Bảng: chưa chụp hoặc chưa có dòng, cần kiểm lại hoặc báo Phòng Bảng'
                                   : 'Chưa đọc được file Phòng Bảng';
                                 return (
                                   <button

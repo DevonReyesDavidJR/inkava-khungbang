@@ -1316,7 +1316,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             lastRunDate: demand.productionDate || nowStr(),
             openPOs: [],
             reorderForecast3M: 'Khung hỏng do sản xuất báo - tự động xếp kho chờ hủy',
-            approvedBy: 'Tự động (Báo hỏng từ SX)',
+            approvedBy: 'Tự động (báo hỏng từ SX)',
             approvedAt: nowStr(),
             approvalNote: 'Tự động xếp vào kho chờ gỡ bản hủy khung khi Sản xuất báo hỏng.',
           }
@@ -1846,7 +1846,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             lastRunDate: params.neededDate || nowStr(),
             openPOs: [],
             reorderForecast3M: 'Khung hỏng do sản xuất báo - tự động xếp kho chờ hủy',
-            approvedBy: 'Tự động (Báo hỏng từ SX)',
+            approvedBy: 'Tự động (báo hỏng từ SX)',
             approvedAt: nowStr(),
             approvalNote: 'Tự động xếp vào kho chờ gỡ bản hủy khung khi Sản xuất báo hỏng.',
           }
@@ -1962,7 +1962,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 (isApprove
                   ? 'Xác nhận không reorder trong 3 tháng tới - đồng ý hủy.'
                   : decision === 'CO_REORDER_GIU'
-                    ? `Có reorder trong 3 tháng tới - BẮT BUỘC GIỮ KHUNG${keepUntilDate ? ` (dự kiến ${keepUntilDate})` : ''}.`
+                    ? `Có reorder trong 3 tháng tới - bắt buộc giữ khung${keepUntilDate ? ` (dự kiến ${keepUntilDate})` : ''}.`
                     : `Chưa chắc reorder - giữ khung đến ${keepUntilDate || 'khi xác nhận lại'}.`),
             }
       );
@@ -1970,7 +1970,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const extra = pushLogAndNotif(
         prev,
         {
-          action: isApprove ? 'Kế hoạch duyệt hủy khung OK' : 'Kế hoạch TỪ CHỐI hủy khung OK (Giữ khung)',
+          action: isApprove ? 'Kế hoạch duyệt hủy khung OK' : 'Kế hoạch từ chối hủy khung OK (giữ khung)',
           entity: `${target.id} / ${target.styleCode}`,
           detail: isApprove
             ? 'Không có reorder trong 3 tháng. Chuyển gỡ bản thu hồi khung nhôm.'
@@ -1979,7 +1979,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         {
           title: isApprove
             ? `Kế hoạch đồng ý hủy khung OK: ${target.styleCode}`
-            : `KHÔNG HỦY khung OK: ${target.styleCode} (Có reorder)`,
+            : `Không hủy khung OK: ${target.styleCode} (có reorder)`,
           message: isApprove
             ? `Phòng căng khung hoặc Tổ sản xuất gỡ bản và ghi nhận thu hồi khung nhôm.`
             : `Kế hoạch yêu cầu giữ khung (${target.id}) cho đơn reorder.`,
