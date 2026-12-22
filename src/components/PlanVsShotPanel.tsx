@@ -333,10 +333,10 @@ export function PlanVsShotPanel() {
           <table className="w-full min-w-[44rem] border-separate border-spacing-0 text-sm">
             <thead className="sticky top-0 z-10 bg-ink-paper text-left text-xs font-medium text-ink-muted">
               <tr>
-                <th scope="col" className="w-[17%] border-b border-ink-border px-4 py-2 font-medium">Mã hàng</th>
-                <th scope="col" className="w-[19%] border-b border-ink-border px-3 py-2 font-medium">Kế hoạch</th>
-                <th scope="col" className="w-[21%] border-b border-ink-border px-3 py-2 font-medium">Đã chụp</th>
-                <th scope="col" className="w-[20%] border-b border-ink-border px-3 py-2 font-medium">Chụp / kế hoạch</th>
+                <th scope="col" className="w-[27%] border-b border-ink-border px-4 py-2 font-medium">Mã hàng</th>
+                <th scope="col" className="w-[14%] border-b border-ink-border px-3 py-2 font-medium">Kế hoạch</th>
+                <th scope="col" className="w-[14%] border-b border-ink-border px-3 py-2 font-medium">Đã chụp</th>
+                <th scope="col" className="w-[22%] border-b border-ink-border px-3 py-2 font-medium">Chụp / kế hoạch</th>
                 <th scope="col" className="w-[23%] border-b border-ink-border px-3 py-2 font-medium">Kết quả</th>
               </tr>
             </thead>
@@ -350,7 +350,7 @@ export function PlanVsShotPanel() {
                 return (
                   <tr key={row.key} className="align-middle hover:bg-ink-paper/60">
                     <th scope="row" className="border-b border-ink-well px-4 py-2.5 text-left font-normal">
-                      <button type="button" onClick={() => setOpenRef(code)} className="rounded font-mono text-sm font-semibold text-ink-charcoal underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-charcoal">
+                      <button type="button" onClick={() => setOpenRef(code)} className="rounded text-left text-sm font-semibold leading-snug tabular-nums text-ink-charcoal [overflow-wrap:anywhere] underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-charcoal">
                         {code}
                       </button>
                       <span className="block text-xs text-ink-muted">{tech}</span>
