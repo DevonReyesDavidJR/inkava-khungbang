@@ -419,4 +419,14 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(getPermissions('CANH_KHUNG_LEAD').defaultTab, 'schedule');
 }
 
+// 19. Nút dưới danh sách việc phát sinh: ô ở Kế hoạch chụp mở rộng tại chỗ khi quá 10 mục; ô hủy khung chuyển trang nếu được vào.
+{
+  const { incidentMoreAction } = await import('../src/utils/workIncidents');
+  const block = (tab: 'schedule' | 'disposal', n: number) => ({ id: 'urgent', title: 'x', tab, list: Array.from({ length: n }, (_, i) => `m${i}`) }) as any;
+  assert.equal(incidentMoreAction(block('schedule', 14), true), 'expand');
+  assert.equal(incidentMoreAction(block('schedule', 10), true), null);
+  assert.equal(incidentMoreAction(block('disposal', 3), true), 'navigate');
+  assert.equal(incidentMoreAction(block('disposal', 3), false), null);
+}
+
 console.log('check-kehoach: OK');

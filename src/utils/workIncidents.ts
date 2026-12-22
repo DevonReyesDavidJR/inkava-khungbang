@@ -16,3 +16,9 @@ export function workIncidents(requests: PrepRequest[], disposals: DisposalReques
     { id: 'dispose', title: 'Đề nghị hủy khung', tab: 'disposal', list: pendingDisposals.map((d) => `${d.styleCode} · ${d.framesCount ?? 1} khung`) },
   ];
 }
+
+/** Nút dưới danh sách: ô ở Kế hoạch chụp chỉ mở rộng tại chỗ (người dùng đã ở trang đó); ô hủy khung chuyển trang nếu được vào. */
+export function incidentMoreAction(b: WorkIncident, canOpenDisposal: boolean): 'expand' | 'navigate' | null {
+  if (b.tab === 'disposal') return canOpenDisposal ? 'navigate' : null;
+  return b.list.length > 10 ? 'expand' : null;
+}

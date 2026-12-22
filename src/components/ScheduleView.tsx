@@ -937,10 +937,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       <WorkIncidentStrip
         incidents={workIncidents(requests, disposals)}
         canOpenDisposal={perms.allowedTabs.includes('disposal')}
-        onNavigate={(tab) => {
-          if (tab === 'disposal') window.location.hash = '#disposal';
-          else window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-        }}
+        onNavigate={() => { window.location.hash = '#disposal'; }}
       />
 
       {alertMsg && (
