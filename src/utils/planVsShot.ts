@@ -1,4 +1,4 @@
-import { addIsoDays, formatVnDateFull, getMachineTechnology, getWeekMonday } from '../data/seedData';
+import { addIsoDays, formatVnDateFull, getMachineTechnologies, getMachineTechnology, getWeekMonday } from '../data/seedData';
 import type { PrepRequest, ScreenRoomPlanRow } from '../types/khungban';
 import { refKey } from './screenRoomStatus';
 import { getShotEntries, normalizeStyleKey, shotsNotInPlan, tokensMatchStyle } from './screenRoomTick';
@@ -51,6 +51,35 @@ export function buildPlanVsShot(
   /** Kế hoạch sau ngày này chưa tới hạn: không tính thiếu. */
   today = '9999-12-31'
 ): PlanVsShotSummary {
+  // Hình in mẫu nằm ngoài kế hoạch sản xuất: bỏ cả phiếu mẫu lẫn dòng xanh của mẫu. Dòng mẫu nhận như sameScreenRoomSample
+  // (trùng khách + ngày cần + công nghệ) hoặc trùng mã mẫu.
+  const samples = requests.filter((r) => r.type === 'MAU');
+  if (samples.length) {
+    const sampleKey = (customer: string, neededDate: string, tech: string) => `${neededDate}|${refKey(customer)}|${refKey(tech)}`;
+    const keys = new Set(samples.flatMap((r) => getMachineTechnologies(r.machine).map((t) => sampleKey(r.customer, r.neededDate, t))));
+    // Tra mã theo đúng quy tắc tokensMatchStyle, bằng tập mã thay vì so từng phiếu.
+    const matcher = (list: PrepRequest[]) => {
+      const exact = new Set<string>();
+      const suffix = new Set<string>();
+      for (const r of list) {
+        const style = normalizeStyleKey(r.styleCode);
+        exact.add(style).add(style.split('-')[0]);
+        for (let i = 0; i + 4 <= style.length; i++) suffix.add(style.slice(i));
+      }
+      return (tokens: string[]) => tokens.some((tok) => exact.has(tok) || (tok.length >= 4 && suffix.has(tok)));
+    };
+    const isProduction = matcher(requests.filter((r) => r.type !== 'MAU' && !r.orderCancelled));
+    const isSampleCode = matcher(samples);
+    const isSample = (row: ScreenRoomPlanRow) => {
+      const tokens = row.ref.split(/[+,/]|\s+_\s+/).map((part) => normalizeStyleKey(part)).filter((part) => part.length >= 3);
+      // Trùng mã một phiếu sản xuất: luôn là sản xuất, dù cùng khách / ngày cần / công nghệ với một mẫu.
+      if (isProduction(tokens)) return false;
+      if (row.customer && row.neededDate && getMachineTechnologies(row.technology).some((t) => keys.has(sampleKey(row.customer, row.neededDate, t)))) return true;
+      return isSampleCode(tokens);
+    };
+    rows = rows.filter((row) => !isSample(row));
+    requests = requests.filter((r) => r.type !== 'MAU');
+  }
   const days = daysBetween(from, to);
   const extraKind = new Map<string, 'NOT_IN_PLAN' | 'EXTRA'>();
   for (const day of days) for (const item of shotsNotInPlan(rows, requests, day, schedule)) extraKind.set(item.id, item.kind);

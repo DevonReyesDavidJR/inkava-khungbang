@@ -646,4 +646,23 @@ const item = (o: Record<string, unknown>) => ({
   assert.deepEqual(s.rows.map((r) => [r.plan?.styleCode, r.result, planVsShotLabel(r)]), [['333333', 'CHUA_CHUP', 'Chưa chụp'], ['222222', 'CHUA_TOI_NGAY', 'Chưa tới ngày']]);
 }
 
+// 26. Hình in mẫu không so sánh: phiếu mẫu không vào kế hoạch; dòng xanh của mẫu (trùng khách + ngày cần + công nghệ, hoặc trùng mã mẫu) bị loại.
+{
+  const { buildPlanVsShot } = await import('../src/utils/planVsShot');
+  const g = (o: Record<string, unknown>) => ({ sheet: 'NANG-LUC-CHUP-BANG', row: 2, ref: 'X', customer: 'ARENA', technology: 'Máy K3', season: '', color: '', po: '',
+    groupSize: '', frames: '2', detail: '', date: '2026-12-22', neededDate: '2026-12-24', shotDate: '', status: '', shotCompleted: true, ...o }) as any;
+  const req = (styleCode: string, type: string, extra: Record<string, unknown> = {}) =>
+    ({ id: styleCode, styleCode, type, customer: 'ARENA', machine: 'Máy K3', framesCount: 2, plannedDate: '2026-12-22', neededDate: '2026-12-24', status: 'CHO_CHUP', ...extra }) as any;
+  const reqs = [req('500100', 'SAN_XUAT'), req('ARTWORK RACKET CLUB', 'MAU'), req('MAU-77', 'MAU', { customer: 'DECATHLON', neededDate: '2026-12-26' })];
+  const rows = [
+    g({ ref: '500100', row: 3 }),                                                // sản xuất đúng kế hoạch
+    g({ ref: 'ARTWORK RACKET CLUB W 1 - 275mm', row: 4, frames: '4' }),        // mẫu: trùng khách + ngày cần + công nghệ
+    g({ ref: 'MAU-77', row: 5, customer: 'KHÁC', neededDate: '', frames: '1' }), // mẫu: trùng mã mẫu
+    g({ ref: '999999', row: 6, customer: 'NIKE', neededDate: '2026-12-30' }),   // ngoài kế hoạch thật
+  ];
+  const s = buildPlanVsShot(rows, reqs, '2026-12-21', '2026-12-27');
+  assert.deepEqual(s.rows.map((r) => [r.plan?.styleCode ?? r.shot?.ref, r.result]), [['999999', 'NGOAI_KH'], ['500100', 'DUNG']]);
+  assert.equal(s.shotFrames, 4);
+}
+
 console.log('check-kehoach: OK');
