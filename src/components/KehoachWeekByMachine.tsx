@@ -143,7 +143,7 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
         )}
       </div>
       {groups.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-ink-border px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-2 border-b border-ink-border px-4 py-3">
           <div role="group" aria-label="Lọc theo công nghệ" className="flex flex-wrap gap-1.5">
             {['ALL', ...techs].map((t) => (
               <button

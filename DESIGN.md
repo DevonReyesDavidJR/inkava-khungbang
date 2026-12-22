@@ -100,6 +100,11 @@ Sáu cỡ, mỗi cỡ một việc (khai báo trong `@theme` ở `src/index.css`
 
 ## Layout
 
+### Khoảng trống
+- Giữa các khối trong một trang: `space-y-5` / `gap-5` (20px), mọi trang như nhau.
+- Thẻ bộ lọc và thẻ nội dung: `p-4` (16px).
+- Thanh tiêu đề của thẻ (có `h2`): `px-4 py-3`. Thanh tiêu đề nhóm trong danh sách (theo máy, theo công nghệ): `px-4 py-2`.
+
 - Trang: `PageHeader`, rồi thẻ công cụ (tìm kiếm, `MachineFilterBar`), rồi các thẻ nội dung xếp dọc.
 - Hàng nút lọc dùng `.chip-row`: cuộn ngang một dòng trên điện thoại, xuống dòng từ `sm`.
 - Không trang nào được tràn ngang ở 375px.

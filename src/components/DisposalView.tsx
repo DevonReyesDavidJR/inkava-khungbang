@@ -457,7 +457,7 @@ export const DisposalView: React.FC = () => {
       )}
 
       {/* Filter tabs + P2 Machine Filter */}
-      <div className="space-y-2.5 rounded-xl border border-ink-border bg-white p-3">
+      <div className="space-y-3 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
         <div className="flex flex-wrap items-center gap-1.5">
           {[
             { id: 'ALL', label: `Tất cả (${disposals.length})` },

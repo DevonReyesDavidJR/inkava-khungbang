@@ -68,12 +68,12 @@ export const FrameWarehouseView: React.FC = () => {
   const styleTotal = new Set(shot.map((v) => styleKey(v.styleCode))).size;
 
   return (
-    <div className="w-full min-w-0 max-w-full space-y-3 overflow-x-hidden">
+    <div className="w-full min-w-0 max-w-full space-y-5 overflow-x-hidden">
       <p className="px-1 text-xs text-ink-muted">
         {`${styleTotal} mã · ${shot.length} bộ khung đã chụp · từ ${formatVnDateFull(frameWarehouseCutoff())}, lưu ${FRAME_WAREHOUSE_MONTHS} tháng`}
       </p>
 
-      <div className="space-y-3 rounded-xl border border-ink-border bg-white p-3.5 shadow-2xs">
+      <div className="space-y-3 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
         <div className="relative max-w-md">
           <label htmlFor="warehouse-search" className="sr-only">
             Tìm mã hàng hoặc mã khung
@@ -118,7 +118,7 @@ export const FrameWarehouseView: React.FC = () => {
         <div className="space-y-4">
           {sections.map(({ tech, rows }) => (
             <section key={tech} className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
-              <div className="flex items-center gap-2 border-b border-ink-border bg-ink-paper/75 px-3.5 py-2">
+              <div className="flex items-center gap-2 border-b border-ink-border bg-ink-paper/75 px-4 py-2">
                 <h2 className="text-sm font-semibold text-ink-charcoal">{tech}</h2>
                 <span className="rounded-md border border-ink-border bg-white px-2 py-0.5 text-xs font-medium tabular-nums text-ink-accent">{rows.length} mã</span>
               </div>

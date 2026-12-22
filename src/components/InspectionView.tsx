@@ -474,7 +474,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
   }, [rapBaseFiltered, selectedTech, selectedMachine]);
 
   return (
-    <div className="w-full min-w-0 max-w-full space-y-4 overflow-x-hidden">
+    <div className="w-full min-w-0 max-w-full space-y-5 overflow-x-hidden">
       <PageHeader icon="inspection" title="Kiểm kho khung" meta={`Lịch sản xuất tuần ${formatVnDateFull(weekStart)} – ${formatVnDateFull(weekEnd)}`}>
         <div role="tablist" aria-label="Phân mục kiểm kho" className="grid grid-cols-2 gap-1 rounded-[10px] bg-ink-well p-1 sm:inline-flex">
           <button
@@ -548,7 +548,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
 
       {inspectionTab === 'STORE' ? <FrameWarehouseView /> : (<>
       {/* Search + Filters + Weekly Strip + Machine Tech Pills */}
-      <div className="space-y-3 rounded-xl border border-ink-border bg-white p-3.5 shadow-2xs">
+      <div className="space-y-3 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div className="relative flex-1 max-w-md">
             <label htmlFor="inspection-search" className="sr-only">
@@ -762,7 +762,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                 ) : (
                   needRapByTech.map(([techName, items]) => (
                     <section key={techName} className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper/75 px-3.5 py-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper/75 px-4 py-2">
                         <div className="flex items-center gap-2">
                           <h2 className="text-sm font-semibold text-ink-charcoal">{techName}</h2>
                           <span className="tabular-nums text-xs text-ink-muted">
@@ -985,7 +985,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                     key={techName}
                     className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper/75 px-3.5 py-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper/75 px-4 py-2">
                       <div className="flex items-center gap-2">
                         <h2 className="text-sm font-semibold text-ink-charcoal">{techName}</h2>
                         <span className="tabular-nums text-xs text-ink-muted">

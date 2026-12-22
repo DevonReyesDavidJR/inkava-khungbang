@@ -565,7 +565,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
       {openKpi && (
         <section aria-label="Chi tiết theo mã" className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
-          <div className="flex items-center justify-between border-b border-ink-border px-4 py-2.5">
+          <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
             <h2 className="text-lg font-semibold text-ink-charcoal">
               {openKpi === 'week' ? 'Mã sản xuất tuần này' : 'Mã chưa kiểm khung tuần này'}
             </h2>
