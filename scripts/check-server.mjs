@@ -382,3 +382,17 @@ test('GET /public/shot-frames mở public và chỉ trả các khung đã chụp
   assert.equal(fullBody.summary.totalShotFrames, 1);
   assert.equal(fullBody.frames[0].ref, '12557');
 });
+
+test('GET /sharepoint/screen-room-plan?shotDate= trả mọi dòng tô xanh đúng ngày chụp, không cần mã hàng', async () => {
+  const row = (o) => ({ sheet: 'NANG-LUC-CHUP-BANG', row: 2, ref: 'A1', customer: 'C', technology: 'K3', season: '', color: 'Đỏ', po: '',
+    groupSize: '', frames: '', detail: '', date: '2026-12-22', neededDate: '', shotDate: '', status: '', shotCompleted: true, ...o });
+  const put = await api('/sharepoint/screen-room-plan', { method: 'PUT', token: adminToken, body: { sourceName: 'pb.xlsx', rows: [
+    row({ ref: 'A1', row: 2 }), row({ ref: 'B2', row: 3 }), row({ ref: 'B2', row: 4, shotCompleted: false }), row({ ref: 'C3', row: 5, date: '2026-12-21' }),
+  ] } });
+  assert.equal(put.status, 200);
+  const got = await api('/sharepoint/screen-room-plan?shotDate=2026-12-22', { token: adminToken });
+  assert.equal(got.status, 200);
+  assert.deepEqual(got.json.rows.map((r) => `${r.ref}:${r.row}`).sort(), ['A1:2', 'B2:3']);
+  assert.equal((await api('/sharepoint/screen-room-plan?shotDate=22-12-2026', { token: adminToken })).status, 400);
+  assert.equal((await api('/sharepoint/screen-room-plan?shotDate=2026-12-22')).status, 401);
+});

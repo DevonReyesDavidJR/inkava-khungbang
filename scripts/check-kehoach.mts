@@ -449,4 +449,33 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(incidentMoreAction(block('disposal', 3), false), null);
 }
 
+// 20. Mã tô xanh trong file Phòng Bảng mà không có trong kế hoạch tuần này: liệt kê riêng, gộp theo mã + công nghệ.
+{
+  const { shotsNotInPlan } = await import('../src/utils/screenRoomTick');
+  const g = (o: Record<string, unknown>) => ({
+    sheet: 'NANG-LUC-CHUP-BANG', row: 2, ref: 'X', customer: 'ARENA', technology: 'K3', season: '', color: 'Đỏ', po: '',
+    groupSize: 'S-M', frames: '', detail: '', date: '2026-12-22', neededDate: '', shotDate: '', status: '', shotCompleted: true, ...o,
+  }) as any;
+  const req = (styleCode: string, plannedDate: string, extra: Record<string, unknown> = {}) => ({ styleCode, plannedDate, neededDate: plannedDate, ...extra }) as any;
+  const rows = [
+    g({ ref: '125452', color: 'Đỏ' }),                 // có trong kế hoạch tuần
+    g({ ref: 'LCB-TE8105' }),                          // kế hoạch ghi mã đầy đủ, file ghi rút gọn ở dòng sau
+    g({ ref: '8105' }),
+    g({ ref: '999001', color: 'Đỏ', row: 5 }),         // không có: gộp 2 màu thành 1 dòng
+    g({ ref: '999001', color: 'Xanh', row: 6 }),
+    g({ ref: '999001', technology: 'Bàn', color: 'Đen', row: 7 }), // khác công nghệ: dòng riêng
+    g({ ref: '777777', date: '2026-12-21' }),          // khác ngày: bỏ
+    g({ ref: '555555', shotCompleted: false }),        // chưa tô xanh: bỏ
+    g({ ref: '333333' }),                              // chỉ có ở tuần trước: vẫn báo
+    g({ ref: '444444' }),                              // phiếu hủy: vẫn báo
+  ];
+  const requests = [
+    req('125452', '2026-12-26'), req('LCB-TE8105', '2026-12-23'),
+    req('333333', '2026-12-15'), req('444444', '2026-12-23', { orderCancelled: true }),
+  ];
+  const out = shotsNotInPlan(rows, requests, '2026-12-22');
+  assert.deepEqual(out.map((o) => `${o.ref}|${o.technology}|${o.colors.join('+')}`), ['333333|K3|Đỏ', '444444|K3|Đỏ', '999001|Bàn|Đen', '999001|K3|Đỏ+Xanh']);
+  assert.equal(out[0].customer, 'ARENA');
+}
+
 console.log('check-kehoach: OK');

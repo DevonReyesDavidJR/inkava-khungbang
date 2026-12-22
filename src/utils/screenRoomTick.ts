@@ -1,4 +1,4 @@
-import { addIsoDays, formatVnDateFull, getMachineTechnology, TODAY } from '../data/seedData';
+import { addIsoDays, formatVnDateFull, getMachineTechnology, getWeekMonday, TODAY } from '../data/seedData';
 import { kehoachFrameColors, mapKhungCanChupToPrepRequests, mergeKehoachRequestProgress, type KhungCanChupResponse, type PlannedFrame } from '../services/kehoachApi';
 import type { PrepRequest, ScreenRoomPlanRow } from '../types/khungban';
 import { colorShotFromPlan, refKey, screenRowsForRef } from './screenRoomStatus';
@@ -85,6 +85,7 @@ interface ShotEntry {
   tech: string;
   date: string;
   groupText: string;
+  row: ScreenRoomPlanRow;
 }
 
 /** Các dòng đã tô xanh trong NANG-LUC-CHUP-BANG từ mốc cutoff, tách sẵn mã hàng để đối chiếu. */
@@ -96,19 +97,52 @@ export function getShotEntries(rows: ScreenRoomPlanRow[], cutoffIso: string): Sh
       tech: row.technology ? getMachineTechnology(row.technology) : '',
       date: row.date,
       groupText: normalizeStyleKey(`${row.groupSize} ${row.detail}`),
+      row,
     }));
+}
+
+/** Mã hàng của phiếu khớp một mã trên dòng file: đúng mã, đúng phần trước dấu "-", hoặc mã rút gọn ở cuối (≥ 4 ký tự). */
+function tokensMatchStyle(tokens: string[], styleCode: string): boolean {
+  const style = normalizeStyleKey(styleCode);
+  const base = style.split('-')[0];
+  return tokens.some((tok) => tok === style || tok === base || (tok.length >= 4 && style.endsWith(tok)));
+}
+
+export interface ShotNotInPlan {
+  ref: string;
+  customer: string;
+  technology: string;
+  groupSize: string;
+  colors: string[];
+}
+
+/**
+ * Dòng tô xanh trong file Phòng Bảng chụp đúng ngày `day` mà mã không có phiếu nào (chưa hủy) trong kế hoạch tuần chứa ngày đó.
+ * Gộp theo mã + công nghệ, để Phòng Bảng thấy khung đã chụp ngoài kế hoạch.
+ */
+export function shotsNotInPlan(rows: ScreenRoomPlanRow[], requests: PrepRequest[], day: string): ShotNotInPlan[] {
+  const weekStart = getWeekMonday(day);
+  const planned = requests.filter((r) => !r.orderCancelled && ((r.plannedDate ?? '') >= weekStart || (r.neededDate ?? '') >= weekStart));
+  const groups = new Map<string, ShotNotInPlan>();
+  for (const entry of getShotEntries(rows.filter((row) => row.date === day), day)) {
+    const { row } = entry;
+    if (planned.some((r) => tokensMatchStyle(entry.tokens, r.styleCode))) continue;
+    const key = `${refKey(row.ref)}|${refKey(row.technology)}`;
+    const group = groups.get(key) ?? { ref: row.ref.trim(), customer: row.customer, technology: row.technology, groupSize: row.groupSize, colors: [] };
+    if (row.color && !group.colors.includes(row.color)) group.colors.push(row.color);
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort((a, b) => a.ref.localeCompare(b.ref) || a.technology.localeCompare(b.technology));
 }
 
 /** Phiếu không có khung ghi màu: có dòng xanh cùng mã hàng, cùng công nghệ, trong 30 ngày trước ngày cần thì coi là chụp xong. */
 export function completeRequestByShot(req: PrepRequest, entries: ShotEntry[], cutoffIso: string, stamp: string): PrepRequest | null {
-  const style = normalizeStyleKey(req.styleCode);
-  const base = style.split('-')[0];
   const tech = getMachineTechnology(req.machine);
   // Tự chạy định kỳ nên chỉ nhận lần chụp gần ngày cần (bản cũ có thể đã hủy).
   const lower = ISO.test(req.neededDate) ? addIsoDays(req.neededDate, -30) : cutoffIso;
   const match = entries.find((entry) =>
     entry.date >= lower && entry.date <= TODAY &&
-    entry.tokens.some((tok) => tok === style || tok === base || (tok.length >= 4 && style.endsWith(tok))) &&
+    tokensMatchStyle(entry.tokens, req.styleCode) &&
     (!entry.tech || entry.tech === 'Chưa gán máy' || tech === 'Chưa gán máy' || entry.tech === tech));
   if (!match) return null;
   return {

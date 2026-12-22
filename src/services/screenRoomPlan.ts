@@ -118,3 +118,15 @@ export async function lookupScreenRoomPlans(refs: string[], signal?: AbortSignal
   const keys = new Set(unique);
   return { ...plan, rows: plan.rows.filter((row) => keys.has(refKey(row.ref))) };
 }
+
+/** Mọi dòng đã tô xanh trong file Phòng Bảng chụp đúng ngày `day` (YYYY-MM-DD), kể cả mã không có trong kế hoạch. */
+export async function lookupScreenRoomShotsOn(day: string, signal?: AbortSignal): Promise<ScreenRoomPlanLookup> {
+  if (isServerApiMode()) {
+    const result = await serverApiRequest<ScreenRoomPlanLookup>(`${PLAN_ENDPOINT}?${new URLSearchParams({ shotDate: day })}`, { signal });
+    if (!result.ok || !result.data) throw new Error(result.error || 'Không đọc được kế hoạch Phòng Bảng.');
+    return result.data;
+  }
+  const plan = await readLocalPlan();
+  if (!plan) return { sourceName: null, syncedAt: null, rows: [] };
+  return { ...plan, rows: plan.rows.filter((row) => row.shotCompleted && row.date === day) };
+}
