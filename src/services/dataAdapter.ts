@@ -1,6 +1,6 @@
-export type DataMode = 'local' | 'api';
+type DataMode = 'local' | 'api';
 
-export interface DataSourceInfo {
+interface DataSourceInfo {
   mode: DataMode;
   apiBaseUrl: string;
   syncIntervalSec: number;
@@ -51,7 +51,7 @@ export function getDataSourceInfo(): DataSourceInfo {
 }
 
 /** Link mặc định của 3 nguồn; dùng khi dữ liệu app chưa có link (hoặc bị ghi đè bằng giá trị trống). */
-export function getDefaultImportSourceUrls(): Record<'ke-hoach' | 'phong-bang' | 'phat-trien-mau', string> {
+function getDefaultImportSourceUrls(): Record<'ke-hoach' | 'phong-bang' | 'phat-trien-mau', string> {
   return {
     'ke-hoach': 'https://kehoach.inkava.com.vn/api/public/khung-can-chup',
     // Link SharePoint không đặt ở biến VITE_ (bị chép vào file JS công khai); server dùng SHAREPOINT_*_URL.

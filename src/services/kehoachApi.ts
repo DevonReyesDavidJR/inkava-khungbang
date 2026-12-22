@@ -3,7 +3,7 @@ import { FACTORY_MACHINE_GROUPS, getMachineTechnologies } from '../data/seedData
 import { getDataSourceInfo } from './dataAdapter';
 import { getAuthToken, isServerApiMode } from './serverSync';
 
-export interface KehoachKhungMachineMap {
+interface KehoachKhungMachineMap {
   k3: string | null;
   ban: string | null;
   btd: string | null;
@@ -14,7 +14,7 @@ export interface KehoachKhungMachineMap {
 
 export type KehoachTechnology = keyof KehoachKhungMachineMap;
 
-export interface KehoachPlannedTechnology {
+interface KehoachPlannedTechnology {
   ref: string;
   technology: KehoachTechnology;
   machines: string[];
@@ -36,7 +36,7 @@ interface KehoachScheduledPrint {
 }
 
 /** Một hình in của một mã khung, kèm nhóm size và số khung theo API. */
-export interface KehoachPrintGroup {
+interface KehoachPrintGroup {
   printId: number;
   print: string;
   nhomSize: string[];
@@ -79,7 +79,7 @@ export interface KehoachScheduledAssignment {
   jobPrintIds?: number[];
 }
 
-export interface KehoachModel {
+interface KehoachModel {
   /** Mã model/màu trước dấu " · " (vd. Decathlon "8357551", khách KK "F9W"). */
   model: string;
   /** Phần sau " · " trong trường model, thường là khoảng size (vd. "8A-16A"). */
@@ -121,11 +121,11 @@ export function kehoachPendingDate(req: { neededDate: string; selectedLayers: st
 }
 
 /** Mã màu từ trường model: phần trước " · " (vd. "F9W · 8A-16A" -> "F9W"). */
-export function kehoachModelCode(model: string | null | undefined): string {
+function kehoachModelCode(model: string | null | undefined): string {
   return String(model ?? '').split('·')[0].trim();
 }
 
-export function kehoachOrderName(orderKey: string | null | undefined): string | null {
+function kehoachOrderName(orderKey: string | null | undefined): string | null {
   const m = orderKey?.match(/^KHSX:[^|]*\|[^|]*\|[^/]*\/(.+?)(?:#[0-9a-z]+)?$/i);
   return m?.[1].trim() || null;
 }
@@ -181,7 +181,7 @@ export function getKehoachTechnology(value: string): KehoachTechnology | undefin
   return FACTORY_MACHINE_GROUPS.find((group) => group.label === normalized)?.id as KehoachTechnology | undefined;
 }
 
-export interface KehoachKhungRow {
+interface KehoachKhungRow {
   rowId: number;
   khung: KehoachKhungMachineMap;
   note: string | null;
@@ -191,7 +191,7 @@ interface KehoachAdditionalFrame extends KehoachKhungRow {
   groupSizeId?: number | null;
 }
 
-export interface KehoachSizeGroup {
+interface KehoachSizeGroup {
   groupSizeId: number;
   groupSize: string;
   sizes: string[];
@@ -324,7 +324,7 @@ export function normalizeKhungCanChupTotals(response: KhungCanChupResponse): Khu
   };
 }
 
-export interface KehoachKhungItem {
+interface KehoachKhungItem {
   customer: string;
   ref: string;
   color: string;
@@ -426,17 +426,11 @@ export const KEHOACH_FRAME_COLUMNS = [
   ['Code mực', (row) => row.codeMuc],
 ] satisfies [string, (row: KehoachFrameDetail) => string | number | null][];
 
-export interface KehoachDemandImport {
-  order: DemandOrder;
-  legacyId: string;
-  season: string;
-}
-
 const KEHOACH_PROXY_PATH = '/api/kehoach/public/khung';
 export const KEHOACH_CAN_CHUP_URL = 'https://kehoach.inkava.com.vn/api/public/khung-can-chup';
 const KEHOACH_CAN_CHUP_PROXY_PATH = '/api/kehoach/public/khung-can-chup';
 
-export interface KhungCanChupJob {
+interface KhungCanChupJob {
   source: 'chot' | 'book' | string;
   day: string;
   side: string;
@@ -477,7 +471,7 @@ export interface KhungCanChupJob {
   };
 }
 
-export interface KhungCanChupItem {
+interface KhungCanChupItem {
   machineType: string;
   machineLabel: string;
   khung: string;
@@ -534,7 +528,7 @@ export interface KhungCanChupResponse {
 }
 
 /** Mã "khung" của phiếu tạo từ lệnh API chưa có mã khung (mỗi công nghệ, mã hàng, mùa một phiếu). */
-export const KEHOACH_NO_FRAME_CODE = 'CHUA-CO-MA-KHUNG';
+const KEHOACH_NO_FRAME_CODE = 'CHUA-CO-MA-KHUNG';
 const OVAL_FAMILY = new Set(['mtd', 'oval', 'digital']);
 const jobIdentity = (job: KhungCanChupJob) =>
   job.jobId != null ? String(job.jobId) : JSON.stringify([job.day, job.machine, job.ref, job.model, job.printId, job.po]);
@@ -567,7 +561,7 @@ export function alignOvalFamilyJobs(response: KhungCanChupResponse): KhungCanChu
 const kehoachRefKey = (ref: string) => ref.trim().normalize('NFC').toUpperCase();
 const kehoachPlanDay = (value: string | undefined) => value?.match(/^\d{4}-\d{2}-\d{2}/)?.[0] ?? '';
 
-export function buildKehoachRequestId(machineType: string, khung: string, ref: string): string {
+function buildKehoachRequestId(machineType: string, khung: string, ref: string): string {
   return `KCC-REQ:${encodeURIComponent(machineType)}:${encodeURIComponent(khung)}:${encodeURIComponent(kehoachRefKey(ref))}`;
 }
 
@@ -753,7 +747,7 @@ export function getPlannedFrames(response: KhungCanChupResponse, source: 'chot' 
   return { frames, refsWithoutCode };
 }
 
-export function findKehoachAssignmentsForRef(assignments: KehoachScheduledAssignment[], ref: string) {
+function findKehoachAssignmentsForRef(assignments: KehoachScheduledAssignment[], ref: string) {
   const key = kehoachRefKey(ref);
   if (!key) return [];
   return assignments.filter((entry) => kehoachRefKey(entry.ref) === key);
@@ -798,7 +792,7 @@ export function getKehoachPlannedMachineLabel(assignments: KehoachScheduledAssig
   ).filter(Boolean))].join(' / ');
 }
 
-export function matchKehoachDemandAssignments(demand: DemandOrder, assignments: KehoachScheduledAssignment[]) {
+function matchKehoachDemandAssignments(demand: DemandOrder, assignments: KehoachScheduledAssignment[]) {
   if (!assignments.length) return [];
   const frameCodes = new Set(
     demand.groupSizes.map((gs) => gs.groupSize.trim().toUpperCase()).filter(Boolean)
@@ -931,7 +925,7 @@ async function readKhungCanChupResponse<T>(
  * thì không biết lệnh in size nào: bỏ lệnh đó khỏi các bộ khung, không tính khung cần chụp.
  * Vd LCB-TE8106: dòng GH0 Bản Chốt 12/12 không có nhóm size bị gắn vào cả S1, S2, S3; chỉ lệnh F9W (8A-16A → S3) là đúng.
  */
-export function isAmbiguousSizeJob(item: Pick<KhungCanChupItem, 'theoNhomSize'>, job: KhungCanChupJob): boolean {
+function isAmbiguousSizeJob(item: Pick<KhungCanChupItem, 'theoNhomSize'>, job: KhungCanChupJob): boolean {
   const noSize = !(job.nhomSize?.length) && !(job.sizes?.length);
   return Boolean(item.theoNhomSize) && noSize && (job.khungUngVien?.length ?? 0) > 1;
 }
@@ -1913,19 +1907,4 @@ export async function fetchKhungByRef(
     window.clearTimeout(timer);
     signal?.removeEventListener('abort', abort);
   }
-}
-
-export function getNewKehoachDemandOrders(
-  existing: DemandOrder[],
-  imports: KehoachDemandImport[]
-): DemandOrder[] {
-  const existingById = new Map(existing.map((order) => [order.id, order]));
-  const additions = new Map<string, DemandOrder>();
-  for (const { order, legacyId, season } of imports) {
-    const legacyOrder = existingById.get(legacyId);
-    const matchesLegacySeason = legacyOrder?.artworkVersion.startsWith(`${season} · API #`);
-    if (existingById.has(order.id) || matchesLegacySeason || additions.has(order.id)) continue;
-    additions.set(order.id, order);
-  }
-  return Array.from(additions.values());
 }

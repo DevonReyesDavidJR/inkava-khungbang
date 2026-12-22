@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { addIsoDays, getWeekMonday, TODAY } from '../data/seedData';
+import { addIsoDays, formatVnDateShort, getWeekMonday, TODAY } from '../data/seedData';
 import { extractChecklistFromKhungResponse, fetchKhungByRef, getKehoachTechnology, sortSizesNaturally, type KehoachKhungResponse, type KehoachTechnology } from '../services/kehoachApi';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
 import { PlannedFramesPanels } from './PlannedFramesPanel';
@@ -16,7 +16,6 @@ import type { ScreenRoomPlanRow } from '../types/khungban';
 import { colorShotFromPlan, refKey, screenRowsForRef, shortRefKey, type ShotStatus } from '../utils/screenRoomStatus';
 import { frameShotSummary } from '../utils/shotStatus';
 
-const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const WEEKDAYS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 const weekday = (iso: string) => {
   const [y, m, d] = iso.split('-').map(Number);
@@ -301,7 +300,7 @@ export function WeekWorkView({ onNavigate }: Props) {
 
   const blocks = [
     { id: 'urgent', title: 'Báo gấp / sự cố', tab: 'schedule' as const, list: urgent.map((r) => `${r.styleCode} · ${r.framesCount} khung${r.adHocReason ? ` · ${r.adHocReason}` : ''}`) },
-    { id: 'sample', title: 'Mẫu chờ chụp', tab: 'schedule' as const, list: samples.map((r) => `${r.styleCode} · ${r.framesCount} khung · cần ${ddmm(r.neededDate)}`) },
+    { id: 'sample', title: 'Mẫu chờ chụp', tab: 'schedule' as const, list: samples.map((r) => `${r.styleCode} · ${r.framesCount} khung · cần ${formatVnDateShort(r.neededDate)}`) },
     { id: 'dispose', title: 'Đề nghị hủy khung', tab: 'disposal' as const, list: pendingDisposals.map((d) => `${d.styleCode} · ${d.framesCount ?? 1} khung`) },
   ];
   const openInfo = blocks.find((b) => b.id === openBlock);
@@ -346,7 +345,7 @@ export function WeekWorkView({ onNavigate }: Props) {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <header className="flex flex-col gap-4">
-        <PageHeader icon="week" title="Việc tuần này" meta={`${ddmm(dates[0])} – ${ddmm(dates[dates.length - 1])}`}>
+        <PageHeader icon="week" title="Việc tuần này" meta={`${formatVnDateShort(dates[0])} – ${formatVnDateShort(dates[dates.length - 1])}`}>
           {canForceSync && (
             <button
               type="button"
@@ -374,7 +373,7 @@ export function WeekWorkView({ onNavigate }: Props) {
                 isToday: d === TODAY,
                 disabled: list.length === 0,
                 tone: isPastTodo ? ('red' as const) : todo > 0 ? ('amber' as const) : ('neutral' as const),
-                ariaLabel: `${d === TODAY ? 'Hôm nay, ' : isPastTodo ? 'Tồn ngày trước, ' : ''}${weekday(d)} ${ddmm(d)}: ${list.length} mã, ${todo} chưa chụp`,
+                ariaLabel: `${d === TODAY ? 'Hôm nay, ' : isPastTodo ? 'Tồn ngày trước, ' : ''}${weekday(d)} ${formatVnDateShort(d)}: ${list.length} mã, ${todo} chưa chụp`,
                 count: list.length === 0 ? 'Trống' : todo > 0 ? <><span className="font-semibold">{todo}</span>/{list.length}</> : <span className="text-emerald-800">Xong</span>,
                 extra: list.length > 0 && (
                   <span aria-hidden className="flex min-h-5 flex-wrap content-start gap-[3px]">
@@ -475,10 +474,10 @@ export function WeekWorkView({ onNavigate }: Props) {
             const hasPastTodo = list.some((r) => isPastMissing(day, r.status));
             const label = hasPastTodo ? 'Tồn ngày trước' : dayLabel(day);
             return (
-              <div key={day} id={`week-day-${day}`} role="group" aria-label={`Cần ngày ${ddmm(day)}`} className="flex min-w-0 scroll-mt-20 flex-col gap-2">
+              <div key={day} id={`week-day-${day}`} role="group" aria-label={`Cần ngày ${formatVnDateShort(day)}`} className="flex min-w-0 scroll-mt-20 flex-col gap-2">
                 <h3 className={`flex items-baseline gap-2 border-b pb-2 text-sm ${hasPastTodo ? 'border-red-200' : 'border-ink-border'}`}>
                   <span className={`font-semibold ${hasPastTodo ? 'text-red-700' : day === TODAY ? 'text-ink-accent' : 'text-ink-charcoal'}`}>{label ?? weekday(day)}</span>
-                  <span className={`tabular-nums ${hasPastTodo ? 'text-red-700/80' : 'text-ink-muted'}`}>{label ? `${weekday(day)} ` : ''}{ddmm(day)}</span>
+                  <span className={`tabular-nums ${hasPastTodo ? 'text-red-700/80' : 'text-ink-muted'}`}>{label ? `${weekday(day)} ` : ''}{formatVnDateShort(day)}</span>
                   <span className={`ml-auto text-xs tabular-nums ${hasPastTodo ? 'font-medium text-red-700' : 'text-ink-muted'}`}>{list.length} mã</span>
                 </h3>
                 <ul className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">

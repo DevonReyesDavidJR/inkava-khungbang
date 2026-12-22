@@ -3,7 +3,7 @@ import type { NavTab } from '../components/Layout';
 
 export const NAV_TABS: NavTab[] = ['dashboard', 'week', 'inspection', 'warehouse', 'schedule', 'disposal', 'reports', 'api', 'accounts'];
 
-export interface RolePermissions {
+interface RolePermissions {
   defaultTab: NavTab;
   allowedTabs: NavTab[];
   canCreateAdHoc: boolean;       // Đề nghị căng đột xuất (Tổ trưởng SX, Phòng mẫu)

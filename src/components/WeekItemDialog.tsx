@@ -1,6 +1,7 @@
 import { useId, useMemo, useRef } from 'react';
 import { CaretRight, X } from '@phosphor-icons/react';
 import { useFocusTrap } from '../motion/motionTokens';
+import { formatVnDateShort } from '../data/seedData';
 import { RegisterFramePicker } from './RegisterFramePicker';
 import type { ColorShot, ShotStatus } from '../utils/screenRoomStatus';
 
@@ -12,7 +13,7 @@ export interface WeekGroup {
   prints: string[];
 }
 
-export interface WeekFrame {
+interface WeekFrame {
   code: string;
   soKhung: number;
   groups: WeekGroup[];
@@ -54,7 +55,6 @@ export interface WeekItem {
   colorSets: WeekColorSet[];
 }
 
-const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const frameText = (g: { frames: number; unknownPrints: number }) =>
   g.frames > 0 ? `${g.frames} khung${g.unknownPrints > 0 ? ' +?' : ''}` : 'chưa rõ';
 
@@ -95,7 +95,7 @@ export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
               {badge}
               <span className="text-xs text-ink-charcoal">
-                Cần {item.need ? `ngày ${ddmm(item.need)}` : `(chưa có, lên máy ${ddmm(item.firstDay)})`}
+                Cần {item.need ? `ngày ${formatVnDateShort(item.need)}` : `(chưa có, lên máy ${formatVnDateShort(item.firstDay)})`}
               </span>
             </div>
           </div>
@@ -119,7 +119,7 @@ export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
                       </span>
                     </p>
                     <p className="text-xs text-ink-muted">
-                      Hình in {s.print}{s.printId != null ? ` (#${s.printId})` : ''} · lên máy {s.days.map(ddmm).join(', ')}{s.machines.length > 0 ? ` · ${s.machines.join(', ')}` : ''}
+                      Hình in {s.print}{s.printId != null ? ` (#${s.printId})` : ''} · lên máy {s.days.map((d) => formatVnDateShort(d)).join(', ')}{s.machines.length > 0 ? ` · ${s.machines.join(', ')}` : ''}
                     </p>
                     <ul className="mt-1 space-y-0.5 text-xs">
                       {s.codes.map((c) => (
@@ -143,7 +143,7 @@ export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
                               <li key={idx} className="flex justify-between gap-2">
                                 <span className="min-w-0 break-words">{row.groupSize || 'Chưa ghi nhóm size'}{row.frames ? ` · ${row.frames} khung` : ''}</span>
                                 <span className={`shrink-0 ${row.done ? 'text-emerald-800' : 'text-amber-900'}`}>
-                                  {row.done ? `Đã chụp${row.shotDate ? ` ${ddmm(row.shotDate)}` : ''}` : 'Chưa'}
+                                  {row.done ? `Đã chụp${row.shotDate ? ` ${formatVnDateShort(row.shotDate)}` : ''}` : 'Chưa'}
                                 </span>
                               </li>
                             ))}
@@ -232,7 +232,7 @@ export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
 
           <section>
             <h3 className="text-xs font-medium text-ink-muted">Lên máy</h3>
-            <p className="mt-0.5">{ddmm(item.firstDay)} · {item.machines.join(', ') || 'chưa có máy'}</p>
+            <p className="mt-0.5">{formatVnDateShort(item.firstDay)} · {item.machines.join(', ') || 'chưa có máy'}</p>
           </section>
         </div>
 

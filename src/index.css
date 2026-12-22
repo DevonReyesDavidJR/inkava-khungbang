@@ -22,9 +22,6 @@
   --color-ink-accent-hover: #000000;
   --color-ink-accent-soft: #e8eaee;
   --color-tech-bar: #ffffff;
-  --color-tech-surface: #f2f3f5;
-  --color-tech-border: #dcdfe4;
-  --color-tech-accent: #17191d;
 }
 
 :root {
@@ -116,16 +113,6 @@
   :where(input, select, textarea):focus-visible {
     outline-offset: 0px;
   }
-
-  .tech-chrome :where(button, a, select, input):focus-visible {
-    outline: 2px solid #17191d;
-    outline-offset: -1px;
-  }
-
-  .tabular-nums {
-    font-variant-numeric: tabular-nums;
-    font-feature-settings: "tnum" 1;
-  }
 }
 
 ::-webkit-scrollbar {
@@ -146,21 +133,6 @@
 }
 
 /* Purposeful State & Feedback Animations (compositor-only: transform + opacity) */
-@keyframes ink-beacon-ring {
-  0% {
-    transform: scale(0.95);
-    opacity: 0.75;
-  }
-  70% {
-    transform: scale(2.1);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(2.1);
-    opacity: 0;
-  }
-}
-
 @keyframes ink-urgent-glow {
   0%,
   100% {
@@ -215,33 +187,6 @@
 
 .ink-backdrop-in {
   animation: ink-backdrop-enter 180ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
-}
-
-/* Active warning beacon (only rendered when overload > 0) */
-.ink-live-beacon {
-  position: relative;
-  display: inline-flex;
-  height: 7px;
-  width: 7px;
-  flex-shrink: 0;
-}
-
-.ink-live-beacon::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 9999px;
-  background: currentColor;
-  animation: ink-beacon-ring 2.2s cubic-bezier(0.23, 1, 0.32, 1) infinite;
-}
-
-.ink-live-beacon::after {
-  content: "";
-  position: relative;
-  height: 100%;
-  width: 100%;
-  border-radius: 9999px;
-  background: currentColor;
 }
 
 /* Unified custom select dropdown styling across all views */

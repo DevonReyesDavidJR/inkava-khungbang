@@ -80,7 +80,7 @@ export function isDamagedOrReplacementRequest(r: PrepRequest): boolean {
   );
 }
 
-export interface ShotEntry {
+interface ShotEntry {
   tokens: string[];
   tech: string;
   date: string;

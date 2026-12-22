@@ -23,7 +23,7 @@ export function setAuthToken(token: string | null): void {
   }
 }
 
-export interface ApiJsonResult<T = Record<string, unknown>> {
+interface ApiJsonResult<T = Record<string, unknown>> {
   ok: boolean;
   status: number;
   data?: T;

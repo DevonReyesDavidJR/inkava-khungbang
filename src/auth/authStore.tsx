@@ -125,7 +125,7 @@ function nowVnLabel(): string {
   return `${formatVnDateFull(TODAY)} ${time}`;
 }
 
-export const DEFAULT_ACCOUNTS_SEED: Array<{
+const DEFAULT_ACCOUNTS_SEED: Array<{
   id: string;
   username: string;
   initialPassword: string;
@@ -183,9 +183,9 @@ function loadLocalSessionAccountId(): string | null {
   }
 }
 
-export type AuthActionResult = Promise<{ ok: boolean; error?: string }>;
+type AuthActionResult = Promise<{ ok: boolean; error?: string }>;
 
-export interface AuthContextValue {
+interface AuthContextValue {
   accounts: UserAccount[];
   currentUser: UserAccount | null;
   isAdmin: boolean;

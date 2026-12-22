@@ -13,7 +13,7 @@ export interface ServerApiKeyStatus {
 const LEGACY_API_KEYS_STORAGE_KEY = 'ink_p2_api_keys_v1';
 
 // Security hygiene: immediately purge any legacy client-side API key cache from localStorage
-export function purgeLegacyClientApiKeys(): void {
+function purgeLegacyClientApiKeys(): void {
   try {
     localStorage.removeItem(LEGACY_API_KEYS_STORAGE_KEY);
   } catch {

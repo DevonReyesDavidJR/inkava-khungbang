@@ -27,7 +27,7 @@ export function addIsoDays(isoDate: string, offset: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
-export function getIsoWeekday(isoDate: string): number {
+function getIsoWeekday(isoDate: string): number {
   const [y, m, d] = isoDate.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0 = CN, 1 = T2 ... 6 = T7
 }
@@ -87,7 +87,7 @@ export function formatVnDateFull(isoDate?: string | null): string {
   return `${d}/${m}/${y}`;
 }
 
-export interface FactoryMachineGroup {
+interface FactoryMachineGroup {
   id: string;
   label: string;
   subtitle: string;
@@ -143,7 +143,7 @@ export const FACTORY_MACHINE_GROUPS: FactoryMachineGroup[] = [
 export const FACTORY_TECH_LABELS: string[] = FACTORY_MACHINE_GROUPS.map((g) => g.label);
 
 /** Kích thước khung nhôm theo công nghệ (Phòng Bảng báo), dùng khi chọn khung hủy. */
-export const FRAME_SIZES_BY_TECH: Record<string, string[]> = {
+const FRAME_SIZES_BY_TECH: Record<string, string[]> = {
   'Bàn in tay': ['40x50 cm', '45x65 cm', '60x80 cm', '67x87 cm', '80x100 cm'],
   Oval: ['60x80 cm', '67x87 cm', '70x100 cm', '90x110 cm'],
   'MTĐ': ['60x80 cm', '67x87 cm', '70x100 cm', '90x110 cm'],
@@ -158,7 +158,7 @@ export function getFrameSizesForTech(tech: string): string[] {
   return Array.from(new Set(Object.values(FRAME_SIZES_BY_TECH).flat())).sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }));
 }
 
-export function normalizeMachineTechLabel(segment: string): string {
+function normalizeMachineTechLabel(segment: string): string {
   const clean = segment.trim();
   if (!clean) return 'Chưa gán máy';
   const parenIdx = clean.indexOf('(');

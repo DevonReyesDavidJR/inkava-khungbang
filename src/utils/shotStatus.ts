@@ -1,7 +1,7 @@
 import type { ExtraShotFrame, PrepRequest } from '../types/khungban';
 import { refKey, sameTech, type ShotStatus } from './screenRoomStatus';
 
-export interface FrameShotSummary {
+interface FrameShotSummary {
   status: ShotStatus;
   planned: number;
   shot: number;
@@ -40,7 +40,7 @@ export function frameShotSummary(requests: PrepRequest[], ref: string, tech: str
   return { status, planned, shot, missing, extra, dropped };
 }
 
-export interface ShotRecord {
+interface ShotRecord {
   styleCode: string;
   machine: string;
   groupSize: string;

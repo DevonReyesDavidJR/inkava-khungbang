@@ -209,7 +209,7 @@ function matchingKey(value) {
   return stripDiacritics(value).replace(/[^A-Z0-9]+/g, ' ').trim();
 }
 
-export function pickSourceFile(files, source) {
+function pickSourceFile(files, source) {
   const label = SOURCES.get(source);
   if (!label) throw new SharePointError('Nguồn dữ liệu SharePoint không được hỗ trợ.', 400);
   const key = matchingKey(label);
@@ -288,7 +288,7 @@ export async function getSharePointSourceFile({ url, source, signal = AbortSigna
   return downloadFile(share, downloadUrl, picked);
 }
 
-export function writeSourceFileResponse(res, file) {
+function writeSourceFileResponse(res, file) {
   res.writeHead(200, {
     'Content-Type': 'application/octet-stream',
     'Content-Length': file.buffer.length,
