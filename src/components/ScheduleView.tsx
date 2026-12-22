@@ -133,6 +133,16 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     }
   }, [viewMode, selectedDay, typeFilter]);
   const [search, setSearch] = useState('');
+  // Mã được chọn từ thẻ việc phát sinh: cuộn tới và khoanh viền vài giây, không lọc các mã khác.
+  const [focusCode, setFocusCode] = useState<string | null>(null);
+  useEffect(() => {
+    if (!focusCode) return;
+    const row = [...document.querySelectorAll<HTMLElement>('[data-style-code]')]
+      .find((el) => el.dataset.styleCode === focusCode && el.offsetParent !== null);
+    row?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+    const t = window.setTimeout(() => setFocusCode(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [focusCode]);
   const [techFilter, setTechFilter] = useState<string>('ALL');
   const [machineFilter, setMachineFilter] = useState<string>('ALL');
   const hasActiveFilters = Boolean(search.trim() || typeFilter !== 'ALL' || techFilter !== 'ALL' || machineFilter !== 'ALL');
@@ -893,6 +903,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     return <span className="text-xs font-medium text-red-800 whitespace-nowrap">Đột xuất</span>;
   };
 
+  const FOCUS_ROW = 'bg-amber-50 shadow-[inset_0_0_0_2px_var(--color-ink-charcoal)]';
   const ALERT_TAG = 'rounded-md bg-red-50 px-1.5 py-0.5 text-xs font-medium text-red-800 ring-1 ring-inset ring-red-200 whitespace-nowrap';
   // Nhãn đầu dòng dùng chung cho hàng chờ và lịch theo ngày, cả điện thoại lẫn máy tính.
   const renderRowTags = (g: StyleRequestGroup, isOverdue: boolean) => {
@@ -940,17 +951,16 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         onOpenDisposal={() => { window.location.hash = '#disposal'; }}
         onGoToCode={(item) => {
           // Lọc danh sách về đúng mã, ở chỗ mã đó đang nằm (chờ xếp, cả tuần, hoặc mã tồn).
+          // Bỏ lọc để chắc chắn mã đang hiện; chuyển tới chỗ mã nằm (chờ xếp, cả tuần, hoặc mã tồn).
           clearAllFilters();
-          setSearch(item.code);
           if (item.waiting && canManageSchedule) setViewMode('WAITING');
           else {
             setViewMode('BY_DAY');
             setSelectedDay('WEEK');
             setShowBacklog(item.backlog);
           }
-          window.setTimeout(() => document.getElementById('schedule-filters')?.scrollIntoView({
-            behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start',
-          }), 60);
+          setFocusCode(null);
+          window.setTimeout(() => setFocusCode(item.code), 0);
         }}
       />
 
@@ -987,7 +997,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       ) : (
         <>
       {/* Mode Switch + Filters */}
-      <div id="schedule-filters" className="scroll-mt-20 space-y-3 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
+      <div className="space-y-3 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         {canManageSchedule ? (
           <div className="grid grid-cols-2 gap-1 rounded-[10px] bg-ink-well p-1 sm:inline-flex">
@@ -1108,9 +1118,10 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 return (
                   <div
                     key={g.key}
-                    className={`p-3.5 space-y-2 border-l-2 ${
+                    data-style-code={g.styleCode}
+                    className={`p-3.5 space-y-2 border-l-2 scroll-mt-24 ${
                       g.urgent ? 'border-l-red-700' : 'border-l-transparent'
-                    }`}
+                    } ${focusCode === g.styleCode ? FOCUS_ROW : ''}`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -1227,7 +1238,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                     );
                     const visible = isExpanded ? allLabels : allLabels.slice(0, 3);
                     return (
-                      <tr key={g.key} className={'hover:bg-ink-paper/50'}>
+                      <tr key={g.key} data-style-code={g.styleCode} className={`scroll-mt-24 hover:bg-ink-paper/50 ${focusCode === g.styleCode ? FOCUS_ROW : ''}`}>
                         <td className="px-3 py-2.5 align-middle">
                           <div className="flex flex-wrap items-center gap-1">
                             {renderRowTags(g, false)}
@@ -1410,7 +1421,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                             : isPartial
                               ? 'border-l-amber-500 bg-amber-50/30'
                               : 'border-l-ink-accent'
-                      }`}
+                      } scroll-mt-24 ${focusCode === g.styleCode ? FOCUS_ROW : ''}`}
+                      data-style-code={g.styleCode}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -1604,7 +1616,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                       return (
                         <tr
                           key={g.key}
-                          className={
+                          data-style-code={g.styleCode}
+                          className={`scroll-mt-24 ${
                             allDone
                               ? 'bg-emerald-50/35'
                               : isOverdue
@@ -1612,7 +1625,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                                 : isPartial
                                   ? 'bg-amber-50/35'
                                   : 'hover:bg-ink-paper/50'
-                          }
+                          } ${focusCode === g.styleCode ? FOCUS_ROW : ''}`}
                         >
                           <td className={`px-3 py-2.5 align-middle ${isOverdue ? 'border-l-2 border-l-red-600' : ''}`}>
                             <div className="flex flex-wrap items-center gap-1">
