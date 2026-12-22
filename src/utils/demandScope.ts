@@ -25,11 +25,35 @@ export function stampIsoDate(stamp: string): string {
   return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : '';
 }
 
-export function frameWarehouseCutoff(today: string = TODAY): string {
+function monthsAgoIso(today: string, months: number): string {
   const d = new Date(`${today}T00:00:00Z`);
-  d.setUTCMonth(d.getUTCMonth() - FRAME_WAREHOUSE_MONTHS);
-  const rolling = d.toISOString().slice(0, 10);
+  d.setUTCMonth(d.getUTCMonth() - months);
+  return d.toISOString().slice(0, 10);
+}
+
+export function frameWarehouseCutoff(today: string = TODAY): string {
+  const rolling = monthsAgoIso(today, FRAME_WAREHOUSE_MONTHS);
   return rolling > FRAME_WAREHOUSE_START ? rolling : FRAME_WAREHOUSE_START;
+}
+
+/** Dữ liệu chung gửi lên server mỗi lần lưu (giới hạn 5 MB): phiếu đã xong/hủy và lệnh cũ hơn 6 tháng thì bỏ ra. */
+export const STATE_RETENTION_MONTHS = 6;
+
+type PrunableRequest = { status: string; orderCancelled?: boolean; plannedDate?: string; neededDate: string; demandOrderId?: string };
+type PrunableDemand = { id: string; productionDate?: string; neededDate?: string };
+
+export function pruneOldRecords<R extends PrunableRequest, D extends PrunableDemand>(
+  requests: R[],
+  demands: D[],
+  today: string = TODAY
+): { requests: R[]; demands: D[] } {
+  const cutoff = monthsAgoIso(today, STATE_RETENTION_MONTHS);
+  const old = (day?: string) => Boolean(day) && String(day).slice(0, 10) < cutoff;
+  const keptRequests = requests.filter((r) => !((r.status === 'DA_XONG' || r.orderCancelled) && old(r.plannedDate || r.neededDate)));
+  // Lệnh còn phiếu đang mở thì giữ, để phiếu đó vẫn tìm được lệnh gốc.
+  const openDemandIds = new Set(keptRequests.filter((r) => r.status !== 'DA_XONG' && !r.orderCancelled).map((r) => r.demandOrderId).filter(Boolean));
+  const keptDemands = demands.filter((d) => openDemandIds.has(d.id) || !old(d.productionDate || d.neededDate));
+  return { requests: keptRequests, demands: keptDemands };
 }
 
 /** Bỏ bản ghi cũ hơn 6 tháng; bản không đọc được ngày thì giữ lại để không mất dữ liệu. */

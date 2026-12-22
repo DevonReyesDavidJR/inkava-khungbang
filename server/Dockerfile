@@ -3,7 +3,7 @@ WORKDIR /app
 
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts
-COPY server/index.mjs server/sharepoint.mjs server/screenRoomWorkbook.mjs ./server/
+COPY server/*.mjs ./server/
 
 RUN mkdir -p /data && chown -R node:node /data /app
 USER node
