@@ -33,3 +33,19 @@ export function frameShotSummary(requests: PrepRequest[], ref: string, tech: str
   const status: ShotStatus = mine.length === 0 ? 'unknown' : planned > 0 && shot >= planned ? 'done' : 'missing';
   return { status, planned, shot, missing, extra, dropped };
 }
+
+export interface ShotRecord {
+  styleCode: string;
+  machine: string;
+  groupSize: string;
+  verifiedAt: string;
+  verifiedBy: string;
+  source: 'SHOT';
+}
+
+/** Bản ghi "đã chụp" cho Kho chứa khung: chỉ từ phiếu đã tích xong (DA_XONG), bỏ phiếu hủy. */
+export function shotRecordsFromRequests(requests: PrepRequest[], at: string, by: string): ShotRecord[] {
+  return requests
+    .filter((r) => r.status === 'DA_XONG' && !r.orderCancelled)
+    .map((r) => ({ styleCode: r.styleCode, machine: r.machine, groupSize: r.groupSize, verifiedAt: at, verifiedBy: by, source: 'SHOT' }));
+}

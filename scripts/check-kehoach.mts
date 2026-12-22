@@ -336,7 +336,10 @@ const item = (o: Record<string, unknown>) => ({
   const ticked = tick.tickRequestByScreenColors(manual, green as any, '2026-04-01', '22/12/2026 09:00');
   assert.equal(ticked?.changed, false);
   assert.deepEqual(ticked?.req.completedFrameIndices, [0]);
-  // TASK5-HOOK
+  // Kho chứa khung: chỉ ghi từ phiếu đã xong, bỏ phiếu hủy
+  const recs = shot.shotRecordsFromRequests([req({ status: 'DA_XONG', groupSize: 'G1' }), req({ id: 'R2', groupSize: 'G2' }), req({ id: 'R3', status: 'DA_XONG', orderCancelled: true, groupSize: 'G3' })], '22/12/2026 09:00', 'PB');
+  assert.deepEqual(recs.map((r) => r.groupSize), ['G1']);
+  assert.deepEqual(recs[0], { styleCode: '12557', machine: 'K3-01', groupSize: 'G1', verifiedAt: '22/12/2026 09:00', verifiedBy: 'PB', source: 'SHOT' });
 }
 
 console.log('check-kehoach: OK');
