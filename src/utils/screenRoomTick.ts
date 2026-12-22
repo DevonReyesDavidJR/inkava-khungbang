@@ -102,7 +102,7 @@ export function getShotEntries(rows: ScreenRoomPlanRow[], cutoffIso: string): Sh
 }
 
 /** Mã hàng của phiếu khớp một mã trên dòng file: đúng mã, đúng phần trước dấu "-", hoặc mã rút gọn ở cuối (≥ 4 ký tự). */
-function tokensMatchStyle(tokens: string[], styleCode: string): boolean {
+export function tokensMatchStyle(tokens: string[], styleCode: string): boolean {
   const style = normalizeStyleKey(styleCode);
   const base = style.split('-')[0];
   return tokens.some((tok) => tok === style || tok === base || (tok.length >= 4 && style.endsWith(tok)));
