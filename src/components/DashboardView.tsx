@@ -18,6 +18,7 @@ import { PageHeader } from './PageHeader';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { TodayShootSuggestions } from './TodayShootSuggestions';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
+import { PlanVsShotPanel } from './PlanVsShotPanel';
 import type { PrepRequest } from '../types/khungban';
 
 interface DashboardViewProps {
@@ -708,6 +709,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           onOpenSchedule={() => onNavigate('schedule')}
         />
       )}
+
+      {currentRole === 'ADMIN' && <PlanVsShotPanel />}
 
       {/* 5-Day Capacity Ledger - Shown only for CANH_KHUNG_LEAD, PLANNER, MANAGER, ADMIN */}
       {showCapacityLedger && (

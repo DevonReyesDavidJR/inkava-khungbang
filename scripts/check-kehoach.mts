@@ -526,6 +526,7 @@ const item = (o: Record<string, unknown>) => ({
     g({ ref: '309514', technology: 'Oval', frames: '1', date: '2026-12-22', row: 8, note: 'HỖ TRỢ' }),
     g({ ref: '888888', frames: '', row: 9 }),
     g({ ref: '777777', frames: '9', date: '2026-12-28', row: 10 }), // ngoài khoảng: bỏ
+    g({ ref: '455555', technology: 'MTĐ', frames: '6', row: 11 }),     // kế hoạch là Oval: cùng hàng, nhãn khác công nghệ
   ];
   const requests = [
     req('125452', 'K3', 6, '2026-12-21'),
@@ -534,6 +535,7 @@ const item = (o: Record<string, unknown>) => ({
     req('411111', 'K3', 2, '2026-12-17'),
     req('422222', 'K3', 3, '2026-12-23', { status: 'DA_XONG' }),
     req('433333', 'K3', 5, '2026-12-23', { orderCancelled: true }),
+    req('455555', 'Oval', 1, '2026-12-21'),
   ];
   const s = buildPlanVsShot(rows, requests, '2026-12-21', '2026-12-27', [{ ref: '309514', day: '2026-12-22' }]);
   const by = (ref: string, tech?: string) => s.rows.filter((r) => (r.plan?.styleCode ?? r.shot?.ref) === ref && (!tech || (r.plan?.technology ?? r.shot?.technology) === tech));
@@ -559,11 +561,15 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(by('888888')[0].result, 'NGOAI_KH');
   assert.equal(by('888888')[0].shot?.frames, 0);
   assert.equal(by('777777').length, 0);
-  assert.equal(s.shotFrames, 6 + 5 + 4 + 2 + 3 + 1 + 0);
+  assert.equal(by('455555').length, 1);
+  assert.equal(by('455555')[0].result, 'KHAC_CN');
+  assert.equal(planVsShotLabel(by('455555')[0]), 'Đúng mã · khác công nghệ');
+  assert.equal(by('455555')[0].shot?.technology, 'MTĐ');
+  assert.equal(s.shotFrames, 6 + 5 + 4 + 2 + 3 + 1 + 0 + 6);
   assert.equal(s.notInPlanFrames, 3);
   assert.equal(s.extraShotFrames, 1);
   assert.equal(s.extraFrames, 4);
-  const inPlan = s.rows.filter((r) => ['DUNG', 'THIEU', 'DU'].includes(r.result)).reduce((sum, r) => sum + (r.shot?.frames ?? 0), 0);
+  const inPlan = s.rows.filter((r) => ['DUNG', 'THIEU', 'DU', 'KHAC_CN'].includes(r.result)).reduce((sum, r) => sum + (r.shot?.frames ?? 0), 0);
   assert.equal(s.shotFrames - s.extraFrames, inPlan);
   assert.equal(s.rows[0].result === 'NGOAI_KH' || s.rows[0].result === 'CHUP_THEM', true); // phát sinh lên đầu
   const empty = buildPlanVsShot([], requests, '2026-12-28', '2026-12-31');

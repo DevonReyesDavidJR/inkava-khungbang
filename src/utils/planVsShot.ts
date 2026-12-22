@@ -3,7 +3,7 @@ import type { PrepRequest, ScreenRoomPlanRow } from '../types/khungban';
 import { refKey } from './screenRoomStatus';
 import { getShotEntries, normalizeStyleKey, shotsNotInPlan, tokensMatchStyle } from './screenRoomTick';
 
-export type PlanVsShotResult = 'DUNG' | 'THIEU' | 'DU' | 'CHUA_CHUP' | 'XONG_TRUOC_KY' | 'NGOAI_KH' | 'CHUP_THEM';
+export type PlanVsShotResult = 'DUNG' | 'THIEU' | 'DU' | 'KHAC_CN' | 'CHUA_CHUP' | 'XONG_TRUOC_KY' | 'NGOAI_KH' | 'CHUP_THEM';
 
 export interface PlanVsShotRow {
   key: string;
@@ -23,7 +23,7 @@ export interface PlanVsShotSummary {
   rows: PlanVsShotRow[];
 }
 
-const RESULT_ORDER: Record<PlanVsShotResult, number> = { NGOAI_KH: 0, CHUP_THEM: 0, CHUA_CHUP: 1, THIEU: 2, DU: 2, DUNG: 3, XONG_TRUOC_KY: 4 };
+const RESULT_ORDER: Record<PlanVsShotResult, number> = { NGOAI_KH: 0, CHUP_THEM: 0, CHUA_CHUP: 1, KHAC_CN: 2, THIEU: 2, DU: 2, DUNG: 3, XONG_TRUOC_KY: 4 };
 const UNASSIGNED = 'Chưa gán máy';
 
 const planDay = (r: PrepRequest) => r.plannedDate || r.neededDate || '';
@@ -54,7 +54,7 @@ export function buildPlanVsShot(
   const candidates = requests.filter((r) => !r.orderCancelled);
   const reqTech = (r: PrepRequest) => getMachineTechnology(r.machine);
   const reqKey = (r: PrepRequest) => `${normalizeStyleKey(r.styleCode)}|${reqTech(r)}`;
-  const groups = new Map<string, { reqs: PrepRequest[]; shots: ScreenRoomPlanRow[]; kind?: 'NOT_IN_PLAN' | 'EXTRA' }>();
+  const groups = new Map<string, { reqs: PrepRequest[]; shots: ScreenRoomPlanRow[]; kind?: 'NOT_IN_PLAN' | 'EXTRA'; otherTech?: boolean }>();
   const group = (key: string) => groups.get(key) ?? groups.set(key, { reqs: [], shots: [] }).get(key)!;
   const addReq = (r: PrepRequest) => {
     const g = group(reqKey(r));
@@ -71,7 +71,10 @@ export function buildPlanVsShot(
       ?? (kind ? undefined : byStyle.find((r) => techOk(entry.tech, reqTech(r))) ?? byStyle[0]);
     if (match) {
       addReq(match);
-      group(reqKey(match)).shots.push(row);
+      const g = group(reqKey(match));
+      g.shots.push(row);
+      // Mã khớp nhưng chỉ có kế hoạch ở công nghệ khác: vẫn cùng hàng, gắn nhãn riêng.
+      if (!techOk(entry.tech, reqTech(match))) g.otherTech = true;
       continue;
     }
     const g = group(`${refKey(row.ref)}|${entry.tech}|extra`);
@@ -95,7 +98,7 @@ export function buildPlanVsShot(
     else if (!shot) result = g.reqs.every((r) => r.status === 'DA_XONG') ? 'XONG_TRUOC_KY' : 'CHUA_CHUP';
     else {
       diff = shot.frames - plan.frames;
-      result = diff === 0 ? 'DUNG' : diff < 0 ? 'THIEU' : 'DU';
+      result = g.otherTech ? 'KHAC_CN' : diff === 0 ? 'DUNG' : diff < 0 ? 'THIEU' : 'DU';
     }
     out.push({ key, plan, shot, result, diff });
   }
@@ -120,6 +123,7 @@ export function planVsShotLabel(row: PlanVsShotRow): string {
     case 'DUNG': return 'Đúng';
     case 'THIEU': return `Đúng · thiếu ${-row.diff}`;
     case 'DU': return `Đúng · dư ${row.diff}`;
+    case 'KHAC_CN': return 'Đúng mã · khác công nghệ';
     case 'CHUA_CHUP': return 'Chưa chụp';
     case 'XONG_TRUOC_KY': return 'Đã xong trước kỳ';
     case 'NGOAI_KH': return 'Phát sinh · ngoài KH';
