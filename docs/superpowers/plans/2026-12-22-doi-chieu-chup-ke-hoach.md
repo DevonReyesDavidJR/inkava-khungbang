@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- **Hiển thị:** chỉ admin thấy (`isAdmin` từ `useAuth()`), đặt ngay dưới `<TodayShootSuggestions>` trong `DashboardView.tsx`.
+- **Hiển thị:** chỉ admin thấy (`currentRole === 'ADMIN'`, `currentRole` lấy từ `useKhungBan()` như `DashboardView` đang dùng), đặt ngay dưới `<TodayShootSuggestions>` trong `DashboardView.tsx`.
 - **Cách tính %:** % tính trên tổng khung đã tô xanh. Theo kế hoạch cộng phát sinh bằng 100%. Hàng `Chưa chụp` và `Đã xong trước kỳ` không tính vào %.
 - **Kết quả của mỗi hàng:** `Đúng`, `Đúng · thiếu N`, `Đúng · dư N`, `Chưa chụp`, `Đã xong trước kỳ`, `Phát sinh · ngoài KH` (vàng), `Phát sinh · chụp thêm` (xám).
 - **Khoảng ngày:** tối đa 186 ngày, không trước `2026-04-01`, mặc định là tuần này (thứ 2 đến chủ nhật).
@@ -65,7 +65,7 @@
 - Test: `scripts/check-kehoach.mts` (test 22)
 
 **Interfaces:**
-- Consumes: `getShotEntries`, `shotsNotInPlan`, `tokensMatchStyle` (`screenRoomTick.ts`), `getMachineTechnology`, `addIsoDays` (`data/seedData`).
+- Consumes: `getShotEntries`, `shotsNotInPlan`, `tokensMatchStyle`, `normalizeStyleKey` (`screenRoomTick.ts`), `refKey` (`screenRoomStatus.ts`), `getMachineTechnology`, `addIsoDays` (`data/seedData`).
 - Produces:
 ```ts
 export type PlanVsShotResult = 'DUNG' | 'THIEU' | 'DU' | 'CHUA_CHUP' | 'XONG_TRUOC_KY' | 'NGOAI_KH' | 'CHUP_THEM';
@@ -118,7 +118,7 @@ export function planVsShotLabel(row: PlanVsShotRow): string   // 'Đúng', 'Đú
 
 **Files:**
 - Create: `src/components/PlanVsShotPanel.tsx`
-- Modify: `src/components/DashboardView.tsx` (gắn panel dưới `TodayShootSuggestions`, chỉ khi `isAdmin`)
+- Modify: `src/components/DashboardView.tsx` (gắn panel dưới `TodayShootSuggestions`, chỉ khi `currentRole === 'ADMIN'`)
 - Modify: `src/utils/excelUtils.ts` (thêm `exportPlanVsShotExcel`)
 
 **Interfaces:**
@@ -142,7 +142,7 @@ export function planVsShotLabel(row: PlanVsShotRow): string   // 'Đúng', 'Đú
   - Ghi chú nhỏ dưới bảng: `Lịch in API chỉ có cho đợt hiện tại nên kỳ cũ phần lớn phát sinh hiện là ngoài kế hoạch.`
   - Bấm vào mã thì mở `KehoachFrameListDialog` với ref đó, truyền props theo cách `DashboardView` đang dùng ở dòng khoảng 1196.
   - Tải dữ liệu bằng `lookupScreenRoomShotsBetween` khi mở và mỗi 60 giây (mẫu `setInterval` và `AbortController` như `ShotsNotInPlan.tsx`). Lỗi thì hiện `role="alert"` kèm thông điệp.
-- [ ] **Step 3: Gắn vào `DashboardView`.** Chèn `{isAdmin && <PlanVsShotPanel />}` ngay dưới `<TodayShootSuggestions ... />`.
+- [ ] **Step 3: Gắn vào `DashboardView`.** Chèn `{currentRole === 'ADMIN' && <PlanVsShotPanel />}` ngay dưới `<TodayShootSuggestions ... />`.
 - [ ] **Step 4: Kiểm tra.** Chạy `node node_modules/typescript/bin/tsc --noEmit && npm run check && npx vite build`. Kết quả mong đợi: không lỗi, `check-kehoach: OK`, server 7/7 pass.
 - [ ] **Step 5: Xem trên trình duyệt** (chế độ local, cổng 5179, seed IndexedDB `ink_p2_screen_room_workbook`; kiểm tra `location.origin === 'http://localhost:5179'` trước mọi lệnh JS).
   - Seed 3 dòng: 125452, 999002, 309514.
