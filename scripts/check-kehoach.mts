@@ -577,4 +577,49 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(empty.extraFrames, 0);
 }
 
+// 23. Đối chiếu: phiếu cũ đã xong không "hút" lần chụp lại/hỗ trợ; không phụ thuộc thứ tự phiếu; hai % cộng đúng 100.
+{
+  const { buildPlanVsShot, planVsShotPercents } = await import('../src/utils/planVsShot');
+  const g = (o: Record<string, unknown>) => ({ sheet: 'NANG-LUC-CHUP-BANG', row: 2, ref: 'X', customer: 'A', technology: 'K3', season: '', color: 'Đỏ', po: '',
+    groupSize: '', frames: '2', detail: '', date: '2026-12-21', neededDate: '', shotDate: '', status: '', shotCompleted: true, ...o }) as any;
+  const req = (id: string, styleCode: string, framesCount: number, plannedDate: string, extra: Record<string, unknown> = {}) =>
+    ({ id, styleCode, machine: 'K3', framesCount, plannedDate, neededDate: plannedDate, status: 'CHO_CANH', ...extra }) as any;
+  // Chụp lại mã đã xong từ tháng 8, không có kế hoạch mới: phát sinh.
+  const a = buildPlanVsShot([g({ ref: '500001', frames: '4' })], [req('o', '500001', 4, '2026-08-10', { status: 'DA_XONG' })], '2026-12-21', '2026-12-27');
+  assert.deepEqual(a.rows.map((r) => r.result), ['NGOAI_KH']);
+  assert.equal(a.extraFrames, 4);
+  // Hỗ trợ mã có lịch in, phiếu cũ đã xong: chụp thêm.
+  const a2 = buildPlanVsShot([g({ ref: '500002', frames: '1' })], [req('o', '500002', 3, '2026-11-02', { status: 'DA_XONG' })], '2026-12-21', '2026-12-27', [{ ref: '500002', day: '2026-12-21' }]);
+  assert.deepEqual(a2.rows.map((r) => r.result), ['CHUP_THEM']);
+  // Phiếu tuần trước đã được tích xong bằng chính lần chụp này: vẫn theo kế hoạch.
+  const carry = buildPlanVsShot([g({ ref: '500003', frames: '2', date: '2026-12-22' })],
+    [req('c', '500003', 2, '2026-12-18', { status: 'DA_XONG', completedAt: '22/12/2026' })], '2026-12-21', '2026-12-27');
+  assert.deepEqual(carry.rows.map((r) => r.result), ['DUNG']);
+  // Phiếu cũ + phiếu tuần này cùng mã: kết quả như nhau dù thứ tự nào.
+  for (const order of [0, 1]) {
+    const o = req('o', '600001', 6, '2026-10-05', { status: 'DA_XONG' });
+    const n = req('n', '600001', 6, '2026-12-21');
+    const b = buildPlanVsShot([g({ ref: '600001', frames: '6' })], order ? [n, o] : [o, n], '2026-12-21', '2026-12-27');
+    assert.deepEqual(b.rows.map((r) => [r.result, r.plan?.frames]), [['DUNG', 6]]);
+  }
+  // 7 + 1 khung: 88% + 12%, không phải 88% + 13%.
+  const c = buildPlanVsShot([g({ ref: '700001', frames: '7' }), g({ ref: '700002', frames: '1', row: 3 })], [req('a', '700001', 7, '2026-12-21')], '2026-12-21', '2026-12-27');
+  assert.deepEqual(planVsShotPercents(c), { inPlan: '88%', extra: '12%' });
+  assert.deepEqual(planVsShotPercents(buildPlanVsShot([], [], '2026-12-21', '2026-12-27')), { inPlan: '—', extra: '—' });
+}
+
+// 24. Đối chiếu 6 tháng (10000 dòng xanh × 3000 phiếu) phải đủ nhanh để không treo trang (trước đây ~5,6 giây).
+{
+  const { buildPlanVsShot } = await import('../src/utils/planVsShot');
+  const { addIsoDays } = await import('../src/data/seedData');
+  const from = '2026-06-20';
+  const rows = Array.from({ length: 10000 }, (_, i) => ({ sheet: 'NANG-LUC-CHUP-BANG', row: i, ref: String(300000 + (i % 4000)), customer: '', technology: i % 2 ? 'K3' : 'Oval',
+    season: '', color: '', po: '', groupSize: '', frames: '2', detail: '', date: addIsoDays(from, i % 187), neededDate: '', shotDate: '', status: '', shotCompleted: true })) as any[];
+  const reqs = Array.from({ length: 3000 }, (_, i) => ({ id: `r${i}`, styleCode: String(300000 + i), machine: i % 2 ? 'K3' : 'Oval', framesCount: 2,
+    plannedDate: addIsoDays(from, i % 187), neededDate: addIsoDays(from, i % 187), status: 'CHO_CANH' })) as any[];
+  const t = performance.now();
+  buildPlanVsShot(rows, reqs, from, addIsoDays(from, 186));
+  assert.ok(performance.now() - t < 2000, `buildPlanVsShot chậm: ${Math.round(performance.now() - t)} ms`);
+}
+
 console.log('check-kehoach: OK');

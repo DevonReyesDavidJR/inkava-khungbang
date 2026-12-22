@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { assertSharePointUrl, getSharePointSourceFile, handleSharePointFile } from './sharepoint.mjs';
-import { parseScreenRoomWorkbookData, SCREEN_ROOM_SHEET } from './screenRoomWorkbook.mjs';
+import { MAX_SCREEN_ROOM_ROWS, parseScreenRoomWorkbookData, SCREEN_ROOM_SHEET } from './screenRoomWorkbook.mjs';
 import {
   getBearerToken,
   hashPassword,
@@ -1576,7 +1576,7 @@ const server = http.createServer(async (req, res) => {
         // shotDate: mọi dòng đã tô xanh của ngày đó, để thấy cả mã không có trong kế hoạch.
         // from/to: mọi dòng đã tô xanh trong khoảng, cho bảng đối chiếu chụp theo kế hoạch.
         const rows = hasRange
-          ? Object.values(cachedScreenRoomPlan.rowsByRef).flat().filter((row) => row.shotCompleted && row.date >= from && row.date <= to).slice(0, 10000)
+          ? Object.values(cachedScreenRoomPlan.rowsByRef).flat().filter((row) => row.shotCompleted && row.date >= from && row.date <= to).slice(0, MAX_SCREEN_ROOM_ROWS) // = cả sheet: không bao giờ cắt bớt
           : shotDate !== null
           ? Object.values(cachedScreenRoomPlan.rowsByRef).flat().filter((row) => row.shotCompleted && row.date === shotDate).slice(0, 2000)
           : refs.flatMap((ref) => (Object.hasOwn(cachedScreenRoomPlan.rowsByRef, ref) ? cachedScreenRoomPlan.rowsByRef[ref] : []));

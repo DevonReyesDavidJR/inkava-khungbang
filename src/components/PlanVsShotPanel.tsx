@@ -5,7 +5,7 @@ import { lookupScreenRoomShotsBetween } from '../services/screenRoomPlan';
 import { useKhungBan } from '../store/useKhungBanStore';
 import type { ScreenRoomPlanRow } from '../types/khungban';
 import { exportPlanVsShotExcel } from '../utils/excelUtils';
-import { buildPlanVsShot, planVsShotLabel, type PlanVsShotResult, type PlanVsShotRow } from '../utils/planVsShot';
+import { buildPlanVsShot, planVsShotLabel, planVsShotPercents, type PlanVsShotResult, type PlanVsShotRow } from '../utils/planVsShot';
 import { FeatureIcon } from './FeatureIcon';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
 
@@ -43,7 +43,6 @@ function monthRange(day: string): [string, string] {
 }
 
 const shortDays = (days: string[]) => days.map((d) => formatVnDateFull(d).slice(0, 5)).join(', ');
-const pct = (part: number, total: number) => (total > 0 ? `${Math.round((part / total) * 100)}%` : '—');
 
 function Side({ name, technology, frames, days, onOpen }: { name: string; technology: string; frames: number; days: string[]; onOpen: () => void }) {
   return (
@@ -65,7 +64,8 @@ export function PlanVsShotPanel() {
   const [custom, setCustom] = useState<[string, string]>([getWeekMonday(TODAY), TODAY]);
   const [filter, setFilter] = useState<Filter>('ALL');
   const [query, setQuery] = useState('');
-  const [rows, setRows] = useState<ScreenRoomPlanRow[]>([]);
+  // Dòng xanh gắn với khoảng ngày đã tải: đổi kỳ thì không tính số mới trên dữ liệu kỳ cũ.
+  const [loaded, setLoaded] = useState<{ range: string; syncedAt: string | null; rows: ScreenRoomPlanRow[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openRef, setOpenRef] = useState<string | null>(null);
 
@@ -85,7 +85,9 @@ export function PlanVsShotPanel() {
     const load = () =>
       lookupScreenRoomShotsBetween(from, to, ctrl.signal)
         .then((res) => {
-          setRows(res.rows);
+          const range = `${from}|${to}`;
+          // Lần làm mới không có gì đổi thì giữ nguyên, khỏi tính lại cả bảng.
+          setLoaded((prev) => (prev && prev.range === range && prev.syncedAt === res.syncedAt && prev.rows.length === res.rows.length ? prev : { range, syncedAt: res.syncedAt, rows: res.rows }));
           setError(null);
         })
         .catch((err: unknown) => {
@@ -99,7 +101,10 @@ export function PlanVsShotPanel() {
     };
   }, [from, to, rangeError]);
 
-  const summary = useMemo(() => buildPlanVsShot(rows, requests, from, to, kehoachAssignments), [rows, requests, from, to, kehoachAssignments]);
+  const ready = !rangeError && loaded?.range === `${from}|${to}`;
+  const rows = ready ? loaded.rows : null;
+  const summary = useMemo(() => buildPlanVsShot(rows ?? [], requests, from, to, kehoachAssignments), [rows, requests, from, to, kehoachAssignments]);
+  const percents = planVsShotPercents(summary);
   const inPlanFrames = summary.shotFrames - summary.extraFrames;
   const countOf = (f: (typeof FILTERS)[number]) => (f.id === 'ALL' ? summary.rows.length : summary.rows.filter((r) => f.results.includes(r.result)).length);
   const active = FILTERS.find((f) => f.id === filter)!;
@@ -175,7 +180,7 @@ export function PlanVsShotPanel() {
           <button
             type="button"
             onClick={() => void exportPlanVsShotExcel(summary, from, to)}
-            disabled={summary.rows.length === 0}
+            disabled={!ready || summary.rows.length === 0}
             className="inline-flex items-center gap-1.5 rounded-lg border border-ink-border bg-white px-3 py-1.5 text-xs font-medium text-ink-charcoal transition-colors hover:bg-ink-paper disabled:opacity-50"
           >
             <FileXls size={14} weight="fill" className="text-emerald-700" aria-hidden="true" /> Xuất Excel
@@ -203,6 +208,10 @@ export function PlanVsShotPanel() {
         </p>
       )}
 
+      {!ready ? (
+        <p role="status" className="px-4 py-6 text-center text-sm text-ink-muted">{rangeError ? 'Chọn lại khoảng ngày.' : 'Đang tải dữ liệu Phòng Bảng…'}</p>
+      ) : (
+        <>
       <div className="space-y-2 px-4 py-3">
         <p className="text-sm text-ink-charcoal">
           <span className="text-2xl font-semibold tabular-nums">{summary.shotFrames}</span> khung đã chụp
@@ -218,11 +227,11 @@ export function PlanVsShotPanel() {
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm tabular-nums">
           <span className="inline-flex items-center gap-1.5">
             <span className="size-2.5 rounded-sm bg-emerald-600" aria-hidden="true" />
-            Theo kế hoạch <strong className="font-semibold">{inPlanFrames} khung · {pct(inPlanFrames, summary.shotFrames)}</strong>
+            Theo kế hoạch <strong className="font-semibold">{inPlanFrames} khung · {percents.inPlan}</strong>
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="size-2.5 rounded-sm bg-amber-400" aria-hidden="true" />
-            Phát sinh <strong className="font-semibold">{summary.extraFrames} khung · {pct(summary.extraFrames, summary.shotFrames)}</strong>
+            Phát sinh <strong className="font-semibold">{summary.extraFrames} khung · {percents.extra}</strong>
             <span className="text-xs text-ink-muted">(ngoài kế hoạch {summary.notInPlanFrames} · chụp thêm {summary.extraShotFrames})</span>
           </span>
         </div>
@@ -283,6 +292,8 @@ export function PlanVsShotPanel() {
           </ul>
         )}
       </div>
+        </>
+      )}
       <p className="border-t border-ink-border px-4 py-2 text-xs text-ink-muted">
         Lịch in API chỉ có cho đợt hiện tại nên kỳ cũ phần lớn phát sinh hiện là ngoài kế hoạch.
       </p>

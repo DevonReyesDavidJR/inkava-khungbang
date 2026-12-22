@@ -1,7 +1,7 @@
-import { addIsoDays, getMachineTechnology } from '../data/seedData';
+import { addIsoDays, formatVnDateFull, getMachineTechnology, getWeekMonday } from '../data/seedData';
 import type { PrepRequest, ScreenRoomPlanRow } from '../types/khungban';
 import { refKey } from './screenRoomStatus';
-import { getShotEntries, normalizeStyleKey, shotsNotInPlan, tokensMatchStyle } from './screenRoomTick';
+import { getShotEntries, normalizeStyleKey, shotsNotInPlan } from './screenRoomTick';
 
 export type PlanVsShotResult = 'DUNG' | 'THIEU' | 'DU' | 'KHAC_CN' | 'CHUA_CHUP' | 'XONG_TRUOC_KY' | 'NGOAI_KH' | 'CHUP_THEM';
 
@@ -38,7 +38,7 @@ function daysBetween(from: string, to: string): string[] {
 
 /**
  * Ghép phiếu kế hoạch với dòng tô xanh Phòng Bảng trong [from, to]. Phát sinh lấy theo đúng `shotsNotInPlan` (như mục
- * "Đã chụp ngoài kế hoạch"), trừ dòng khớp phiếu của tuần trước theo quy tắc tự tích (ngày chụp ≥ ngày cần − 30).
+ * "Đã chụp ngoài kế hoạch"), trừ dòng khớp phiếu tuần liền trước chưa xong trước lần chụp đó (kế hoạch dồn sang tuần này).
  */
 export function buildPlanVsShot(
   rows: ScreenRoomPlanRow[],
@@ -62,13 +62,54 @@ export function buildPlanVsShot(
   };
   for (const r of candidates) if (planDay(r) >= from && planDay(r) <= to) addReq(r);
 
+  // Chỉ mục mã → phiếu theo đúng quy tắc tokensMatchStyle (trùng mã, trùng phần trước "-", hoặc mã rút gọn ≥ 4 ký tự ở cuối),
+  // để không phải so từng dòng xanh với mọi phiếu (khoảng 6 tháng có thể tới 10000 dòng × vài nghìn phiếu).
+  const index = new Map<string, PrepRequest[]>();
+  const order = new Map<PrepRequest, number>();
+  const put = (k: string, r: PrepRequest) => {
+    const list = index.get(k);
+    if (!list) index.set(k, [r]);
+    else if (list[list.length - 1] !== r) list.push(r);
+  };
+  candidates.forEach((r, i) => {
+    order.set(r, i);
+    const style = normalizeStyleKey(r.styleCode);
+    put(`=${style}`, r);
+    put(`=${style.split('-')[0]}`, r);
+    for (let i2 = 0; i2 + 4 <= style.length; i2++) put(`~${style.slice(i2)}`, r);
+  });
+  const findByTokens = (tokens: string[]) => {
+    const found = new Set<PrepRequest>();
+    for (const tok of tokens) {
+      for (const r of index.get(`=${tok}`) ?? []) found.add(r);
+      if (tok.length >= 4) for (const r of index.get(`~${tok}`) ?? []) found.add(r);
+    }
+    return [...found].sort((a, b) => order.get(a)! - order.get(b)!);
+  };
+
   for (const entry of getShotEntries(rows, from).filter((e) => e.date <= to)) {
     const { row } = entry;
-    const recent = (r: PrepRequest) => !planDay(r) || entry.date >= addIsoDays(planDay(r), -30);
-    const byStyle = candidates.filter((r) => tokensMatchStyle(entry.tokens, r.styleCode));
+    const byStyle = findByTokens(entry.tokens);
     const kind = extraKind.get(`${row.date}|${refKey(row.ref)}|${refKey(row.technology)}`);
-    const match = byStyle.find((r) => recent(r) && techOk(entry.tech, reqTech(r)))
-      ?? (kind ? undefined : byStyle.find((r) => techOk(entry.tech, reqTech(r))) ?? byStyle[0]);
+    const weekStart = getWeekMonday(entry.date);
+    // Không phát sinh: chọn trong đúng các phiếu shotsNotInPlan đã xét (kế hoạch từ tuần của ngày chụp trở đi).
+    // Phát sinh theo shotsNotInPlan: chỉ nhận phiếu tuần liền trước, cùng công nghệ, chưa xong trước lần chụp này
+    // (phiếu cũ đã xong không được "hút" lần chụp lại / hỗ trợ).
+    const pool = kind
+      ? byStyle.filter((r) => {
+        const d = planDay(r);
+        return d >= addIsoDays(weekStart, -7) && d < weekStart && techOk(entry.tech, reqTech(r))
+          && (r.status !== 'DA_XONG' || (r.completedAt ?? '').startsWith(formatVnDateFull(entry.date)));
+      })
+      : byStyle.filter((r) => (r.plannedDate ?? '') >= weekStart || (r.neededDate ?? '') >= weekStart);
+    const rank = (r: PrepRequest) => [
+      techOk(entry.tech, reqTech(r)) ? 0 : 1,
+      planDay(r) >= from && planDay(r) <= to ? 0 : 1,
+      Math.abs(Date.parse(planDay(r) || entry.date) - Date.parse(entry.date)),
+    ];
+    const match = pool
+      .map((r) => ({ r, k: rank(r) }))
+      .sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.k[2] - b.k[2])[0]?.r;
     if (match) {
       addReq(match);
       const g = group(reqKey(match));
@@ -116,6 +157,13 @@ export function buildPlanVsShot(
     extraShotFrames,
     rows: out,
   };
+}
+
+/** % theo kế hoạch / phát sinh trên tổng khung đã chụp; phần phát sinh lấy 100 trừ phần kia để luôn cộng đủ 100. */
+export function planVsShotPercents(s: PlanVsShotSummary): { inPlan: string; extra: string } {
+  if (s.shotFrames <= 0) return { inPlan: '—', extra: '—' };
+  const inPlan = Math.round(((s.shotFrames - s.extraFrames) / s.shotFrames) * 100);
+  return { inPlan: `${inPlan}%`, extra: `${100 - inPlan}%` };
 }
 
 export function planVsShotLabel(row: PlanVsShotRow): string {
