@@ -31,6 +31,7 @@ import { exportScheduleToExcel } from '../utils/excelUtils';
 import { FeatureIcon } from './FeatureIcon';
 import { PageHeader } from './PageHeader';
 import { WorkIncidentStrip } from './WorkIncidentStrip';
+import { ShotsNotInPlan } from './ShotsNotInPlan';
 import { workIncidents } from '../utils/workIncidents';
 import { initialScheduleDay } from '../utils/scheduleDay';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
@@ -1847,6 +1848,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               </ul>
             </section>
           )}
+          {!isSampleTeam && <ShotsNotInPlan day={historyDay} requests={requests} />}
         </div>
       )}
         </>

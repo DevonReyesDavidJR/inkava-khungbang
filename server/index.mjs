@@ -1559,11 +1559,16 @@ const server = http.createServer(async (req, res) => {
       const caller = authenticateRequest(req);
       if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
       if (method === 'GET') {
+        const shotDate = url.searchParams.get('shotDate');
         const refs = url.searchParams.getAll('ref').map(screenRoomRefKey).filter(Boolean).slice(0, 500);
-        if (!refs.length) return sendJson(res, 400, { ok: false, error: 'Vui lòng cung cấp mã hàng.' });
+        if (shotDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(shotDate)) return sendJson(res, 400, { ok: false, error: 'Ngày chụp không hợp lệ.' });
+        if (shotDate === null && !refs.length) return sendJson(res, 400, { ok: false, error: 'Vui lòng cung cấp mã hàng.' });
         loadScreenRoomPlan();
         const sync = db.prepare('SELECT attempted_at, error FROM screen_room_sync WHERE id = 1').get();
-        const rows = refs.flatMap((ref) => (Object.hasOwn(cachedScreenRoomPlan.rowsByRef, ref) ? cachedScreenRoomPlan.rowsByRef[ref] : []));
+        // shotDate: mọi dòng đã tô xanh của ngày đó, để thấy cả mã không có trong kế hoạch.
+        const rows = shotDate !== null
+          ? Object.values(cachedScreenRoomPlan.rowsByRef).flat().filter((row) => row.shotCompleted && row.date === shotDate).slice(0, 2000)
+          : refs.flatMap((ref) => (Object.hasOwn(cachedScreenRoomPlan.rowsByRef, ref) ? cachedScreenRoomPlan.rowsByRef[ref] : []));
         return sendJson(res, 200, {
           sourceName: cachedScreenRoomPlan.fileName,
           syncedAt: cachedScreenRoomPlan.syncedAt,
