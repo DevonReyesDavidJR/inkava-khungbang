@@ -2090,7 +2090,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 type="button"
                 onClick={toggleAllModalFrames}
                 disabled={!editableRequests.length}
-                className="font-semibold text-ink-cobalt hover:underline disabled:opacity-50"
+                className="tap-target font-semibold text-ink-cobalt hover:underline disabled:opacity-50"
               >
                 {allAvailableChecked
                   ? 'Bỏ chọn tất cả'

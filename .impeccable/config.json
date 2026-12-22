@@ -1,0 +1,44 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "src/components/DashboardView.tsx"
+        ],
+        "createdAt": "2026-12-22T01:43:41.363Z",
+        "reason": "Khung cảnh báo: viền đủ 4 cạnh, cạnh trái đậm hơn là quy ước báo trạng thái (DESIGN.md)"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "src/components/DisposalView.tsx"
+        ],
+        "createdAt": "2026-12-22T01:43:41.392Z",
+        "reason": "Khung cảnh báo: viền đủ 4 cạnh, cạnh trái đậm hơn là quy ước báo trạng thái (DESIGN.md)"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "src/components/ScheduleView.tsx"
+        ],
+        "createdAt": "2026-12-22T01:43:41.417Z",
+        "reason": "Khung cảnh báo: viền đủ 4 cạnh, cạnh trái đậm hơn là quy ước báo trạng thái (DESIGN.md)"
+      },
+      {
+        "rule": "gray-on-color",
+        "value": "*",
+        "files": [
+          "src/components/DisposalView.tsx"
+        ],
+        "createdAt": "2026-12-22T01:44:00.395Z",
+        "reason": "Báo sai: text-slate-500 chỉ áp dụng khi nút bị vô hiệu hóa (nền đổi sang slate-300)"
+      }
+    ]
+  }
+}

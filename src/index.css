@@ -303,6 +303,12 @@ textarea:focus-visible {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+
+  /* Icon xoay là phản hồi đang tải, không phải trang trí: giữ lại nhưng quay chậm. */
+  .animate-spin {
+    animation-duration: 1.5s !important;
+    animation-iteration-count: infinite !important;
+  }
 }
 
 /* Hàng nút lọc: điện thoại cuộn ngang một dòng với khoảng cách chạm >= 8px; từ sm trở lên xuống dòng gọn. */
@@ -319,6 +325,10 @@ textarea:focus-visible {
     scrollbar-width: none;
   }
   .chip-row::-webkit-scrollbar { display: none; }
+
+  /* Nút chữ nhỏ trong bảng: nới vùng chạm thêm 6px trên/dưới mà không đổi chữ hay khoảng cách dòng. */
+  .tap-target { position: relative; }
+  .tap-target::after { content: ''; position: absolute; inset: -6px -2px; }
   .chip-row > * { flex-shrink: 0; white-space: nowrap; }
   @media (min-width: 640px) {
     .chip-row { flex-wrap: wrap; overflow-x: visible; }

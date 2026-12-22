@@ -74,7 +74,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       aria-label={`Xem chi tiết khung mã ${styleCode}`}
       aria-haspopup="dialog"
       onClick={() => setInspectedStyleCode(styleCode)}
-      className={`max-w-full break-all text-left tabular-nums ${sizeClass} font-semibold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt`}
+      className={`tap-target max-w-full break-all text-left tabular-nums ${sizeClass} font-semibold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt`}
     >
       {styleCode}
     </button>
@@ -268,7 +268,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 Thu hồi khung nhôm trống
               </span>
             ),
-            accentClass: awaitingStripDisposals.length > 0 ? 'border-t-sky-500' : 'border-t-emerald-600',
+            accentClass: awaitingStripDisposals.length > 0 ? 'border-t-amber-500' : 'border-t-emerald-600',
           },
         ];
 
@@ -376,7 +376,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               ) : (
                 <span className="text-ink-muted">Xét reorder trong 3 tháng</span>
               ),
-            accentClass: overdueOkDisposals.length > 0 ? 'border-t-red-600' : 'border-t-zinc-800',
+            accentClass: overdueOkDisposals.length > 0 ? 'border-t-red-600' : 'border-t-slate-800',
           },
         ];
 
@@ -472,7 +472,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 {pendingDisposals.length} phiếu hủy khung đang mở
               </span>
             ),
-            accentClass: 'border-t-zinc-800',
+            accentClass: 'border-t-slate-800',
           },
         ];
 
@@ -522,7 +522,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 {pendingOkDisposals.length} OK · {pendingNgDisposals.length} NG · {awaitingStripDisposals.length} gỡ bản
               </span>
             ),
-            accentClass: 'border-t-zinc-800',
+            accentClass: 'border-t-slate-800',
           },
         ];
     }

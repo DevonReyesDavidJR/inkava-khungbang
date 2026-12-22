@@ -34,7 +34,7 @@ export function KehoachMachineSchedule({ assignments, search, from, to, lastSync
           <ul aria-label="Nhu cầu chụp theo mã hàng và công nghệ" className="grid max-h-36 gap-1.5 overflow-auto sm:grid-cols-2">
             {requirements.map((item) => (
               <li key={`${item.ref}:${item.technology}`} className="flex flex-wrap items-center justify-between gap-1 rounded-lg bg-ink-well px-2.5 py-1.5 text-xs">
-                <button type="button" onClick={() => onOpen(item.ref)} className="font-semibold text-ink-cobalt hover:underline">{item.ref} · {item.label}</button>
+                <button type="button" onClick={() => onOpen(item.ref)} className="tap-target font-semibold text-ink-cobalt hover:underline">{item.ref} · {item.label}</button>
                 <span className="font-medium text-ink-charcoal">{item.framesToShoot !== null ? `${item.framesToShoot} khung cần chụp` : 'Cần đối chiếu số khung'}</span>
               </li>
             ))}
@@ -54,7 +54,7 @@ export function KehoachMachineSchedule({ assignments, search, from, to, lastSync
                 {section.rows.map((row) => (
                   <tr key={JSON.stringify([row.ref, row.season, row.day, row.machine, row.technology, row.frameCode])} className="even:bg-ink-paper/60">
                     <th scope="row" className="px-3 py-2 text-left tabular-nums">
-                      <button type="button" onClick={() => onOpen(row.ref)} className="font-semibold text-ink-cobalt underline underline-offset-2">{row.ref}</button>
+                      <button type="button" onClick={() => onOpen(row.ref)} className="tap-target font-semibold text-ink-cobalt underline underline-offset-2">{row.ref}</button>
                     </th>
                     <td className="px-3 py-2">{row.customer || '—'}</td>
                     <td className="px-3 py-2">{row.season || '—'}</td>
