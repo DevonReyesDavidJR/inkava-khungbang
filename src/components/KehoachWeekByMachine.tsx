@@ -83,7 +83,17 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
   }, [groups]);
 
   const { requests } = useKhungBan();
-  const statusOf = (ref: string, cell: RefCell): ShotStatus => frameShotSummary(requests, ref, cell.tech).status;
+  const reqIdsByKey = useMemo(() => {
+    const m = new Map<string, Set<string>>();
+    for (const a of assignments) {
+      if (!a.requestId || !dates.includes(a.day)) continue;
+      const k = `${refKey(a.ref)}|${refKey(a.technologyLabel)}`;
+      m.set(k, (m.get(k) ?? new Set<string>()).add(a.requestId));
+    }
+    return m;
+  }, [assignments, dates]);
+  const statusOf = (ref: string, cell: RefCell): ShotStatus =>
+    frameShotSummary(requests, ref, cell.tech, reqIdsByKey.get(`${refKey(ref)}|${refKey(cell.tech)}`)).status;
 
   const techs = groups.map((g) => g.tech);
   const visible = useMemo(
@@ -112,7 +122,7 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
     () => new Set(visible.flatMap((g) => g.list.flatMap((r) =>
       Array.from(r.byDay.get(TODAY)?.entries() ?? []).filter(([ref, c]) => statusOf(ref, c) === 'missing').map(([ref]) => ref)))).size,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [visible, requests]
+    [visible, requests, reqIdsByKey]
   );
 
   return (

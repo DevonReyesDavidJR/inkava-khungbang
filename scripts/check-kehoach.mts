@@ -336,6 +336,23 @@ const item = (o: Record<string, unknown>) => ({
   const ticked = tick.tickRequestByScreenColors(manual, green as any, '2026-04-01', '22/12/2026 09:00');
   assert.equal(ticked?.changed, false);
   assert.deepEqual(ticked?.req.completedFrameIndices, [0]);
+  // Có danh sách phiếu của dòng lịch: phiếu cũ cùng mã hàng không kéo trạng thái
+  const stale = req({ id: 'OLD' });
+  assert.equal(shot.frameShotSummary([stale, req({ status: 'DA_XONG' })], '12557', 'K3', new Set(['R1'])).status, 'done');
+  assert.equal(shot.frameShotSummary([stale, req({ status: 'DA_XONG' })], '12557', 'K3', new Set(['NONE'])).status, 'missing');
+  // Phiếu đã xong mà Kế hoạch đổi mã khung: mở lại và giữ khóa đã chụp bị bỏ
+  const doneSwap = api.mergeKehoachRequestProgress(req({ selectedLayers: ['A', 'B', 'D'], frameApprovalKeys: ['K1', 'K2', 'K4'] }), req({ status: 'DA_XONG' }));
+  assert.equal(doneSwap.status, 'CHO_XEP');
+  assert.deepEqual(doneSwap.frameApprovalKeys, ['K1', 'K2', 'K4']);
+  assert.deepEqual(doneSwap.completedFrameIndices, [0, 1]);
+  assert.deepEqual(doneSwap.droppedShotKeys, ['K3']);
+  // Chỉ đổi số khung, cùng mã: vẫn giữ Đã xong
+  assert.equal(api.mergeKehoachRequestProgress(req({ framesCount: 5 }), req({ status: 'DA_XONG' })).status, 'DA_XONG');
+  // Bản cũ bị nhân trùng theo màu (khóa P<id>|): không báo nhầm là Kế hoạch bỏ khung
+  const dup = api.mergeKehoachRequestProgress(
+    req({ framesCount: 2, selectedLayers: ['A', 'B'], frameApprovalKeys: ['K1', 'K2'] }),
+    req({ status: 'DA_XONG', framesCount: 4, selectedLayers: ['A', 'B', 'A', 'B'], frameApprovalKeys: ['K1', 'K2', 'P5|K1', 'P5|K2'] }));
+  assert.equal(dup.droppedShotKeys, undefined);
   // Kho chứa khung: chỉ ghi từ phiếu đã xong, bỏ phiếu hủy
   const recs = shot.shotRecordsFromRequests([req({ status: 'DA_XONG', groupSize: 'G1' }), req({ id: 'R2', groupSize: 'G2' }), req({ id: 'R3', status: 'DA_XONG', orderCancelled: true, groupSize: 'G3' })], '22/12/2026 09:00', 'PB');
   assert.deepEqual(recs.map((r) => r.groupSize), ['G1']);

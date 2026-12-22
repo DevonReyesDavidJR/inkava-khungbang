@@ -263,19 +263,30 @@ export function WeekWorkView({ onNavigate }: Props) {
 
   const planReady = plan !== null && Boolean(planInfo.source);
 
+  // Phiếu của từng dòng (mã hàng + công nghệ) trong tuần, để phiếu cũ cùng mã hàng không kéo trạng thái.
+  const reqIdsByKey = useMemo(() => {
+    const m = new Map<string, Set<string>>();
+    for (const a of kehoachAssignments) {
+      if (!a.requestId || !dates.includes(a.day)) continue;
+      const k = `${refKey(a.ref)}|${refKey(a.technologyLabel || 'Chưa có công nghệ')}`;
+      m.set(k, (m.get(k) ?? new Set<string>()).add(a.requestId));
+    }
+    return m;
+  }, [kehoachAssignments, dates]);
+
   const rows = useMemo(
     () =>
       filledItems
         .map((i) => {
           // Trạng thái lấy từ ô tích trên phiếu (nguồn chung). Màu theo file Phòng Bảng chỉ để xem chi tiết.
-          const status = frameShotSummary(requests, i.ref, i.tech).status;
+          const status = frameShotSummary(requests, i.ref, i.tech, reqIdsByKey.get(i.key)).status;
           if (!planReady) return { ...i, status };
           const refRows = screenRowsForRef(plan, i.ref, i.customer) ?? [];
           const colorSets = i.colorSets.map((s) => ({ ...s, shots: s.colors.map((color) => ({ color, ...colorShotFromPlan(refRows, i.tech, color, s.codes.map((c) => c.nhom)) })) }));
           return { ...i, colorSets, status };
         })
         .sort((a, b) => (a.need ?? a.firstDay).localeCompare(b.need ?? b.firstDay) || a.ref.localeCompare(b.ref)),
-    [filledItems, plan, planReady, requests]
+    [filledItems, plan, planReady, requests, reqIdsByKey]
   );
   const shown = rows.filter((r) => filter === 'ALL' || r.status !== 'done');
   const total = new Set(rows.map((r) => refKey(r.ref))).size;

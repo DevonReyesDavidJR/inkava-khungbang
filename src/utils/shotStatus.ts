@@ -11,10 +11,16 @@ export interface FrameShotSummary {
   dropped: string[];
 }
 
-/** Nguồn "đã chụp" duy nhất: ô tích theo mã khung trên các phiếu cùng mã hàng và công nghệ (bỏ phiếu hủy). */
-export function frameShotSummary(requests: PrepRequest[], ref: string, tech: string): FrameShotSummary {
+/**
+ * Nguồn "đã chụp" duy nhất: ô tích theo mã khung trên các phiếu cùng mã hàng và công nghệ (bỏ phiếu hủy).
+ * Có `ids` (phiếu của dòng lịch đang xem) thì chỉ tính các phiếu đó, để phiếu cũ cùng mã hàng không kéo trạng thái;
+ * không phiếu nào trong `ids` còn thì tính theo mã hàng.
+ */
+export function frameShotSummary(requests: PrepRequest[], ref: string, tech: string, ids?: ReadonlySet<string>): FrameShotSummary {
   const key = refKey(ref);
-  const mine = requests.filter((r) => !r.orderCancelled && refKey(r.styleCode) === key && sameTech(r.machine, tech));
+  const byRef = requests.filter((r) => !r.orderCancelled && refKey(r.styleCode) === key && sameTech(r.machine, tech));
+  const linked = ids?.size ? byRef.filter((r) => ids.has(r.id)) : [];
+  const mine = linked.length > 0 ? linked : byRef;
   let planned = 0;
   let shot = 0;
   const missing: string[] = [];
