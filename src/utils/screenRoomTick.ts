@@ -133,9 +133,18 @@ export interface ShotNotInPlan {
  * Dòng tô xanh trong file Phòng Bảng chụp đúng ngày `day` mà mã không có phiếu nào (chưa hủy) trong kế hoạch tuần chứa ngày đó.
  * Gộp theo mã + công nghệ, giữ từng dòng (màu, nhóm size, số khung, ghi chú) để Phòng Bảng thấy khung đã chụp ngoài kế hoạch.
  */
-export function shotsNotInPlan(rows: ScreenRoomPlanRow[], requests: PrepRequest[], day: string): ShotNotInPlan[] {
+export function shotsNotInPlan(
+  rows: ScreenRoomPlanRow[],
+  requests: PrepRequest[],
+  day: string,
+  schedule: { ref: string; day: string }[] = []
+): ShotNotInPlan[] {
   const weekStart = getWeekMonday(day);
-  const planned = requests.filter((r) => !r.orderCancelled && ((r.plannedDate ?? '') >= weekStart || (r.neededDate ?? '') >= weekStart));
+  // Lịch API cũng tính: mã API báo đã chụp xong thì không có phiếu chờ trong app nhưng vẫn nằm trong kế hoạch.
+  const planned = [
+    ...requests.filter((r) => !r.orderCancelled && ((r.plannedDate ?? '') >= weekStart || (r.neededDate ?? '') >= weekStart)),
+    ...schedule.filter((a) => a.day >= weekStart).map((a) => ({ styleCode: a.ref })),
+  ];
   const groups = new Map<string, ShotNotInPlan>();
   for (const entry of getShotEntries(rows.filter((row) => row.date === day), day)) {
     const { row } = entry;

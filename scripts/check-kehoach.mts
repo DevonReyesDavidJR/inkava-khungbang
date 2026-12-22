@@ -484,6 +484,13 @@ const item = (o: Record<string, unknown>) => ({
   ]);
   assert.equal(out[0].customer, 'ARENA');
   assert.equal(out[0].season, 'SS27');
+  // Mã có trên lịch API nhưng đã chụp xong (API không tạo phiếu chờ): vẫn là trong kế hoạch, ví dụ 309514 ngày 22/12.
+  const withShot = [...rows, g({ ref: '309514', row: 9 })];
+  assert.ok(shotsNotInPlan(withShot, requests, '2026-12-22').some((o) => o.ref === '309514'));
+  const schedule = [{ ref: '309514', day: '2026-12-22' }, { ref: '999001', day: '2026-12-14' }] as any; // 999001 chỉ có tuần trước
+  const withSchedule = shotsNotInPlan(withShot, requests, '2026-12-22', schedule);
+  assert.ok(!withSchedule.some((o) => o.ref === '309514'));
+  assert.ok(withSchedule.some((o) => o.ref === '999001'));
 }
 
 console.log('check-kehoach: OK');
