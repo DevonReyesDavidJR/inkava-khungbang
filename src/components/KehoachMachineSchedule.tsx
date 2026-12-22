@@ -47,7 +47,7 @@ export function KehoachMachineSchedule({ assignments, search, from, to, lastSync
           <h3 className="text-xs font-semibold text-ink-charcoal">{section.title} · {new Set(section.rows.map((row) => row.ref.toUpperCase())).size} mã hàng</h3>
           {section.rows.length > 0 && <div role="region" aria-label={`Lịch máy Kế hoạch, ${section.title}`} tabIndex={0} className="max-h-80 overflow-auto rounded-lg border border-ink-border">
             <table className="w-full min-w-max text-left text-xs text-ink-charcoal">
-              <thead className="sticky top-0 border-b border-ink-border bg-ink-paper">
+              <thead className="sticky top-0 z-10 border-b border-ink-border bg-ink-paper">
                 <tr>{columns.map((label) => <th key={label} scope="col" className="whitespace-nowrap px-3 py-2">{label}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-ink-border">

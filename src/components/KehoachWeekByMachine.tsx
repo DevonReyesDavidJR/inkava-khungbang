@@ -161,7 +161,7 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
         {planInfo.error && !planReady && (
           <p role="status" className="mt-1 text-xs text-amber-900">Chưa đọc được file Phòng Bảng ({planInfo.error}). Các mã đang hiện màu xám.</p>
         )}
-        {planReady && <p className="mt-1 text-xs text-ink-muted">File Phòng Bảng: {planInfo.source}{planInfo.syncedAt ? ` · đồng bộ ${planInfo.syncedAt.slice(0, 16).replace('T', ' ')}` : ''}</p>}
+        {planReady && <p className="mt-1 text-xs text-ink-muted">File Phòng Bảng: {planInfo.source}{planInfo.syncedAt ? ` · file cập nhật ${new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(planInfo.syncedAt))}` : ''}</p>}
         {stale && (
           <p role="status" className="mt-1 text-xs text-amber-900">
             API chưa cập nhật được. Đang hiện lần đồng bộ gần nhất.
