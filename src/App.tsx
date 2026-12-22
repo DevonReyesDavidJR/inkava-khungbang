@@ -31,7 +31,12 @@ const AccountsView = lazy(() =>
 
 function getTabFromHash(): NavTab {
   const raw = window.location.hash.replace('#', '');
-  const hash = (raw === 'week' ? 'schedule' : raw) as NavTab; // Việc tuần này đã gộp vào Kế hoạch chụp
+  if (raw === 'week') {
+    // Việc tuần này đã gộp vào Kế hoạch chụp: link cũ mở trang mới và sửa luôn địa chỉ.
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#schedule`);
+    return 'schedule';
+  }
+  const hash = raw as NavTab;
   return NAV_TABS.includes(hash) ? hash : 'dashboard';
 }
 

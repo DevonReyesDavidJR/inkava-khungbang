@@ -70,7 +70,7 @@ export function DayStrip({ items, selected, onSelect, label }: {
                 {d.sub && <span className={`text-xs tabular-nums ${active ? 'text-white/80' : 'text-ink-muted'}`}>{d.sub}</span>}
               </span>
               {d.extra}
-              <span className={`text-xs tabular-nums ${active ? 'text-white/90' : ''}`}>{d.count}</span>
+              <span className={`whitespace-nowrap text-xs tabular-nums ${active ? 'text-white/90' : ''}`}>{d.count}</span>
             </button>
           </li>
         );
