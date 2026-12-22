@@ -211,7 +211,7 @@ export const AccountsView: React.FC = () => {
       {createOpen && (
         <section className="ink-panel-in rounded-lg border border-ink-border bg-white p-4 sm:p-5">
           <div className="mb-3 flex items-center justify-between border-b border-ink-border pb-2.5">
-            <h2 className="text-sm font-semibold text-ink-charcoal">Tạo tài khoản theo mã nhân viên</h2>
+            <h2 className="text-lg font-semibold text-ink-charcoal">Tạo tài khoản theo mã nhân viên</h2>
             <button
               type="button"
               onClick={() => setCreateOpen(false)}
@@ -321,23 +321,23 @@ export const AccountsView: React.FC = () => {
       <section className="grid grid-cols-2 divide-x divide-y divide-ink-border rounded-lg border border-ink-border bg-white sm:grid-cols-4 sm:divide-y-0">
         <div className="border-t-2 border-t-ink-accent p-4">
           <div className="text-xs font-medium text-ink-muted">Tổng tài khoản</div>
-          <div className="mt-1 text-2xl font-semibold text-ink-charcoal tabular-nums">{accounts.length}</div>
+          <div className="mt-1 text-3xl font-semibold text-ink-charcoal tabular-nums">{accounts.length}</div>
         </div>
         <div className="border-t-2 border-t-emerald-600 p-4">
           <div className="text-xs font-medium text-ink-muted">Đang hoạt động</div>
-          <div className="mt-1 text-2xl font-semibold text-emerald-800 tabular-nums">
+          <div className="mt-1 text-3xl font-semibold text-emerald-800 tabular-nums">
             {accounts.filter((a) => a.active).length}
           </div>
         </div>
         <div className="border-t-2 border-t-amber-500 p-4">
           <div className="text-xs font-medium text-ink-muted">Phân quyền tùy chỉnh</div>
-          <div className="mt-1 text-2xl font-semibold text-amber-900 tabular-nums">
+          <div className="mt-1 text-3xl font-semibold text-amber-900 tabular-nums">
             {accounts.filter((a) => Boolean(a.customPermissions)).length}
           </div>
         </div>
         <div className="border-t-2 border-t-zinc-800 p-4">
           <div className="text-xs font-medium text-ink-muted">Đã tạm khóa</div>
-          <div className="mt-1 text-2xl font-semibold text-red-700 tabular-nums">
+          <div className="mt-1 text-3xl font-semibold text-red-700 tabular-nums">
             {accounts.filter((a) => !a.active).length}
           </div>
         </div>
@@ -346,7 +346,7 @@ export const AccountsView: React.FC = () => {
       {/* Accounts Table */}
       <section className="rounded-lg border border-ink-border bg-white overflow-hidden">
         <div className="border-b border-ink-border px-4 py-3">
-          <h2 className="text-sm font-semibold text-ink-charcoal">
+          <h2 className="text-lg font-semibold text-ink-charcoal">
             Danh sách tài khoản các bộ phận ({accounts.length})
           </h2>
         </div>
@@ -560,7 +560,7 @@ export const AccountsView: React.FC = () => {
           <div className="ink-modal-in flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-ink-border bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-ink-border bg-tech-bar px-4 py-3 text-white">
               <div>
-                <h2 id="perm-modal-title" className="text-sm font-semibold">
+                <h2 id="perm-modal-title" className="text-lg font-semibold">
                   Phân quyền tài khoản: <span className="tabular-nums text-slate-300">{editingAccount.username}</span>
                 </h2>
                 <p className="text-xs text-slate-300">
@@ -730,7 +730,7 @@ export const AccountsView: React.FC = () => {
             className="ink-modal-in w-full max-w-sm overflow-hidden rounded-2xl border border-ink-border bg-white shadow-2xl"
           >
             <div className="border-b border-ink-border bg-ink-paper px-4 py-3">
-              <h2 id="reset-pwd-title" className="text-sm font-semibold text-ink-charcoal">
+              <h2 id="reset-pwd-title" className="text-lg font-semibold text-ink-charcoal">
                 Đặt lại mật khẩu: <span className="tabular-nums text-ink-accent">{resetPwdTarget.username}</span>
               </h2>
             </div>

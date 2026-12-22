@@ -157,7 +157,7 @@ export const ReportsView: React.FC = () => {
       <section className="rounded-lg border border-ink-border bg-white p-4 space-y-3.5">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="flex items-center gap-2 text-sm sm:text-base font-semibold text-ink-charcoal">
+            <h2 className="flex items-center gap-2 text-base sm:text-lg font-semibold text-ink-charcoal">
               <FileXls size={18} weight="fill" className="text-emerald-700" aria-hidden="true" />
               Xuất báo cáo Excel từ cơ sở dữ liệu
             </h2>
@@ -320,7 +320,7 @@ export const ReportsView: React.FC = () => {
       <section className="overflow-hidden rounded-lg border border-ink-border bg-white">
         <div className="flex items-start justify-between gap-3 border-b border-ink-border px-4 py-3">
           <div className="min-w-0">
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-ink-charcoal">
+            <h2 className="flex items-center gap-2 text-lg font-semibold text-ink-charcoal">
               <ClockCounterClockwise size={18} weight="bold" className="shrink-0 text-ink-accent" aria-hidden="true" />
               Nhật ký thay đổi
             </h2>

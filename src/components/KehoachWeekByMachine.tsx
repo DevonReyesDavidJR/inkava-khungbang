@@ -127,7 +127,7 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
   return (
     <section className="min-w-0 rounded-xl border border-ink-border bg-white shadow-2xs">
       <div className="border-b border-ink-border px-4 py-3">
-        <h2 className="text-sm font-semibold text-ink-charcoal sm:text-base">Máy nào chạy mã nào trong tuần</h2>
+        <h2 className="text-base font-semibold text-ink-charcoal sm:text-lg">Máy nào chạy mã nào trong tuần</h2>
         <p className="mt-0.5 text-xs text-ink-muted">
           Mã, số khung, nhóm size và ngày cần lấy từ API Kế hoạch. Đã chụp hay chưa lấy từ ô tích trên phiếu chụp. Chỉ để xem{lastSyncAt ? ` · đồng bộ ${lastSyncAt}` : ''}
         </p>

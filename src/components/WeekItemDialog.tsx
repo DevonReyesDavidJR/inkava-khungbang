@@ -87,7 +87,7 @@ export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
       >
         <header className="flex items-start gap-3 border-b border-ink-border px-4 py-3">
           <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="break-all tabular-nums text-base font-semibold text-ink-charcoal">{item.ref}</h2>
+            <h2 id={titleId} className="break-all tabular-nums text-lg font-semibold text-ink-charcoal">{item.ref}</h2>
             <p className="text-xs text-ink-muted">
               {item.customer} · {item.tech}
               {item.seasons.length > 0 ? ` · Mùa ${item.seasons.join(', ')}` : ''}

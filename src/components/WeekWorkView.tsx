@@ -447,7 +447,7 @@ export function WeekWorkView({ onNavigate }: Props) {
 
       <section aria-label="Lịch chụp theo ngày cần" className="flex flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-base font-semibold text-ink-charcoal">Lịch chụp theo ngày cần</h2>
+          <h2 className="text-lg font-semibold text-ink-charcoal">Lịch chụp theo ngày cần</h2>
           <div role="group" aria-label="Lọc mã" className="inline-flex rounded-lg bg-ink-well p-0.5">
             {([['TODO', 'Chưa chụp', todoCount], ['ALL', 'Tất cả', rows.length]] as const).map(([id, label, n]) => (
               <button

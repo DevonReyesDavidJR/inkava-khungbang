@@ -239,7 +239,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
           <div className="flex items-center gap-2.5">
             <Siren size={20} weight="fill" className="shrink-0 text-red-600" aria-hidden="true" />
             <div>
-              <h2 id="adhoc-modal-title" className="text-base font-semibold text-ink-charcoal">
+              <h2 id="adhoc-modal-title" className="text-lg font-semibold text-ink-charcoal">
                 Đề nghị căng khung gấp
               </h2>
               <p className="text-xs text-ink-muted">

@@ -325,7 +325,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               aria-label={`Xem danh sách khung mã ${code}`}
               aria-haspopup="dialog"
               onClick={() => setFrameList({ group, ref: code })}
-              className="max-w-full break-all text-left tabular-nums text-sm font-semibold text-ink-accent underline decoration-ink-accent/35 underline-offset-2 hover:decoration-ink-accent"
+              className="max-w-full break-all text-left tabular-nums text-base font-semibold text-ink-accent underline decoration-ink-accent/35 underline-offset-2 hover:decoration-ink-accent"
             >
               {code}
             </button>
@@ -1200,7 +1200,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                           </div>
                           <div
                             title={`${g.customer} · ${g.poNumber} · ${g.machines.join(', ')}`}
-                            className="mt-1 truncate text-xs text-ink-muted"
+                            className="mt-1 truncate text-sm text-ink-muted"
                           >
                             {g.customer} · {g.machines.join(', ')}
                           </div>
@@ -1586,7 +1586,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                             </div>
                             <div
                               title={`${g.customer} · ${g.poNumber} · ${g.machines.join(', ')}`}
-                              className="mt-1 truncate text-xs text-ink-muted"
+                              className="mt-1 truncate text-sm text-ink-muted"
                             >
                               {selectedDay === 'WEEK' && g.requests[0]?.plannedDate && (
                                 <span className={`mr-1.5 tabular-nums font-semibold text-ink-charcoal`}>
@@ -1600,7 +1600,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                           </td>
                           <td className="px-3 py-2.5 align-middle">
                             <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                              <span className={`rounded-lg px-1.5 py-0.5 text-xs font-medium tabular-nums bg-ink-well text-ink-charcoal`}>
+                              <span className="rounded-lg px-1.5 py-0.5 text-sm font-semibold tabular-nums bg-ink-well text-ink-charcoal">
                                 {g.doneFrames}/{g.totalFrames} khung
                               </span>
                               {g.requests.length > 5 && (
@@ -1814,7 +1814,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
           >
             <div className="flex max-h-[38dvh] items-start justify-between gap-2 overflow-y-auto border-b border-ink-border bg-white px-4 py-3.5 sm:px-5 sm:py-4">
               <div className="min-w-0">
-                <h2 id="confirm-frames-title" className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink-charcoal">
+                <h2 id="confirm-frames-title" className="flex flex-wrap items-center gap-2 text-lg font-semibold text-ink-charcoal">
                   <FeatureIcon name="inspection" size="section" />
                   <span>Kiểm &amp; duyệt khung ({confirmingGroup.sizeFamilyBase || (confirmingGroup.styleCodes.length > 1 ? confirmingGroup.sharedFrameCode : confirmingGroup.styleCode)})</span>
                   <span className="text-xs text-ink-muted">
@@ -1912,7 +1912,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 onClick={closeApproval}
                 className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg px-2 text-ink-muted hover:bg-ink-well hover:text-ink-charcoal"
               >
-                <kbd className="hidden rounded border border-ink-border bg-ink-paper px-1.5 py-0.5 text-[11px] font-medium text-ink-muted sm:inline">Esc</kbd>
+                <kbd className="hidden rounded border border-ink-border bg-ink-paper px-1.5 py-0.5 text-xs font-medium text-ink-muted sm:inline">Esc</kbd>
                 <X size={18} aria-hidden="true" />
               </button>
             </div>

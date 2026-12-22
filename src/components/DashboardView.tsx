@@ -525,7 +525,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             <>
               <div className="text-xs font-medium text-ink-muted">{card.label}</div>
               <div className="my-1.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-                <span className="text-2xl sm:text-2xl font-semibold leading-none text-ink-charcoal tabular-nums">
+                <span className="text-3xl font-semibold leading-none text-ink-charcoal tabular-nums">
                   {card.value}
                 </span>
                 {card.unit && <span className="text-xs text-ink-muted">{card.unit}</span>}
@@ -566,7 +566,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       {openKpi && (
         <section aria-label="Chi tiết theo mã" className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
           <div className="flex items-center justify-between border-b border-ink-border px-4 py-2.5">
-            <h2 className="text-sm font-semibold text-ink-charcoal">
+            <h2 className="text-lg font-semibold text-ink-charcoal">
               {openKpi === 'week' ? 'Mã sản xuất tuần này' : 'Mã chưa kiểm khung tuần này'}
             </h2>
             <button type="button" onClick={() => setOpenKpi(null)} className="min-h-9 rounded-lg px-2 text-xs font-medium text-ink-muted hover:bg-ink-well">Đóng</button>
@@ -653,7 +653,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               openUrgentRequests.length > 0 ? 'border-red-200 bg-red-50/70' : 'border-ink-border bg-ink-paper/60'
             }`}
           >
-            <h2 className={`flex items-center gap-2 text-sm font-semibold ${openUrgentRequests.length > 0 ? 'text-red-900' : 'text-ink-charcoal'}`}>
+            <h2 className={`flex items-center gap-2 text-lg font-semibold ${openUrgentRequests.length > 0 ? 'text-red-900' : 'text-ink-charcoal'}`}>
               <Lightning size={16} weight="fill" className={openUrgentRequests.length > 0 ? 'text-red-600' : 'text-ink-muted'} aria-hidden="true" />
               Thông báo khung gấp từ Sản xuất ({openUrgentRequests.length})
             </h2>
@@ -712,7 +712,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         <section className="ink-card-lift overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
           <div className="flex flex-col gap-2 border-b border-ink-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="flex items-center gap-2 text-sm sm:text-base font-semibold text-ink-charcoal">
+              <h2 className="flex items-center gap-2 text-base sm:text-lg font-semibold text-ink-charcoal">
                 <FeatureIcon name="dashboard" size="section" />
                 Cân đối năng lực 5 ngày tới
               </h2>
@@ -971,7 +971,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           <div className="space-y-5">
             <section className="rounded-xl border border-ink-border bg-white shadow-2xs overflow-hidden">
               <div className="border-b border-ink-border px-4 py-3">
-                <h2 className="text-sm font-semibold text-ink-charcoal">
+                <h2 className="text-lg font-semibold text-ink-charcoal">
                   Mẫu đang chờ (Pending) đợi Phòng bản xác nhận ({pendingSamples.length} mã)
                 </h2>
                 <p className="text-xs text-ink-muted">
@@ -1045,7 +1045,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             {sampleDone.length > 0 && (
               <section className="rounded-xl border border-ink-border bg-white shadow-2xs overflow-hidden">
                 <div className="border-b border-ink-border px-4 py-3">
-                  <h2 className="text-sm font-semibold text-emerald-900">
+                  <h2 className="text-lg font-semibold text-emerald-900">
                     Phòng bản đã xác nhận xong ({sampleDone.length} mã)
                   </h2>
                 </div>
@@ -1086,7 +1086,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <section className="rounded-lg border border-ink-border bg-white">
             <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
-              <h2 className="text-sm font-semibold text-ink-charcoal">
+              <h2 className="text-lg font-semibold text-ink-charcoal">
                 Điểm nghẽn cần chú ý ({openUrgentRequests.length + overdueOkDisposals.length})
               </h2>
               <button
@@ -1153,7 +1153,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
           <section className="rounded-lg border border-ink-border bg-white">
             <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
-              <h2 className="text-sm font-semibold text-ink-charcoal">
+              <h2 className="text-lg font-semibold text-ink-charcoal">
                 Cơ cấu tiến độ theo loại đơn
               </h2>
               <button
