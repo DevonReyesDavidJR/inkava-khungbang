@@ -303,4 +303,24 @@ const item = (o: Record<string, unknown>) => ({
   assert.deepEqual(kept.demands.map((d) => d.id), ['D-open', 'D-stock', 'D-new', 'D-none']);
 }
 
+{
+  // Một nguồn "đã chụp": ô tích theo mã khung trên phiếu, đọc qua frameShotSummary.
+  const shot = await import('../src/utils/shotStatus');
+  const req = (o: Record<string, unknown>) => ({
+    id: 'R1', styleCode: '12557', machine: 'K3-01', status: 'DA_XEP', framesCount: 3,
+    selectedLayers: ['A', 'B', 'C'], frameApprovalKeys: ['K1', 'K2', 'K3'], completedFrameIndices: [] as number[], ...o,
+  }) as any;
+  assert.equal(shot.frameShotSummary([], '12557', 'K3').status, 'unknown');
+  assert.deepEqual(shot.frameShotSummary([req({ completedFrameIndices: [0, 1] })], '12557', 'K3'),
+    { status: 'missing', planned: 3, shot: 2, missing: ['C'], extra: [], dropped: [] });
+  assert.equal(shot.frameShotSummary([req({ status: 'DA_XONG' })], '12557', 'K3').status, 'done');
+  assert.equal(shot.frameShotSummary([req({ status: 'DA_XONG' }), req({ id: 'R2', orderCancelled: true })], '12557', 'K3').planned, 3);
+  assert.equal(shot.frameShotSummary([req({ machine: 'MTĐ-02', status: 'DA_XONG' })], '12557', 'K3').status, 'unknown');
+  assert.equal(shot.frameShotSummary([req({ machine: 'MTĐ-02', status: 'DA_XONG' })], '12557', 'OVAL').status, 'done');
+  const extra = { code: '131K_X', note: 'chụp thêm', by: 'PB', at: '22/12/2026 09:00' };
+  const s = shot.frameShotSummary([req({ status: 'DA_XONG', extraShotFrames: [extra], droppedShotKeys: ['K9'] })], '12557', 'K3');
+  assert.deepEqual([s.extra, s.dropped], [[extra], ['K9']]);
+  // TASK2-HOOK
+}
+
 console.log('check-kehoach: OK');
