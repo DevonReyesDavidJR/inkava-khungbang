@@ -80,8 +80,8 @@ export const TechLoadBar: React.FC<TechLoadBarProps> = ({
     const fillRatio = Math.max(0, Math.min(1, (totalEnd - segStart) / 10));
     const segMid = segStart + Math.min(5, Math.max(0.5, totalEnd - segStart));
 
-    let topClass = 'bg-[#1d4ed8]';
-    let bottomClass = 'bg-[#143a6e]';
+    let topClass = 'bg-[#4a4f57]';
+    let bottomClass = 'bg-ink-charcoal';
 
     if (isOverloadZone) {
       topClass = 'bg-red-500';
@@ -138,7 +138,7 @@ export const TechLoadBar: React.FC<TechLoadBarProps> = ({
           aria-hidden="true"
           className={`w-[2px] shrink-0 transition-colors ${
             compact ? 'h-4' : 'h-5'
-          } ${isOver ? 'bg-red-700' : 'bg-slate-900 group-hover:bg-ink-cobalt'}`}
+          } ${isOver ? 'bg-red-700' : 'bg-slate-900 group-hover:bg-ink-accent'}`}
         />
 
         {/* 101% -> 140% Overload Zone (4 equal segments) */}
@@ -177,7 +177,7 @@ export const TechLoadBar: React.FC<TechLoadBarProps> = ({
             <span className="font-semibold text-white">{dayLabel || 'Chi tiết tải'}</span>
             <span
               className={`rounded-lg px-1.5 py-0.5 tabular-nums text-xs font-medium ${
-                isOver ? 'bg-red-700 text-white' : 'bg-ink-cobalt/25 text-emerald-300'
+                isOver ? 'bg-red-700 text-white' : 'bg-ink-accent/25 text-emerald-300'
               }`}
             >
               {isOver ? `Vượt ${over} khung` : `Trống ${under} khung`}
@@ -187,7 +187,7 @@ export const TechLoadBar: React.FC<TechLoadBarProps> = ({
           <div className="space-y-1.5 tabular-nums">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 font-sans text-slate-300">
-                <span className="h-2 w-2 bg-ink-cobalt" /> Sản xuất
+                <span className="h-2 w-2 bg-ink-accent" /> Sản xuất
               </span>
               <span className="font-semibold text-white">
                 {sanXuat} khung <span className="text-slate-400">({sxPct}%)</span>

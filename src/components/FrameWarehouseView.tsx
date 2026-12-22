@@ -120,7 +120,7 @@ export const FrameWarehouseView: React.FC = () => {
             <section key={tech} className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
               <div className="flex items-center gap-2 border-b border-ink-border bg-ink-paper/75 px-3.5 py-2">
                 <h2 className="text-sm font-semibold text-ink-charcoal">{tech}</h2>
-                <span className="rounded-md border border-ink-border bg-white px-2 py-0.5 text-xs font-medium tabular-nums text-ink-cobalt">{rows.length} mã</span>
+                <span className="rounded-md border border-ink-border bg-white px-2 py-0.5 text-xs font-medium tabular-nums text-ink-accent">{rows.length} mã</span>
               </div>
               <ul className="divide-y divide-ink-border">
                 {rows.map((row) => {

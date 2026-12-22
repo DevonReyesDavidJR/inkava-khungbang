@@ -180,7 +180,7 @@ export const AccountsView: React.FC = () => {
         <button
           type="button"
           onClick={() => setCreateOpen((v) => !v)}
-          className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-4 py-2 text-xs sm:text-sm font-medium text-white transition-colors hover:bg-ink-cobalt-hover"
+          className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-ink-accent px-4 py-2 text-xs sm:text-sm font-medium text-white transition-colors hover:bg-ink-accent-hover"
         >
           <UserPlus size={17} weight="bold" aria-hidden="true" />
           Tạo tài khoản nhân viên
@@ -307,7 +307,7 @@ export const AccountsView: React.FC = () => {
             <div className="flex items-end gap-2">
               <button
                 type="submit"
-                className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-4 text-sm font-semibold text-white hover:bg-ink-cobalt-hover"
+                className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-ink-accent px-4 text-sm font-semibold text-white hover:bg-ink-accent-hover"
               >
                 <CheckCircle size={16} weight="bold" aria-hidden="true" />
                 Lưu tài khoản
@@ -319,7 +319,7 @@ export const AccountsView: React.FC = () => {
 
       {/* Accounts Summary Strip */}
       <section className="grid grid-cols-2 divide-x divide-y divide-ink-border rounded-lg border border-ink-border bg-white sm:grid-cols-4 sm:divide-y-0">
-        <div className="border-t-2 border-t-ink-cobalt p-4">
+        <div className="border-t-2 border-t-ink-accent p-4">
           <div className="text-xs font-medium text-ink-muted">Tổng tài khoản</div>
           <div className="mt-1 text-2xl font-semibold text-ink-charcoal tabular-nums">{accounts.length}</div>
         </div>
@@ -363,7 +363,7 @@ export const AccountsView: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="tabular-nums text-sm font-semibold text-ink-charcoal">{acc.username}</span>
                       {acc.isRootAdmin && (
-                        <span className="rounded-lg bg-ink-cobalt px-1.5 py-0.5 text-xs font-medium text-white">
+                        <span className="rounded-lg bg-ink-accent px-1.5 py-0.5 text-xs font-medium text-white">
                           Cấp cao nhất
                         </span>
                       )}
@@ -385,7 +385,7 @@ export const AccountsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => openPermissionEditor(acc)}
-                    className="rounded-lg border border-ink-cobalt bg-ink-cobalt-soft px-2.5 py-1.5 text-xs font-medium text-ink-cobalt"
+                    className="rounded-lg border border-ink-accent bg-ink-accent-soft px-2.5 py-1.5 text-xs font-medium text-ink-accent"
                   >
                     Phân quyền
                   </button>
@@ -452,12 +452,12 @@ export const AccountsView: React.FC = () => {
                       <div className="flex items-center gap-2">
                         <span className="tabular-nums font-semibold text-ink-charcoal">{acc.username}</span>
                         {acc.isRootAdmin && (
-                          <span className="rounded-lg bg-ink-cobalt px-1.5 py-0.5 text-xs font-medium text-white">
+                          <span className="rounded-lg bg-ink-accent px-1.5 py-0.5 text-xs font-medium text-white">
                             Cấp cao nhất
                           </span>
                         )}
                         {isSelf && !acc.isRootAdmin && (
-                          <span className="rounded-lg bg-ink-cobalt-soft px-1.5 py-0.5 text-xs font-medium text-ink-cobalt">
+                          <span className="rounded-lg bg-ink-accent-soft px-1.5 py-0.5 text-xs font-medium text-ink-accent">
                             Đang dùng
                           </span>
                         )}
@@ -469,7 +469,7 @@ export const AccountsView: React.FC = () => {
                       <div className="text-xs text-ink-muted">{acc.department}</div>
                     </td>
                     <td className="px-4 py-3">
-                      <div className="font-semibold text-ink-cobalt">{ROLES[acc.role].shortLabel}</div>
+                      <div className="font-semibold text-ink-accent">{ROLES[acc.role].shortLabel}</div>
                       <div className="text-xs text-ink-muted">
                         {eff.allowedTabs.length} màn hình
                         {acc.customPermissions ? ' · Tùy chỉnh riêng' : ' · Mặc định bộ phận'}
@@ -494,7 +494,7 @@ export const AccountsView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => openPermissionEditor(acc)}
-                          className="rounded-lg border border-ink-cobalt bg-ink-cobalt-soft px-2.5 py-1.5 text-xs font-medium text-ink-cobalt hover:bg-ink-cobalt hover:text-white transition-colors"
+                          className="rounded-lg border border-ink-accent bg-ink-accent-soft px-2.5 py-1.5 text-xs font-medium text-ink-accent hover:bg-ink-accent hover:text-white transition-colors"
                         >
                           Phân quyền
                         </button>
@@ -633,7 +633,7 @@ export const AccountsView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => applyRolePresetToEditor(editRole)}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-ink-cobalt hover:underline"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-ink-accent hover:underline"
                       >
                         <ArrowCounterClockwise size={13} aria-hidden="true" /> Về mặc định bộ phận
                       </button>
@@ -646,7 +646,7 @@ export const AccountsView: React.FC = () => {
                             key={tab.id}
                             className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium ${
                               checked
-                                ? 'border-ink-cobalt bg-ink-cobalt-soft/50 text-ink-charcoal'
+                                ? 'border-ink-accent bg-ink-accent-soft/50 text-ink-charcoal'
                                 : 'border-ink-border bg-white text-ink-muted'
                             }`}
                           >
@@ -660,7 +660,7 @@ export const AccountsView: React.FC = () => {
                                     : prev.filter((id) => id !== tab.id)
                                 );
                               }}
-                              className="h-4 w-4 accent-ink-cobalt"
+                              className="h-4 w-4 accent-ink-accent"
                             />
                             {tab.label}
                           </label>
@@ -685,7 +685,7 @@ export const AccountsView: React.FC = () => {
                               onChange={(e) =>
                                 setEditFlags((prev) => ({ ...prev, [flag.key]: e.target.checked }))
                               }
-                              className="mt-0.5 h-4 w-4 accent-ink-cobalt"
+                              className="mt-0.5 h-4 w-4 accent-ink-accent"
                             />
                             <span>{flag.label}</span>
                           </label>
@@ -708,7 +708,7 @@ export const AccountsView: React.FC = () => {
               <button
                 type="button"
                 onClick={handleSavePermissions}
-                className="min-h-9 rounded-lg bg-ink-cobalt px-4 py-1.5 text-xs font-medium text-white hover:bg-ink-cobalt-hover"
+                className="min-h-9 rounded-lg bg-ink-accent px-4 py-1.5 text-xs font-medium text-white hover:bg-ink-accent-hover"
               >
                 Lưu phân quyền
               </button>
@@ -731,7 +731,7 @@ export const AccountsView: React.FC = () => {
           >
             <div className="border-b border-ink-border bg-ink-paper px-4 py-3">
               <h2 id="reset-pwd-title" className="text-sm font-semibold text-ink-charcoal">
-                Đặt lại mật khẩu: <span className="tabular-nums text-ink-cobalt">{resetPwdTarget.username}</span>
+                Đặt lại mật khẩu: <span className="tabular-nums text-ink-accent">{resetPwdTarget.username}</span>
               </h2>
             </div>
             <div className="p-4">
@@ -758,7 +758,7 @@ export const AccountsView: React.FC = () => {
               </button>
               <button
                 type="submit"
-                className="min-h-9 rounded-lg bg-ink-cobalt px-3.5 text-xs font-medium text-white hover:bg-ink-cobalt-hover"
+                className="min-h-9 rounded-lg bg-ink-accent px-3.5 text-xs font-medium text-white hover:bg-ink-accent-hover"
               >
                 Cập nhật mật khẩu
               </button>

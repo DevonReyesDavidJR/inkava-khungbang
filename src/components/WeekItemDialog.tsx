@@ -99,7 +99,7 @@ export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
               </span>
             </div>
           </div>
-          <button type="button" aria-label="Đóng" onClick={onClose} className="-mr-1 grid size-11 shrink-0 place-items-center rounded-lg text-ink-muted hover:bg-ink-well hover:text-ink-charcoal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-cobalt">
+          <button type="button" aria-label="Đóng" onClick={onClose} className="-mr-1 grid size-11 shrink-0 place-items-center rounded-lg text-ink-muted hover:bg-ink-well hover:text-ink-charcoal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-accent">
             <X size={20} aria-hidden="true" />
           </button>
         </header>
@@ -240,7 +240,7 @@ export function WeekItemDialog({ item, status, onClose, onOpenFullList }: {
           <button
             type="button"
             onClick={() => onOpenFullList(item.ref)}
-            className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-ink-border text-sm font-semibold text-ink-cobalt hover:bg-ink-cobalt-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-cobalt"
+            className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-ink-border text-sm font-semibold text-ink-accent hover:bg-ink-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-accent"
           >
             Xem danh sách khung đầy đủ <CaretRight size={14} aria-hidden="true" />
           </button>

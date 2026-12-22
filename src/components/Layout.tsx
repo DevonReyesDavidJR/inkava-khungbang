@@ -220,7 +220,7 @@ export const Layout: React.FC<LayoutProps> = ({
           {/* Right: Role Badge (chỉ đọc) + Urgent CTA + Notif + Logout */}
           <div className="flex min-w-0 items-center justify-end gap-2">
             <div className="flex h-10 min-w-0 max-w-[136px] items-center gap-1.5 rounded-lg border border-ink-border bg-ink-paper px-2.5 text-xs font-medium text-ink-charcoal sm:h-9 sm:max-w-[205px] sm:text-sm">
-              <UserCircle size={16} weight="fill" className="hidden shrink-0 text-ink-cobalt sm:block" aria-hidden="true" />
+              <UserCircle size={16} weight="fill" className="hidden shrink-0 text-ink-accent sm:block" aria-hidden="true" />
               <span className="truncate">{roleMeta.label}</span>
             </div>
 
@@ -228,7 +228,7 @@ export const Layout: React.FC<LayoutProps> = ({
               <button
                 type="button"
                 onClick={onOpenAdHoc}
-                className="hidden h-9 items-center gap-1.5 rounded-lg bg-red-700 px-3 text-xs font-medium text-white transition-colors hover:bg-red-800 lg:inline-flex whitespace-nowrap"
+                className="hidden h-9 items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 text-xs font-medium text-red-800 transition-colors hover:bg-red-50 lg:inline-flex whitespace-nowrap"
               >
                 <Siren size={15} weight="fill" aria-hidden="true" />
                 Báo in khẩn
@@ -248,7 +248,7 @@ export const Layout: React.FC<LayoutProps> = ({
               >
                 <Bell size={18} weight={unreadCount > 0 ? 'fill' : 'regular'} aria-hidden="true" />
                 {unreadCount > 0 && (
-                  <span className="ml-1 inline-flex h-5 min-w-5 items-center justify-center rounded-md bg-red-700 px-1 tabular-nums text-[11px] leading-none font-medium text-white">
+                  <span className="ml-1 inline-flex h-5 min-w-5 items-center justify-center rounded-md bg-red-700 px-1 tabular-nums text-xs leading-none font-medium text-white">
                     {unreadCount}
                   </span>
                 )}
@@ -268,7 +268,7 @@ export const Layout: React.FC<LayoutProps> = ({
                     <button
                       type="button"
                       onClick={markAllNotificationsRead}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-ink-cobalt hover:underline"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-ink-accent hover:underline"
                     >
                       <Check size={13} aria-hidden="true" /> Đọc tất cả
                     </button>
@@ -283,7 +283,7 @@ export const Layout: React.FC<LayoutProps> = ({
                           type="button"
                           onClick={() => markNotificationRead(n.id)}
                           className={`w-full text-left px-4 py-3 transition-colors hover:bg-ink-paper ${
-                            n.read ? 'opacity-60' : 'bg-ink-cobalt-soft/60'
+                            n.read ? 'opacity-60' : 'bg-ink-accent-soft/60'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -295,7 +295,7 @@ export const Layout: React.FC<LayoutProps> = ({
                                     ? 'text-amber-800'
                                     : n.severity === 'SUCCESS'
                                       ? 'text-emerald-800'
-                                      : 'text-ink-cobalt'
+                                      : 'text-ink-accent'
                               }`}
                             >
                               {n.title}
@@ -362,7 +362,7 @@ export const Layout: React.FC<LayoutProps> = ({
                     onClick={(e) => handleNavClick(e, item.id)}
                     className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-sm transition-colors ${
                       active
-                        ? 'bg-ink-cobalt font-semibold text-white'
+                        ? 'bg-ink-accent font-semibold text-white'
                         : 'font-medium text-slate-700 hover:bg-white hover:text-ink-charcoal'
                     }`}
                   >
@@ -372,12 +372,12 @@ export const Layout: React.FC<LayoutProps> = ({
                     </span>
                     {item.badge !== undefined && (
                       <span
-                        className={`ml-2 shrink-0 rounded-md px-2 py-0.5 text-xs font-medium tabular-nums ${
+                        className={`ml-2 shrink-0 text-xs font-medium tabular-nums ${
                           item.badgeAlert
-                            ? 'bg-red-700 text-white'
+                            ? 'rounded-md bg-red-50 px-1.5 py-0.5 text-red-800 ring-1 ring-inset ring-red-200'
                             : active
-                              ? 'bg-white text-ink-cobalt'
-                              : 'bg-ink-well text-slate-800'
+                              ? 'text-white/75'
+                              : 'text-ink-muted'
                         }`}
                       >
                         {item.badge}
@@ -403,7 +403,7 @@ export const Layout: React.FC<LayoutProps> = ({
                       onClick={(e) => handleNavClick(e, item.id)}
                       className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm transition-colors ${
                         active
-                          ? 'bg-ink-cobalt font-semibold text-white'
+                          ? 'bg-ink-accent font-semibold text-white'
                           : 'font-medium text-slate-700 hover:bg-white hover:text-ink-charcoal'
                       }`}
                     >
@@ -465,7 +465,7 @@ export const Layout: React.FC<LayoutProps> = ({
                     onClick={(e) => handleNavClick(e, item.id)}
                     className={`flex min-h-11 w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-semibold ${
                       active
-                        ? 'bg-ink-cobalt text-white'
+                        ? 'bg-ink-accent text-white'
                         : 'text-slate-800 hover:bg-ink-paper'
                     }`}
                   >
@@ -474,7 +474,7 @@ export const Layout: React.FC<LayoutProps> = ({
                       <span>{item.label}</span>
                     </span>
                     {item.badge !== undefined && (
-                      <span className={`rounded-md px-2 py-0.5 tabular-nums text-xs font-medium ${active ? 'bg-white text-ink-cobalt' : 'bg-ink-well text-slate-800'}`}>
+                      <span className={`tabular-nums text-xs font-medium ${active ? 'text-white/75' : 'text-ink-muted'}`}>
                         {item.badge}
                       </span>
                     )}
@@ -489,7 +489,7 @@ export const Layout: React.FC<LayoutProps> = ({
                     setMobileNavOpen(false);
                     onOpenAdHoc();
                   }}
-                  className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-red-700 px-3 py-2 text-sm font-semibold text-white"
+                  className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-red-300 bg-white px-3 py-2 text-sm font-medium text-red-800"
                 >
                   <Siren size={18} weight="fill" aria-hidden="true" />
                   <span>Báo in khẩn</span>
@@ -509,7 +509,7 @@ export const Layout: React.FC<LayoutProps> = ({
                         onClick={(e) => handleNavClick(e, item.id)}
                         className={`flex min-h-10 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-semibold ${
                           active
-                            ? 'bg-ink-cobalt text-white'
+                            ? 'bg-ink-accent text-white'
                             : 'text-slate-800 hover:bg-ink-paper'
                         }`}
                       >
@@ -542,15 +542,15 @@ export const Layout: React.FC<LayoutProps> = ({
               aria-current={active ? 'page' : undefined}
               onClick={(e) => handleNavClick(e, item.id)}
               className={`relative flex min-w-0 flex-1 min-h-14 flex-col items-center justify-center gap-1 px-1 py-2 text-xs font-medium transition-colors ${
-                active ? 'font-semibold text-ink-cobalt' : 'text-ink-muted active:bg-ink-paper'
+                active ? 'font-semibold text-ink-accent' : 'text-ink-muted active:bg-ink-paper'
               }`}
             >
-              <span className={`relative rounded-lg px-3.5 py-1 transition-colors ${active ? 'bg-ink-cobalt text-white' : ''}`}>
+              <span className={`relative rounded-lg px-3.5 py-1 transition-colors ${active ? 'bg-ink-accent text-white' : ''}`}>
                 <FeatureIcon name={item.id} size="navigation" inherit active={active} />
                 {item.badge !== undefined && (
                   <span
-                    className={`absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-md px-1 tabular-nums text-[11px] leading-none font-medium text-white ${
-                      item.badgeAlert ? 'bg-red-700' : 'bg-ink-cobalt'
+                    className={`absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-md px-1 tabular-nums text-xs leading-none font-medium text-white ${
+                      item.badgeAlert ? 'bg-red-700' : 'bg-ink-accent'
                     }`}
                   >
                     {item.badge}

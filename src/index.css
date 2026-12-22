@@ -2,7 +2,8 @@
 
 @theme {
   --font-sans: "Be Vietnam Pro", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  /* Mã khung viết bằng font số đều, như mã in trên phiếu */
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   /* Cỡ chữ: nhỏ nhất 13px để đọc được trên điện thoại ngoài xưởng */
   --text-xs: 0.8125rem;
@@ -10,25 +11,25 @@
   --text-sm: 0.875rem;
   --text-sm--line-height: 1.3125rem;
 
-  /* Nền xám thép để thẻ trắng tách rõ; chữ phụ đạt tương phản >= 7:1 */
-  --color-ink-paper: #edf0f4;
+  /* Mực đen trên nhôm: nền xám nhôm trung tính, màu nhấn là màu mực đen của logo; chữ phụ >= 7:1 */
+  --color-ink-paper: #f2f3f5;
   --color-ink-surface: #ffffff;
-  --color-ink-well: #e3e8ee;
-  --color-ink-border: #cdd5df;
-  --color-ink-charcoal: #0f172a;
-  --color-ink-muted: #46526a;
-  --color-ink-cobalt: #1d44b8;
-  --color-ink-cobalt-hover: #17369a;
-  --color-ink-cobalt-soft: #e6edfc;
+  --color-ink-well: #ebedf0;
+  --color-ink-border: #dcdfe4;
+  --color-ink-charcoal: #17191d;
+  --color-ink-muted: #4f555e;
+  --color-ink-accent: #17191d;
+  --color-ink-accent-hover: #000000;
+  --color-ink-accent-soft: #e8eaee;
   --color-tech-bar: #ffffff;
-  --color-tech-surface: #edf0f4;
-  --color-tech-border: #cdd5df;
-  --color-tech-accent: #1d44b8;
+  --color-tech-surface: #f2f3f5;
+  --color-tech-border: #dcdfe4;
+  --color-tech-accent: #17191d;
 }
 
 :root {
   color-scheme: light;
-  accent-color: #1d44b8;
+  accent-color: #17191d;
 }
 
 @layer base {
@@ -81,12 +82,12 @@
   }
 
   ::placeholder {
-    color: #6a7588;
+    color: #6b7079;
     opacity: 1;
   }
 
   ::selection {
-    background-color: #1d44b8;
+    background-color: #17191d;
     color: #ffffff;
   }
 
@@ -108,7 +109,7 @@
   }
 
   :where(button, a, input, select, textarea, [tabindex]):focus-visible {
-    outline: 2px solid #1d44b8;
+    outline: 2px solid #17191d;
     outline-offset: 2px;
   }
 
@@ -117,7 +118,7 @@
   }
 
   .tech-chrome :where(button, a, select, input):focus-visible {
-    outline: 2px solid #7dd3fc;
+    outline: 2px solid #17191d;
     outline-offset: -1px;
   }
 
@@ -137,11 +138,11 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #a7b1bf;
+  background: #b4b8bf;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #8f8f99;
+  background: #8d9199;
 }
 
 /* Purposeful State & Feedback Animations (compositor-only: transform + opacity) */
@@ -256,15 +257,15 @@ select {
 }
 
 select:hover:not(:disabled) {
-  border-color: #94a3b8;
+  border-color: #a2a7ae;
 }
 
 select:focus-visible,
 input:focus-visible,
 textarea:focus-visible {
   outline: none;
-  border-color: #143a6e;
-  box-shadow: 0 0 0 3px rgba(20, 58, 110, 0.16);
+  border-color: #17191d;
+  box-shadow: 0 0 0 3px rgba(23, 25, 29, 0.14);
 }
 
 /* Interactive feedback on hover (pointer devices only) */
@@ -282,11 +283,11 @@ textarea:focus-visible {
 
 @media (hover: hover) {
   .ink-kpi-card:hover {
-    background-color: #fafcff;
+    background-color: #f7f8f9;
   }
 
   .ink-card-lift:hover {
-    border-color: #b5c3d6;
+    border-color: #c4c9d0;
   }
 
   .ink-link-arrow:hover svg {

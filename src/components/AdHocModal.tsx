@@ -291,7 +291,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
                         onClick={() => handleSelectStyle(s.styleCode)}
                         className={`rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors ${
                           isPicked
-                            ? 'border-ink-cobalt bg-ink-cobalt text-white font-medium'
+                            ? 'border-ink-accent bg-ink-accent text-white font-medium'
                             : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
                         }`}
                       >
@@ -310,7 +310,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
                     <button
                       type="button"
                       onClick={() => handleSelectStyle(searchStyle.trim())}
-                      className="shrink-0 rounded-md bg-ink-cobalt px-2.5 py-1 text-xs font-medium text-white hover:bg-ink-cobalt-hover"
+                      className="shrink-0 rounded-md bg-ink-accent px-2.5 py-1 text-xs font-medium text-white hover:bg-ink-accent-hover"
                     >
                       Dùng mã này
                     </button>
@@ -330,7 +330,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
                 <button
                   type="button"
                   onClick={toggleAllFrames}
-                  className="text-xs font-medium text-ink-cobalt hover:underline"
+                  className="text-xs font-medium text-ink-accent hover:underline"
                 >
                   {tickedFrames.length === styleFrames.length
                     ? 'Bỏ chọn tất cả'

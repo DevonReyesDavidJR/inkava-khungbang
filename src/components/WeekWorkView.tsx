@@ -317,7 +317,7 @@ export function WeekWorkView({ onNavigate }: Props) {
   const dayLabel = (iso: string) =>
     iso === TODAY ? 'Hôm nay' : iso === addIsoDays(TODAY, 1) ? 'Ngày mai' : iso < TODAY ? 'Đã qua' : null;
 
-  const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-cobalt';
+  const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-accent';
   const dot: Record<ShotStatus, string> = { done: STATUS_TILE_TONE.done, missing: STATUS_TILE_TONE.todo, unknown: STATUS_TILE_TONE.unknown };
   const statusText: Record<ShotStatus, string> = { done: 'Đã chụp', missing: 'Chưa chụp', unknown: 'Chưa rõ' };
   const syncedLabel = planInfo.syncedAt
@@ -438,7 +438,7 @@ export function WeekWorkView({ onNavigate }: Props) {
               </ul>
             )}
             {openInfo.list.length > 0 && (
-              <button type="button" onClick={() => onNavigate?.(openInfo.tab)} className={`mt-1 min-h-9 text-sm font-medium text-ink-cobalt hover:underline underline-offset-2 ${focus}`}>
+              <button type="button" onClick={() => onNavigate?.(openInfo.tab)} className={`mt-1 min-h-9 text-sm font-medium text-ink-accent hover:underline underline-offset-2 ${focus}`}>
                 {openInfo.list.length > 10 ? `Xem đủ ${openInfo.list.length} mục` : 'Mở màn chi tiết'}
               </button>
             )}
@@ -477,7 +477,7 @@ export function WeekWorkView({ onNavigate }: Props) {
             return (
               <div key={day} id={`week-day-${day}`} role="group" aria-label={`Cần ngày ${ddmm(day)}`} className="flex min-w-0 scroll-mt-20 flex-col gap-2">
                 <h3 className={`flex items-baseline gap-2 border-b pb-2 text-sm ${hasPastTodo ? 'border-red-200' : 'border-ink-border'}`}>
-                  <span className={`font-semibold ${hasPastTodo ? 'text-red-700' : day === TODAY ? 'text-ink-cobalt' : 'text-ink-charcoal'}`}>{label ?? weekday(day)}</span>
+                  <span className={`font-semibold ${hasPastTodo ? 'text-red-700' : day === TODAY ? 'text-ink-accent' : 'text-ink-charcoal'}`}>{label ?? weekday(day)}</span>
                   <span className={`tabular-nums ${hasPastTodo ? 'text-red-700/80' : 'text-ink-muted'}`}>{label ? `${weekday(day)} ` : ''}{ddmm(day)}</span>
                   <span className={`ml-auto text-xs tabular-nums ${hasPastTodo ? 'font-medium text-red-700' : 'text-ink-muted'}`}>{list.length} mã</span>
                 </h3>
@@ -499,22 +499,15 @@ export function WeekWorkView({ onNavigate }: Props) {
                           onClick={() => setOpenKey(r.key)}
                           className={`flex h-full w-full flex-col gap-2 rounded-xl border p-3 text-left transition-colors ${focus} ${
                             isOverdueCard
-                              ? 'border-red-300 bg-red-50/45 hover:border-red-400 hover:bg-red-50/70'
+                              ? 'border-ink-border border-l-2 border-l-red-600 bg-white hover:bg-ink-paper'
                               : 'border-ink-border bg-white hover:border-slate-300 hover:bg-ink-paper'
                           }`}
                         >
                           <span className="flex w-full items-start gap-2">
                             <span className="min-w-0 flex-1">
-                              <span className="flex flex-wrap items-center gap-1.5">
-                                <span className="break-all text-sm font-semibold text-ink-charcoal">{r.ref}</span>
-                                {r.seasons.length > 0 && (
-                                  <span className="rounded-md border border-ink-border bg-ink-paper px-1.5 py-0.5 text-[11px] font-medium text-ink-charcoal">
-                                    {r.seasons.join(', ')}
-                                  </span>
-                                )}
-                              </span>
+                              <span className="block break-all text-sm font-semibold text-ink-charcoal">{r.ref}</span>
                               <span className="mt-0.5 block truncate text-xs text-ink-muted">
-                                {r.tech} · {r.frames > 0 ? `${r.frames} khung` : 'chưa rõ số khung'}{sizeSummary ? ` · ${sizeSummary}` : ''}
+                                {r.seasons.length > 0 ? `${r.seasons.join(', ')} · ` : ''}{r.tech} · {r.frames > 0 ? `${r.frames} khung` : 'chưa rõ số khung'}{sizeSummary ? ` · ${sizeSummary}` : ''}
                               </span>
                               {(() => {
                                 const rap = getRegisterFrame(registerFrames, r.ref);

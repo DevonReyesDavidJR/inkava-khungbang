@@ -189,7 +189,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
             <X size={18} aria-hidden="true" />
           </button>
           {planConfirmed && lists.length > 0 && (
-            <button type="button" disabled={exporting} onClick={() => void exportForApproval()} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-ink-border px-3 text-xs font-medium text-ink-cobalt hover:bg-ink-cobalt-soft disabled:opacity-50">
+            <button type="button" disabled={exporting} onClick={() => void exportForApproval()} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-ink-border px-3 text-xs font-medium text-ink-accent hover:bg-ink-accent-soft disabled:opacity-50">
               <FileXls size={16} aria-hidden="true" /> {exporting ? 'Đang xuất…' : 'Xuất Excel duyệt khung'}
             </button>
           )}
@@ -197,7 +197,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
 
         <div className="min-h-24 space-y-5 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5">
           {currentAssignments.length > 0 && (
-            <div className="rounded-lg bg-ink-cobalt-soft px-3 py-2 text-xs text-ink-charcoal">
+            <div className="rounded-lg bg-ink-accent-soft px-3 py-2 text-xs text-ink-charcoal">
               <p className="font-semibold">{planConfirmed ? 'Máy đã xếp theo API Kế hoạch' : 'Máy ở lần đồng bộ API gần nhất'}</p>
               <p>{[...new Set(currentAssignments.map((assignment) => [assignment.ref, assignment.technologyLabel, assignment.machine, formatVnDateFull(assignment.day)].filter(Boolean).join(' · ')))].join(' / ')}</p>
             </div>
@@ -220,7 +220,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
                     <h3 className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 bg-ink-well px-3 py-2 text-xs font-medium text-ink-charcoal">
                       <span>Cần ngày {formatVnDateFull(r.neededDate)}{r.neededTime ? ` · ${r.neededTime}` : ''}</span>
                       <span className="font-medium text-ink-muted">{r.customer} · {r.machine}</span>
-                      <span className={r.status === 'DA_XONG' ? 'text-emerald-800' : 'text-ink-cobalt'}>
+                      <span className={r.status === 'DA_XONG' ? 'text-emerald-800' : 'text-ink-accent'}>
                         {done.size}/{r.framesCount} khung đã xong{r.status === 'DA_XONG' ? ' · Đã xong' : ''}
                       </span>
                     </h3>
@@ -251,7 +251,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
           {error && (
             <div className="space-y-2">
               <p role="alert" className="text-sm text-red-800">Tra cứu bổ sung danh sách khung. {error}</p>
-              <button type="button" onClick={() => { setError(''); setAttempt(attempt + 1); }} className="min-h-9 rounded-lg border border-ink-border px-3 text-xs font-medium text-ink-cobalt hover:bg-ink-cobalt-soft">
+              <button type="button" onClick={() => { setError(''); setAttempt(attempt + 1); }} className="min-h-9 rounded-lg border border-ink-border px-3 text-xs font-medium text-ink-accent hover:bg-ink-accent-soft">
                 Thử lại
               </button>
             </div>
@@ -270,16 +270,16 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
               <h3 className="bg-ink-well px-3 py-2 text-xs font-medium text-ink-charcoal">
                 {ref} · {label}
                 <span className="ml-2 font-medium text-ink-muted">{machines.join(', ') || 'Kế hoạch ghi theo công nghệ'}</span>
-                <span className="ml-2 text-ink-cobalt">
+                <span className="ml-2 text-ink-accent">
                   {framesToShoot !== null ? `${framesToShoot} khung cần chụp` : total > 0 ? `${total} khung theo công nghệ · Chưa rõ trạng thái chụp` : 'Chưa xác định được số khung cần chụp'}
                 </span>
                 {sizeSummary && (
-                  <span className="ml-2 rounded-md bg-ink-cobalt-soft px-2 py-0.5 text-xs font-medium text-ink-cobalt">
+                  <span className="ml-2 rounded-md bg-ink-accent-soft px-2 py-0.5 text-xs font-medium text-ink-accent">
                     Size: {sizeSummary}
                   </span>
                 )}
                 {theoNhomSize && (
-                  <span className="ml-1.5 rounded-md bg-ink-cobalt-soft px-2 py-0.5 text-xs font-medium text-ink-cobalt">
+                  <span className="ml-1.5 rounded-md bg-ink-accent-soft px-2 py-0.5 text-xs font-medium text-ink-accent">
                     Theo nhóm size
                   </span>
                 )}
@@ -300,7 +300,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
                   const perCode = b.codes.find((c) => c.soKhung)?.soKhung ?? null;
                   return (
                     <div key={b.printId} className="border-t-4 border-ink-border">
-                      <div className="bg-ink-cobalt-soft px-3 py-2 text-xs text-ink-cobalt">
+                      <div className="bg-ink-accent-soft px-3 py-2 text-xs text-ink-accent">
                         <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                           <span className="tabular-nums text-sm font-semibold">Màu {b.colors.join(', ') || 'chưa rõ'}</span>
                           <span className="font-semibold">Hình in {b.print} #{b.printId}</span>

@@ -29,7 +29,6 @@ interface KpiCardItem {
   value: React.ReactNode;
   unit?: string;
   meta: React.ReactNode;
-  accentClass: string;
   /** Bấm vào thẻ để xem chi tiết từng mã. */
   detailKey?: 'week' | 'unchecked';
   /** Bấm vào thẻ để mở trang làm việc tương ứng. */
@@ -51,7 +50,7 @@ function getPrepStatusLabel(req: PrepRequest): { label: string; badgeClass: stri
   if (req.status === 'DA_XEP') {
     return {
       label: `Đã xếp ${formatVnDateFull(req.plannedDate)}`.trim(),
-      badgeClass: 'bg-ink-cobalt-soft text-ink-cobalt',
+      badgeClass: 'bg-ink-accent-soft text-ink-accent',
     };
   }
   return { label: 'Chờ xếp lịch', badgeClass: 'bg-slate-100 text-slate-800' };
@@ -68,7 +67,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       aria-label={`Xem chi tiết khung mã ${styleCode}`}
       aria-haspopup="dialog"
       onClick={() => setInspectedStyleCode(styleCode)}
-      className={`tap-target max-w-full break-all text-left tabular-nums ${sizeClass} font-semibold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt`}
+      className={`tap-target max-w-full break-all text-left tabular-nums ${sizeClass} font-semibold text-ink-accent underline decoration-ink-accent/35 underline-offset-2 hover:decoration-ink-accent`}
     >
       {styleCode}
     </button>
@@ -214,7 +213,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 Còn <strong className="tabular-nums text-ink-charcoal">{todayRemainingFrames}</strong> khung ({todayStyleCount} mã)
               </span>
             ),
-            accentClass: todayProgressPct === 100 && todayPlannedFrames > 0 ? 'border-t-emerald-600' : 'border-t-ink-cobalt',
           },
           {
             label: 'Khung gấp từ sản xuất',
@@ -230,7 +228,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               ) : (
                 <span className="text-emerald-800">Không có khung gấp</span>
               ),
-            accentClass: openUrgentRequests.length > 0 ? 'border-t-red-600' : 'border-t-emerald-600',
           },
           {
             label: 'Chờ Kế hoạch duyệt hủy',
@@ -242,7 +239,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 Đang chờ Kế hoạch xác nhận hủy
               </span>
             ),
-            accentClass: pendingOkDisposals.length > 0 ? 'border-t-amber-500' : 'border-t-slate-400',
           },
           {
             label: 'Đã duyệt - chờ gỡ bản',
@@ -254,7 +250,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 Thu hồi khung nhôm trống
               </span>
             ),
-            accentClass: awaitingStripDisposals.length > 0 ? 'border-t-amber-500' : 'border-t-emerald-600',
           },
         ];
 
@@ -270,7 +265,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 T2 - T7 ({formatVnDateFull(weekStartDate)} - {formatVnDateFull(weekEndDate)})
               </span>
             ),
-            accentClass: 'border-t-ink-cobalt',
           },
           {
             label: 'Chưa kiểm khung',
@@ -283,7 +277,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               ) : (
                 <span className="text-emerald-800">Đã kiểm đủ mã tuần này</span>
               ),
-            accentClass: weeklyUncheckedStyleCount > 0 ? 'border-t-amber-500' : 'border-t-emerald-600',
           },
           {
             label: 'Đã báo phòng bảng',
@@ -299,7 +292,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               ) : (
                 <span className="text-ink-muted">Đang chờ / đang chụp khung</span>
               ),
-            accentClass: sxActiveRequests.some((r) => r.urgent) ? 'border-t-red-600' : 'border-t-slate-300',
           },
           {
             label: 'Chờ xác nhận đủ khung',
@@ -308,11 +300,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             unit: 'nhóm size',
             meta:
               awaitingFinalConfirmItems.length > 0 ? (
-                <span className="font-semibold text-ink-cobalt">Phòng bảng báo xong - chờ SX kiểm lại</span>
+                <span className="font-semibold text-ink-accent">Phòng bảng báo xong - chờ SX kiểm lại</span>
               ) : (
                 <span className="text-ink-muted">Chưa có bộ khung chờ nhận</span>
               ),
-            accentClass: awaitingFinalConfirmItems.length > 0 ? 'border-t-ink-cobalt' : 'border-t-emerald-600',
           },
         ];
 
@@ -328,7 +319,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 Ngày {formatVnDateFull(TODAY)}
               </span>
             ),
-            accentClass: 'border-t-ink-cobalt',
           },
           {
             label: 'Tiến độ hôm nay',
@@ -340,7 +330,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 {todayProgressPct === 100 && todayPlannedFrames > 0 ? 'Đã hoàn thành lịch hôm nay' : `Đã xong ${todayDoneFrames} khung`}
               </span>
             ),
-            accentClass: todayProgressPct === 100 && todayPlannedFrames > 0 ? 'border-t-emerald-600' : 'border-t-slate-300',
           },
           {
             label: 'Còn lại hôm nay',
@@ -352,7 +341,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 Chưa xác nhận hoàn thành
               </span>
             ),
-            accentClass: todayRemainingFrames > 0 ? 'border-t-amber-500' : 'border-t-emerald-600',
           },
           {
             label: 'Chờ duyệt hủy OK (3T)',
@@ -368,7 +356,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               ) : (
                 <span className="text-ink-muted">Xét reorder trong 3 tháng</span>
               ),
-            accentClass: overdueOkDisposals.length > 0 ? 'border-t-red-600' : 'border-t-slate-800',
           },
         ];
 
@@ -387,7 +374,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               ) : (
                 <span className="text-ink-muted">Đang chờ Phòng bản chụp &amp; xác nhận</span>
               ),
-            accentClass: [...sampleWaiting, ...sampleScheduled].some((r) => r.urgent) ? 'border-t-red-600' : 'border-t-amber-500',
           },
           {
             label: 'Phòng bản đã xác nhận xong',
@@ -398,7 +384,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 Sẵn sàng nhận khung in mẫu
               </span>
             ),
-            accentClass: 'border-t-emerald-600',
           },
           {
             label: 'Tổng mã mẫu đang theo dõi',
@@ -409,7 +394,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 Nạp từ API / file Phát Triển Mẫu
               </span>
             ),
-            accentClass: 'border-t-ink-cobalt',
           },
         ];
 
@@ -425,7 +409,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 Chuẩn {settings.defaultDailyCapacity} khung/ngày · Mẫu {settings.sampleMaxPercent}%
               </span>
             ),
-            accentClass: (todaySummary?.over ?? 0) > 0 ? 'border-t-red-600' : 'border-t-ink-cobalt',
           },
           {
             label: 'Ngày quá tải (5 ngày)',
@@ -440,7 +423,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               ) : (
                 <span className="text-emerald-800">Không có ngày quá tải</span>
               ),
-            accentClass: overloadDays.length > 0 ? 'border-t-red-600' : 'border-t-emerald-600',
           },
           {
             label: 'Đột xuất / Khẩn đang mở',
@@ -456,7 +438,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               ) : (
                 <span className="text-emerald-800">Không phát sinh đột xuất mở</span>
               ),
-            accentClass: openUrgentRequests.length > 0 ? 'border-t-red-600' : 'border-t-slate-300',
           },
           {
             label: 'Tiến độ hoàn thành',
@@ -467,7 +448,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 {pendingDisposals.length} phiếu hủy khung đang mở
               </span>
             ),
-            accentClass: 'border-t-slate-800',
           },
         ];
 
@@ -484,7 +464,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 {waitingRequests.length} chờ xếp · {countStyles(uncheckedDemands)} chưa kiểm kho
               </span>
             ),
-            accentClass: 'border-t-slate-300',
           },
           {
             label: 'Tải hôm nay & Quá tải',
@@ -497,7 +476,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               ) : (
                 <span className="text-emerald-800">Chưa có quá tải</span>
               ),
-            accentClass: overloadDays.length > 0 ? 'border-t-red-600' : 'border-t-emerald-600',
           },
           {
             label: 'Hủy khung mở',
@@ -509,7 +487,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 {pendingOkDisposals.length} OK · {pendingNgDisposals.length} NG · {awaitingStripDisposals.length} gỡ bản
               </span>
             ),
-            accentClass: 'border-t-slate-800',
           },
         ];
     }
@@ -518,7 +495,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const workTypeBreakdown = [
     {
       label: 'Sản xuất',
-      dotClass: 'bg-ink-cobalt',
+      dotClass: 'bg-ink-accent',
       items: activeRequests.filter((r) => r.type === 'SAN_XUAT'),
     },
     {
@@ -555,7 +532,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               <div className="text-xs break-words">{card.meta}</div>
             </>
           );
-          const cls = `ink-kpi-card flex min-w-0 min-h-[104px] flex-col justify-between rounded-xl border border-ink-border border-t-[3px] bg-white p-3.5 sm:p-4 shadow-2xs ${card.accentClass}`;
+          const cls = `ink-kpi-card flex min-w-0 min-h-[104px] flex-col justify-between rounded-xl border border-ink-border bg-white p-4 shadow-2xs`;
           if (card.tab) {
             const tab = card.tab;
             return (
@@ -563,7 +540,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 key={card.label}
                 type="button"
                 onClick={() => onNavigate(tab)}
-                className={`${cls} text-left transition-colors hover:bg-ink-paper focus-visible:outline-2 focus-visible:outline-ink-cobalt`}
+                className={`${cls} text-left transition-colors hover:bg-ink-paper focus-visible:outline-2 focus-visible:outline-ink-accent`}
               >
                 {body}
               </button>
@@ -577,7 +554,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               type="button"
               aria-expanded={active}
               onClick={() => setOpenKpi(active ? null : card.detailKey!)}
-              className={`${cls} text-left transition-colors hover:bg-ink-paper focus-visible:outline-2 focus-visible:outline-ink-cobalt ${active ? 'ring-2 ring-ink-cobalt' : ''}`}
+              className={`${cls} text-left transition-colors hover:bg-ink-paper focus-visible:outline-2 focus-visible:outline-ink-accent ${active ? 'ring-2 ring-ink-accent' : ''}`}
             >
               {body}
             </button>
@@ -607,7 +584,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 {styleDetailRows(openKpi === 'week' ? weeklyDemands : weeklyUncheckedDemands, openKpi === 'unchecked').map((row) => (
                   <tr key={row.styleCode} className="align-top">
                     <th scope="row" className="px-3 py-2 text-left tabular-nums font-semibold">
-                      <button type="button" onClick={() => setInspectedStyleCode(row.styleCode)} className="text-ink-cobalt underline underline-offset-2">{row.styleCode}</button>
+                      <button type="button" onClick={() => setInspectedStyleCode(row.styleCode)} className="text-ink-accent underline underline-offset-2">{row.styleCode}</button>
                     </th>
                     <td className="px-3 py-2">{row.customer}</td>
                     <td className="px-3 py-2 tabular-nums">{row.date ? formatVnDateFull(row.date) : '–'}</td>
@@ -650,7 +627,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="tabular-nums font-semibold text-red-700">{a.id}</span>
-                  <span className="rounded-md bg-ink-cobalt-soft px-2 py-0.5 font-semibold text-ink-cobalt">{a.machineTech}</span>
+                  <span className="rounded-md bg-ink-accent-soft px-2 py-0.5 font-semibold text-ink-accent">{a.machineTech}</span>
                   <span className="rounded-md bg-slate-100 px-2 py-0.5 tabular-nums font-semibold text-ink-charcoal">KT: {a.frameSize}</span>
                   <span className="font-semibold text-red-800">
                     Thiếu {Math.max(0, a.quantityNeeded - a.approvedFrames)}/{a.quantityNeeded} khung
@@ -682,7 +659,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             <button
               type="button"
               onClick={() => onNavigate('schedule')}
-              className="ink-link-arrow inline-flex shrink-0 items-center gap-1 text-xs font-medium text-ink-cobalt hover:underline"
+              className="ink-link-arrow inline-flex shrink-0 items-center gap-1 text-xs font-medium text-ink-accent hover:underline"
             >
               Mở lịch chụp <ArrowRight size={14} aria-hidden="true" />
             </button>
@@ -699,7 +676,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="rounded-md bg-red-700 px-2 py-0.5 text-xs font-medium text-white">Khẩn</span>
                       {renderStyleCode(r.styleCode)}
-                      <span className="rounded-md bg-ink-cobalt-soft px-2 py-0.5 tabular-nums text-xs font-medium text-ink-cobalt">
+                      <span className="rounded-md bg-ink-accent-soft px-2 py-0.5 tabular-nums text-xs font-medium text-ink-accent">
                         {r.framesCount} khung
                       </span>
                     </div>
@@ -744,7 +721,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             </div>
             <div className="flex flex-wrap items-center gap-3.5 text-xs font-medium text-slate-700">
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 bg-ink-cobalt" /> Sản xuất
+                <span className="h-2.5 w-2.5 bg-ink-accent" /> Sản xuất
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 bg-amber-500" /> Mẫu
@@ -823,7 +800,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                         onClick={() => toggleDayOvertime(d.date)}
                         className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${
                           d.overtimeApproved
-                            ? 'border-ink-cobalt bg-ink-cobalt text-white'
+                            ? 'border-ink-accent bg-ink-accent text-white'
                             : 'border-ink-border bg-white text-ink-charcoal'
                         }`}
                       >
@@ -876,7 +853,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       <span className="w-12 text-center tabular-nums text-xs text-ink-muted">%</span>
                     </div>
                   </th>
-                  <th className="px-4 py-3">Gợi ý xử lý</th>
+                  <th className="min-w-44 px-4 py-3">Gợi ý xử lý</th>
                   <th className="px-4 py-3 text-right whitespace-nowrap">Tăng ca</th>
                 </tr>
               </thead>
@@ -941,7 +918,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                             title="Bật hoặc tắt tăng ca (+10 khung)"
                             className={`inline-flex min-w-[112px] items-center justify-center rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                               d.overtimeApproved
-                                ? 'border-ink-cobalt bg-ink-cobalt text-white hover:bg-ink-cobalt-hover'
+                                ? 'border-ink-accent bg-ink-accent text-white hover:bg-ink-accent-hover'
                                 : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
                             }`}
                           >
@@ -950,7 +927,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                         ) : (
                           <span
                             className={`inline-block tabular-nums text-xs font-medium ${
-                              d.overtimeApproved ? 'text-ink-cobalt' : 'text-ink-muted'
+                              d.overtimeApproved ? 'text-ink-accent' : 'text-ink-muted'
                             }`}
                           >
                             {d.overtimeApproved ? 'Tăng ca: 60' : 'Chuẩn: 50'}
@@ -1036,7 +1013,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                             <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
                               {r.machine}
                             </span>
-                            <span className="text-xs font-medium text-ink-cobalt tabular-nums">
+                            <span className="text-xs font-medium text-ink-accent tabular-nums">
                               {doneCount}/{r.framesCount} khung
                             </span>
                           </div>
@@ -1114,7 +1091,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               <button
                 type="button"
                 onClick={() => onNavigate('schedule')}
-                className="ink-link-arrow inline-flex items-center gap-1 text-xs font-medium text-ink-cobalt hover:underline"
+                className="ink-link-arrow inline-flex items-center gap-1 text-xs font-medium text-ink-accent hover:underline"
               >
                 Xem chi tiết lịch <ArrowRight size={14} aria-hidden="true" />
               </button>
@@ -1136,7 +1113,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                               <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
                             </span>
                             {renderStyleCode(r.styleCode)}
-                            <span className="tabular-nums text-xs font-medium text-ink-cobalt">{r.framesCount} khung</span>
+                            <span className="tabular-nums text-xs font-medium text-ink-accent">{r.framesCount} khung</span>
                           </div>
                           <div className="mt-0.5 truncate text-xs text-ink-muted">
                             {r.customer}, {r.machine} - Cần trước {formatVnDateFull(r.neededDate)}
@@ -1162,7 +1139,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       <button
                         type="button"
                         onClick={() => onNavigate('disposal')}
-                        className="shrink-0 text-xs font-medium text-ink-cobalt hover:underline"
+                        className="shrink-0 text-xs font-medium text-ink-accent hover:underline"
                       >
                         Xem phiếu
                       </button>
@@ -1181,7 +1158,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               <button
                 type="button"
                 onClick={() => onNavigate('reports')}
-                className="ink-link-arrow inline-flex items-center gap-1 text-xs font-medium text-ink-cobalt hover:underline"
+                className="ink-link-arrow inline-flex items-center gap-1 text-xs font-medium text-ink-accent hover:underline"
               >
                 Mở báo cáo <ArrowRight size={14} aria-hidden="true" />
               </button>
@@ -1201,7 +1178,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                     </div>
                     <div className="flex items-center gap-3 text-xs tabular-nums">
                       <span className="text-slate-700">Chờ: <strong>{waiting}</strong></span>
-                      <span className="text-ink-cobalt">Đã xếp: <strong>{scheduled}</strong></span>
+                      <span className="text-ink-accent">Đã xếp: <strong>{scheduled}</strong></span>
                       <span className="text-emerald-800">Xong: <strong>{done}</strong></span>
                     </div>
                   </div>

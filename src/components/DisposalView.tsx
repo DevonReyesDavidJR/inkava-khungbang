@@ -248,7 +248,7 @@ export const DisposalView: React.FC = () => {
       case 'CHO_DUYET_OK':
         return <span className="rounded-lg bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800">Chờ Kế hoạch xác nhận reorder (OK)</span>;
       case 'DA_DUYET_CHO_HUY':
-        return <span className="rounded-lg bg-ink-cobalt-soft px-2 py-0.5 text-xs font-medium text-ink-cobalt">Đã duyệt - chờ gỡ bản thu hồi khung</span>;
+        return <span className="rounded-lg bg-ink-accent-soft px-2 py-0.5 text-xs font-medium text-ink-accent">Đã duyệt - chờ gỡ bản thu hồi khung</span>;
       case 'DA_HUY':
         return (
           <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-900">
@@ -271,7 +271,7 @@ export const DisposalView: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowCreate((v) => !v)}
-            className="shrink-0 inline-flex items-center gap-2 rounded-lg bg-ink-cobalt px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-ink-cobalt-hover"
+            className="shrink-0 inline-flex items-center gap-2 rounded-lg bg-ink-accent px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-ink-accent-hover"
           >
             <Plus size={18} weight="bold" aria-hidden="true" />
             Lập đề nghị hủy khung
@@ -312,7 +312,7 @@ export const DisposalView: React.FC = () => {
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="tabular-nums text-xs font-medium text-red-700">{alert.id}</span>
-                        <span className="rounded-md bg-ink-cobalt-soft px-2.5 py-0.5 text-xs font-medium text-ink-cobalt">
+                        <span className="rounded-md bg-ink-accent-soft px-2.5 py-0.5 text-xs font-medium text-ink-accent">
                           {alert.machineTech}
                         </span>
                         <span className="rounded-md bg-slate-100 px-2.5 py-0.5 tabular-nums text-xs font-medium text-ink-charcoal">
@@ -333,7 +333,7 @@ export const DisposalView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => (isOpen ? setActiveAlertId(null) : openShortageShortlist(alert))}
-                          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-ink-cobalt px-3.5 py-1.5 text-xs font-medium text-white hover:bg-ink-cobalt-hover"
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-ink-accent px-3.5 py-1.5 text-xs font-medium text-white hover:bg-ink-accent-hover"
                         >
                           <FunnelSimple size={15} weight="bold" aria-hidden="true" />
                           {isOpen ? 'Thu gọn danh sách' : `Lọc kho & đề xuất đủ ${remaining} khung`}
@@ -369,7 +369,7 @@ export const DisposalView: React.FC = () => {
                             );
                             setActiveAlertId(null);
                           }}
-                          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-ink-cobalt px-3.5 py-1.5 text-xs font-medium text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-ink-accent px-3.5 py-1.5 text-xs font-medium text-white hover:bg-ink-accent-hover disabled:opacity-45"
                         >
                           <CheckCircle size={15} weight="fill" aria-hidden="true" />
                           Duyệt đề xuất hủy ({selectedFramesTotal} khung)
@@ -410,7 +410,7 @@ export const DisposalView: React.FC = () => {
                                     <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
                                       {c.machineTech} · {c.frameSize}
                                     </span>
-                                    <span className="rounded-md bg-ink-cobalt-soft px-2 py-0.5 tabular-nums text-xs font-medium text-ink-cobalt">
+                                    <span className="rounded-md bg-ink-accent-soft px-2 py-0.5 tabular-nums text-xs font-medium text-ink-accent">
                                       +{c.framesCount} khung
                                     </span>
                                     {c.matchScore === 2 && (
@@ -449,7 +449,7 @@ export const DisposalView: React.FC = () => {
           <button
             type="button"
             onClick={() => setViewFilter('AUTO_OK')}
-            className="shrink-0 rounded-lg bg-ink-cobalt px-3 py-1.5 text-xs font-medium text-white hover:bg-ink-cobalt-hover"
+            className="shrink-0 rounded-lg bg-ink-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-ink-accent-hover"
           >
             Xem danh sách gợi ý ({autoSuggestedOkList.length})
           </button>
@@ -471,7 +471,7 @@ export const DisposalView: React.FC = () => {
               onClick={() => setViewFilter(tab.id as typeof viewFilter)}
               className={`min-h-9 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
                 viewFilter === tab.id
-                  ? 'border-ink-cobalt bg-ink-cobalt text-white'
+                  ? 'border-ink-accent bg-ink-accent text-white'
                   : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
               }`}
             >
@@ -491,7 +491,7 @@ export const DisposalView: React.FC = () => {
 
       {/* Simple multi-row Create form for Screen Room -> Planner chooses specific frames */}
       {showCreate && (
-        <form onSubmit={handleCreate} className="rounded-xl border border-ink-cobalt/40 bg-white p-4 space-y-3.5 shadow-2xs">
+        <form onSubmit={handleCreate} className="rounded-xl border border-ink-accent/40 bg-white p-4 space-y-3.5 shadow-2xs">
           <div className="flex items-center justify-between border-b border-ink-border pb-2.5">
             <div>
               <h2 className="flex items-center gap-2 text-sm font-semibold text-ink-charcoal">
@@ -581,7 +581,7 @@ export const DisposalView: React.FC = () => {
                       type="button"
                       onClick={addReqRow}
                       title="Thêm dòng công nghệ khung khác"
-                      className="inline-flex h-9 items-center gap-1 rounded-lg border border-ink-cobalt/40 bg-ink-cobalt-soft px-3 text-xs font-medium text-ink-cobalt hover:bg-ink-cobalt hover:text-white transition-colors"
+                      className="inline-flex h-9 items-center gap-1 rounded-lg border border-ink-accent/40 bg-ink-accent-soft px-3 text-xs font-medium text-ink-accent hover:bg-ink-accent hover:text-white transition-colors"
                     >
                       <Plus size={15} weight="bold" aria-hidden="true" />
                       Thêm
@@ -605,7 +605,7 @@ export const DisposalView: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <span className="text-xs font-medium text-ink-muted">
               Tổng cộng:{' '}
-              <strong className="tabular-nums text-ink-cobalt">
+              <strong className="tabular-nums text-ink-accent">
                 {reqRows.length} dòng · {reqRows.reduce((s, r) => s + (r.quantityNeeded || 0), 0)} khung
               </strong>
             </span>
@@ -619,7 +619,7 @@ export const DisposalView: React.FC = () => {
               </button>
               <button
                 type="submit"
-                className="rounded-lg bg-ink-cobalt px-4 py-2 text-xs font-medium text-white hover:bg-ink-cobalt-hover"
+                className="rounded-lg bg-ink-accent px-4 py-2 text-xs font-medium text-white hover:bg-ink-accent-hover"
               >
                 Gửi đề nghị hủy ({reqRows.reduce((s, r) => s + (r.quantityNeeded || 0), 0)} khung)
               </button>
@@ -785,7 +785,7 @@ export const DisposalView: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => decideOkDisposal(d.id, 'CO_REORDER_GIU', keepUntilMap[d.id])}
-                              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-ink-cobalt-hover"
+                              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-ink-accent px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-ink-accent-hover"
                             >
                               <ShieldCheck size={15} weight="fill" aria-hidden="true" /> Có reorder - giữ khung
                             </button>
@@ -820,21 +820,21 @@ export const DisposalView: React.FC = () => {
                   )}
 
                   {d.status === 'DA_DUYET_CHO_HUY' && (
-                    <div className="rounded-lg border border-ink-border bg-ink-cobalt-soft/50 p-3 space-y-2">
-                      <div className="text-xs font-medium text-ink-cobalt">
+                    <div className="rounded-lg border border-ink-border bg-ink-accent-soft/50 p-3 space-y-2">
+                      <div className="text-xs font-medium text-ink-accent">
                         Gỡ bản & thu hồi khung nhôm
                       </div>
                       {canExecute ? (
                         <button
                           type="button"
                           onClick={() => executeDisposalByWarehouse(d.id)}
-                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-3 py-2.5 text-xs font-medium text-white transition-colors hover:bg-ink-cobalt-hover"
+                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-ink-accent px-3 py-2.5 text-xs font-medium text-white transition-colors hover:bg-ink-accent-hover"
                         >
                           <CheckCircle size={16} weight="fill" aria-hidden="true" />
                           Xác nhận đã gỡ bản & thu hồi khung nhôm
                         </button>
                       ) : (
-                        <p className="text-xs text-ink-cobalt">
+                        <p className="text-xs text-ink-accent">
                           <strong>Tổ trưởng sản xuất</strong> hoặc <strong>Tổ trưởng phòng căng khung</strong> xác nhận sau khi gỡ bản và thu hồi khung nhôm.
                         </p>
                       )}
