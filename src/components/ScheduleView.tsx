@@ -935,9 +935,23 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       </PageHeader>
 
       <WorkIncidentStrip
-        incidents={workIncidents(requests, disposals)}
+        incidents={workIncidents(requests, disposals, TODAY)}
         canOpenDisposal={perms.allowedTabs.includes('disposal')}
-        onNavigate={() => { window.location.hash = '#disposal'; }}
+        onOpenDisposal={() => { window.location.hash = '#disposal'; }}
+        onGoToCode={(item) => {
+          // Lọc danh sách về đúng mã, ở chỗ mã đó đang nằm (chờ xếp, cả tuần, hoặc mã tồn).
+          clearAllFilters();
+          setSearch(item.code);
+          if (item.waiting && canManageSchedule) setViewMode('WAITING');
+          else {
+            setViewMode('BY_DAY');
+            setSelectedDay('WEEK');
+            setShowBacklog(item.backlog);
+          }
+          window.setTimeout(() => document.getElementById('schedule-filters')?.scrollIntoView({
+            behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start',
+          }), 60);
+        }}
       />
 
       {alertMsg && (
@@ -973,7 +987,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       ) : (
         <>
       {/* Mode Switch + Filters */}
-      <div className="space-y-3 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
+      <div id="schedule-filters" className="scroll-mt-20 space-y-3 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         {canManageSchedule ? (
           <div className="grid grid-cols-2 gap-1 rounded-[10px] bg-ink-well p-1 sm:inline-flex">

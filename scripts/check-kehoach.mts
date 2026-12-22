@@ -374,24 +374,44 @@ const item = (o: Record<string, unknown>) => ({
   assert.deepEqual(recs[0], { styleCode: '12557', machine: 'K3-01', groupSize: 'G1', verifiedAt: '22/12/2026 09:00', verifiedBy: 'PB', source: 'SHOT' });
 }
 
-// 16. Việc phát sinh (chuyển từ Việc tuần này): đếm như cũ, đúng thứ tự, ô hủy khung trỏ sang Duyệt hủy khung.
+// 16. Việc phát sinh: đếm như cũ, đúng thứ tự; mỗi mã có nhãn, máy, ngày cần; tóm tắt theo hôm nay.
 {
   const { workIncidents } = await import('../src/utils/workIncidents');
-  const req = (o: Record<string, unknown>) => ({ styleCode: 'X', framesCount: 2, status: 'CHO_XEP', type: 'SAN_XUAT', neededDate: '2026-12-22', ...o }) as any;
+  const req = (o: Record<string, unknown>) => ({ styleCode: 'X', customer: 'ARENA', machine: 'K3-03', framesCount: 2, status: 'CHO_XEP', type: 'SAN_XUAT', neededDate: '2026-12-22', ...o }) as any;
   const out = workIncidents(
     [
-      req({ id: 'a', type: 'AD_HOC' }),
+      req({ id: 'a', styleCode: 'A1', type: 'AD_HOC', adHocReason: 'Khung rách lưới', neededDate: '2026-12-23' }),
       req({ id: 'b', type: 'AD_HOC', status: 'DA_XONG' }),
       req({ id: 'c', type: 'AD_HOC', orderCancelled: true }),
-      req({ id: 'd', type: 'MAU' }),
+      req({ id: 'd', styleCode: 'M1', type: 'MAU', neededDate: '2026-12-24', kehoachSeason: 'SS27', customer: 'ARENA · SS27' }),
       req({ id: 'e', type: 'MAU', status: 'DA_XONG' }),
-      req({ id: 'f', urgent: true, status: 'DA_XEP' }),
+      req({ id: 'f', styleCode: 'U1', urgent: true, status: 'DA_XEP', kehoachLate: true, neededDate: '2026-12-21' }),
+      req({ id: 'g', styleCode: 'M2', type: 'MAU', neededDate: '2026-12-29' }),
+      // Cùng mã, máy khác: gộp một dòng; khách đã kèm mùa thì không ghi mùa lần nữa.
+      req({ id: 'h', styleCode: 'U1', urgent: true, status: 'DA_XEP', machine: 'K3-04', neededDate: '2026-12-22', kehoachSeason: 'SS27' }),
+      req({ id: 'i', styleCode: 'U1', urgent: true, status: 'DA_XEP', kehoachLate: true, neededDate: '2026-12-21', kehoachSeason: 'SS27' }),
     ],
-    [{ id: 'x', styleCode: 'Z', status: 'CHO_DUYET_NG' }, { id: 'y', styleCode: 'Z', status: 'DA_HUY' }] as any,
+    [{ id: 'x', styleCode: 'Z', status: 'CHO_DUYET_NG', framesCount: 3 }, { id: 'y', styleCode: 'Z', status: 'DA_HUY' }] as any,
+    '2026-12-22',
   );
   assert.deepEqual(out.map((b) => b.id), ['urgent', 'sample', 'dispose']);
-  assert.deepEqual(out.map((b) => b.list.length), [2, 1, 1]);
+  assert.deepEqual(out.map((b) => b.items.length), [2, 2, 1]);
   assert.deepEqual(out.map((b) => b.tab), ['schedule', 'schedule', 'disposal']);
+  const [urgent, sample, dispose] = out;
+  // Xếp theo ngày cần; mã tồn lên đầu
+  assert.deepEqual(urgent.items.map((i) => i.code), ['U1', 'A1']);
+  assert.deepEqual(urgent.items[0].tags, ['TON', 'KHAN', 'SX']);
+  assert.deepEqual(urgent.items[1].tags, ['DOT_XUAT']);
+  assert.equal(urgent.items[1].meta, 'ARENA · K3-03 · Khung rách lưới');
+  assert.equal(urgent.items[0].late, true);
+  assert.equal(urgent.items[0].frames, 6); // 3 phiếu × 2 khung
+  assert.equal(urgent.items[0].meta, 'ARENA · SS27 · K3-03, K3-04');
+  assert.equal(urgent.items[0].due, '2026-12-21');
+  assert.equal(urgent.frames, 8);
+  assert.deepEqual(urgent.summary, ['1 tồn ngày trước', '1 đột xuất']);
+  assert.equal(sample.items[0].meta, 'ARENA · SS27 · K3-03');
+  assert.deepEqual(sample.summary, ['1 cần trong 2 ngày']);
+  assert.equal(dispose.items[0].frames, 3);
 }
 
 // 17. Ngày mở mặc định của Kế hoạch chụp.
@@ -419,10 +439,10 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(getPermissions('CANH_KHUNG_LEAD').defaultTab, 'schedule');
 }
 
-// 19. Nút dưới danh sách việc phát sinh: ô ở Kế hoạch chụp mở rộng tại chỗ khi quá 10 mục; ô hủy khung chuyển trang nếu được vào.
+// 19. Nút dưới danh sách: ô ở Kế hoạch chụp mở rộng tại chỗ khi quá 10 mục; ô hủy khung chuyển trang nếu được vào.
 {
   const { incidentMoreAction } = await import('../src/utils/workIncidents');
-  const block = (tab: 'schedule' | 'disposal', n: number) => ({ id: 'urgent', title: 'x', tab, list: Array.from({ length: n }, (_, i) => `m${i}`) }) as any;
+  const block = (tab: 'schedule' | 'disposal', n: number) => ({ id: 'urgent', title: 'x', tab, items: Array.from({ length: n }, (_, i) => ({ id: `m${i}` })) }) as any;
   assert.equal(incidentMoreAction(block('schedule', 14), true), 'expand');
   assert.equal(incidentMoreAction(block('schedule', 10), true), null);
   assert.equal(incidentMoreAction(block('disposal', 3), true), 'navigate');
