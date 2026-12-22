@@ -917,7 +917,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   };
 
   return (
-    <div className="w-full min-w-0 max-w-full space-y-4 overflow-x-hidden">
+    <div className="w-full min-w-0 max-w-full space-y-5 overflow-x-hidden">
       <PageHeader icon="schedule" title={isSampleTeam ? 'Đề nghị mẫu' : 'Kế hoạch chụp'}>
           {perms.canExportSchedule && (
             <button
@@ -964,7 +964,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       ) : (
         <>
       {/* Mode Switch + Filters */}
-      <div className="space-y-3 rounded-xl border border-ink-border bg-white p-3.5 shadow-2xs">
+      <div className="space-y-3 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         {canManageSchedule ? (
           <div className="grid grid-cols-2 gap-1 rounded-[10px] bg-ink-well p-1 sm:inline-flex">
@@ -1747,7 +1747,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
 
           {historyGroups.length > 0 && (
             <section aria-labelledby="history-title" className="min-w-0 max-w-full overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
-              <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-ink-border bg-ink-paper px-3 py-2.5">
+              <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-ink-border bg-ink-paper px-4 py-2">
                 <h3 id="history-title" className="text-sm font-semibold text-ink-charcoal">
                   Đã chụp {historyDay === TODAY ? 'hôm nay' : `ngày ${formatVnDateFull(historyDay)}`}
                   <span className="ml-2 text-xs font-normal text-ink-muted tabular-nums">

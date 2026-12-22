@@ -23,7 +23,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
   const styles = new Set(todayPlanned.map((r) => r.styleCode)).size;
 
   return (
-    <section className="min-w-0 rounded-xl border border-ink-border bg-white px-4 py-3.5 shadow-2xs">
+    <section className="min-w-0 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <h2 className="flex items-center gap-2 text-base font-semibold text-ink-charcoal sm:text-lg">
           <ListChecks size={18} weight="bold" className="shrink-0 text-ink-accent" aria-hidden="true" />
