@@ -303,4 +303,60 @@ const item = (o: Record<string, unknown>) => ({
   assert.deepEqual(kept.demands.map((d) => d.id), ['D-open', 'D-stock', 'D-new', 'D-none']);
 }
 
+{
+  // Một nguồn "đã chụp": ô tích theo mã khung trên phiếu, đọc qua frameShotSummary.
+  const shot = await import('../src/utils/shotStatus');
+  const req = (o: Record<string, unknown>) => ({
+    id: 'R1', styleCode: '12557', machine: 'K3-01', status: 'DA_XEP', framesCount: 3,
+    selectedLayers: ['A', 'B', 'C'], frameApprovalKeys: ['K1', 'K2', 'K3'], completedFrameIndices: [] as number[], ...o,
+  }) as any;
+  assert.equal(shot.frameShotSummary([], '12557', 'K3').status, 'unknown');
+  assert.deepEqual(shot.frameShotSummary([req({ completedFrameIndices: [0, 1] })], '12557', 'K3'),
+    { status: 'missing', planned: 3, shot: 2, missing: ['C'], extra: [], dropped: [] });
+  assert.equal(shot.frameShotSummary([req({ status: 'DA_XONG' })], '12557', 'K3').status, 'done');
+  assert.equal(shot.frameShotSummary([req({ status: 'DA_XONG' }), req({ id: 'R2', orderCancelled: true })], '12557', 'K3').planned, 3);
+  assert.equal(shot.frameShotSummary([req({ machine: 'MTĐ-02', status: 'DA_XONG' })], '12557', 'K3').status, 'unknown');
+  assert.equal(shot.frameShotSummary([req({ machine: 'MTĐ-02', status: 'DA_XONG' })], '12557', 'OVAL').status, 'done');
+  const extra = { code: '131K_X', note: 'chụp thêm', by: 'PB', at: '22/12/2026 09:00' };
+  const s = shot.frameShotSummary([req({ status: 'DA_XONG', extraShotFrames: [extra], droppedShotKeys: ['K9'] })], '12557', 'K3');
+  assert.deepEqual([s.extra, s.dropped], [[extra], ['K9']]);
+  // Kế hoạch bỏ khung K2 sau khi đã chụp K1, K2
+  const prevReq = req({ completedFrameIndices: [0, 1] });
+  const nextReq = req({ selectedLayers: ['A', 'C'], frameApprovalKeys: ['K1', 'K3'], framesCount: 2, completedFrameIndices: undefined });
+  const merged = api.mergeKehoachRequestProgress(nextReq, prevReq);
+  assert.deepEqual(merged.completedFrameIndices, [0]);
+  assert.deepEqual(merged.droppedShotKeys, ['K2']);
+  const keep = api.mergeKehoachRequestProgress(req({}), req({ extraShotFrames: [extra] }));
+  assert.deepEqual(keep.extraShotFrames, [extra]);
+  assert.equal(api.mergeKehoachRequestProgress(req({}), req({ completedFrameIndices: [0] })).droppedShotKeys, undefined);
+  // Đã bỏ tích tay: tự tích theo file Phòng Bảng không tích lại
+  const tick = await import('../src/utils/screenRoomTick');
+  const manual = req({ screenTickManual: true, completedFrameIndices: [0], selectedLayers: ['708', '550', '509'] });
+  const green = new Map([['12557', ['708', '550', '509'].map((color, i) => ({ sheet: 'NANG-LUC-CHUP-BANG', row: i + 2, ref: '12557', customer: '', technology: 'K3', season: '', color, po: '', groupSize: '', frames: '1', detail: '', date: '2026-12-20', neededDate: '', shotDate: '2026-12-20', status: '', shotCompleted: true }))]]);
+  const ticked = tick.tickRequestByScreenColors(manual, green as any, '2026-04-01', '22/12/2026 09:00');
+  assert.equal(ticked?.changed, false);
+  assert.deepEqual(ticked?.req.completedFrameIndices, [0]);
+  // Có danh sách phiếu của dòng lịch: phiếu cũ cùng mã hàng không kéo trạng thái
+  const stale = req({ id: 'OLD' });
+  assert.equal(shot.frameShotSummary([stale, req({ status: 'DA_XONG' })], '12557', 'K3', new Set(['R1'])).status, 'done');
+  assert.equal(shot.frameShotSummary([stale, req({ status: 'DA_XONG' })], '12557', 'K3', new Set(['NONE'])).status, 'missing');
+  // Phiếu đã xong mà Kế hoạch đổi mã khung: mở lại và giữ khóa đã chụp bị bỏ
+  const doneSwap = api.mergeKehoachRequestProgress(req({ selectedLayers: ['A', 'B', 'D'], frameApprovalKeys: ['K1', 'K2', 'K4'] }), req({ status: 'DA_XONG' }));
+  assert.equal(doneSwap.status, 'CHO_XEP');
+  assert.deepEqual(doneSwap.frameApprovalKeys, ['K1', 'K2', 'K4']);
+  assert.deepEqual(doneSwap.completedFrameIndices, [0, 1]);
+  assert.deepEqual(doneSwap.droppedShotKeys, ['K3']);
+  // Chỉ đổi số khung, cùng mã: vẫn giữ Đã xong
+  assert.equal(api.mergeKehoachRequestProgress(req({ framesCount: 5 }), req({ status: 'DA_XONG' })).status, 'DA_XONG');
+  // Bản cũ bị nhân trùng theo màu (khóa P<id>|): không báo nhầm là Kế hoạch bỏ khung
+  const dup = api.mergeKehoachRequestProgress(
+    req({ framesCount: 2, selectedLayers: ['A', 'B'], frameApprovalKeys: ['K1', 'K2'] }),
+    req({ status: 'DA_XONG', framesCount: 4, selectedLayers: ['A', 'B', 'A', 'B'], frameApprovalKeys: ['K1', 'K2', 'P5|K1', 'P5|K2'] }));
+  assert.equal(dup.droppedShotKeys, undefined);
+  // Kho chứa khung: chỉ ghi từ phiếu đã xong, bỏ phiếu hủy
+  const recs = shot.shotRecordsFromRequests([req({ status: 'DA_XONG', groupSize: 'G1' }), req({ id: 'R2', groupSize: 'G2' }), req({ id: 'R3', status: 'DA_XONG', orderCancelled: true, groupSize: 'G3' })], '22/12/2026 09:00', 'PB');
+  assert.deepEqual(recs.map((r) => r.groupSize), ['G1']);
+  assert.deepEqual(recs[0], { styleCode: '12557', machine: 'K3-01', groupSize: 'G1', verifiedAt: '22/12/2026 09:00', verifiedBy: 'PB', source: 'SHOT' });
+}
+
 console.log('check-kehoach: OK');

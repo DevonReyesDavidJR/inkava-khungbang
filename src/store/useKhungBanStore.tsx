@@ -64,6 +64,7 @@ import {
   isRequestListedOnDay,
 } from '../services/kehoachApi';
 import { refKey as screenRefKey } from '../utils/screenRoomStatus';
+import { shotRecordsFromRequests } from '../utils/shotStatus';
 import { completeRequestByShot, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, normalizeStyleKey, tickRequestByScreenColors } from '../utils/screenRoomTick';
 import { getPermissions } from '../auth/permissions';
 import { useAuth } from '../auth/authStore';
@@ -216,6 +217,9 @@ interface KhungBanContextValue extends KhungBanState {
   scheduleRequest: (requestId: string, plannedDate: string, plannedShift: ShiftType) => { ok: boolean; error?: string; warning?: string };
   unscheduleRequest: (requestId: string) => void;
   savePartialProgress: (requestId: string, completedFrameIndices: number[], partialNote: string, expectedVersion: string) => void;
+  /** Ghi mã khung Phòng Bảng chụp ngoài danh sách kế hoạch của phiếu. */
+  addExtraShotFrame: (requestId: string, code: string, note: string) => void;
+  removeExtraShotFrame: (requestId: string, code: string) => void;
   markRequestDone: (
     requestId: string,
     expectedVersion: string,
@@ -1538,6 +1542,39 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
+  const addExtraShotFrame: KhungBanContextValue['addExtraShotFrame'] = (requestId, code, note) => {
+    setState((prev) => {
+      const req = prev.requests.find((r) => r.id === requestId);
+      const clean = code.trim();
+      if (!req || req.orderCancelled || !clean || !getPermissions(prev.currentRole).canConfirmPrep) return prev;
+      if ((req.extraShotFrames ?? []).some((f) => screenRefKey(f.code) === screenRefKey(clean))) return prev;
+      const frame = { code: clean, note: note.trim(), by: actorLabel(prev.currentRole), at: nowFullStr() };
+      const requests = prev.requests.map((r) => (r.id === requestId ? { ...r, extraShotFrames: [...(r.extraShotFrames ?? []), frame] } : r));
+      const extra = pushLogAndNotif(prev, {
+        action: 'Chụp ngoài kế hoạch',
+        entity: `${req.id} / ${req.styleCode} (${req.groupSize})`,
+        detail: `Thêm mã khung ${clean}${frame.note ? ` · ${frame.note}` : ''}`,
+      });
+      return { ...prev, requests, ...extra };
+    });
+  };
+
+  const removeExtraShotFrame: KhungBanContextValue['removeExtraShotFrame'] = (requestId, code) => {
+    setState((prev) => {
+      const req = prev.requests.find((r) => r.id === requestId);
+      if (!req?.extraShotFrames?.length || !getPermissions(prev.currentRole).canConfirmPrep) return prev;
+      const rest = req.extraShotFrames.filter((f) => screenRefKey(f.code) !== screenRefKey(code));
+      if (rest.length === req.extraShotFrames.length) return prev;
+      const requests = prev.requests.map((r) => (r.id === requestId ? { ...r, extraShotFrames: rest.length > 0 ? rest : undefined } : r));
+      const extra = pushLogAndNotif(prev, {
+        action: 'Bỏ mã chụp ngoài kế hoạch',
+        entity: `${req.id} / ${req.styleCode} (${req.groupSize})`,
+        detail: `Bỏ mã khung ${code}`,
+      });
+      return { ...prev, requests, ...extra };
+    });
+  };
+
   const reopenRequest: KhungBanContextValue['reopenRequest'] = (requestId, keepIndices) => {
     setState((prev) => {
       const req = prev.requests.find((r) => r.id === requestId);
@@ -1705,16 +1742,10 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         });
         return changed ? { ...d, groupSizes } : d;
       });
+      const confirmedIds = new Set(confirmedReqs.map((r) => r.id));
       const verifiedFrames = upsertVerifiedFrames(
         prev.verifiedFrames,
-        confirmedReqs.map((r) => ({
-          styleCode: r.styleCode,
-          machine: r.machine,
-          groupSize: r.groupSize,
-          verifiedAt: completedAtTs,
-          verifiedBy: actorName,
-          source: 'SHOT' as const,
-        }))
+        shotRecordsFromRequests(requests.filter((r) => confirmedIds.has(r.id)), completedAtTs, actorName)
       );
 
       const siblingNote =
@@ -2187,7 +2218,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     // chụp trong 30 ngày trước ngày lên máy và không sau hôm nay.
     const applyDemandChecks = (source: DemandOrder[]) => {
       let count = 0;
-      const verifiedAdds: Array<{ styleCode: string; machine: string; groupSize: string; verifiedAt: string; verifiedBy: string; source: 'SHOT'; note?: string }> = [];
       const stamp = nowFullStr();
       const next = source.map((demand) => {
         const unchecked = demand.groupSizes.filter((g) => g.inspectionStatus === 'CHUA_KIEM');
@@ -2217,15 +2247,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           if (g.inspectionStatus !== 'CHUA_KIEM' || !covers(g)) return g;
           changed = true;
           const note = `Đã chụp ngày ${formatVnDateFull(hit.date)} theo file Phòng Bảng`;
-          verifiedAdds.push({
-            styleCode: demand.styleCode,
-            machine: demand.machine,
-            groupSize: g.groupSize,
-            verifiedAt: stamp,
-            verifiedBy: 'Phòng Bảng (tích xanh, tự xác nhận)',
-            source: 'SHOT',
-            note,
-          });
           return {
             ...g,
             inspectionStatus: 'DU_KHUNG' as const,
@@ -2239,7 +2260,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         count += 1;
         return { ...demand, groupSizes };
       });
-      return { next, count, verifiedAdds };
+      return { next, count };
     };
 
     const baseState = stateRef.current ?? state;
@@ -2249,9 +2270,12 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     setState((prev) => {
       const { next: requests, count } = applyMatches(prev.requests);
-      const { next: demands, count: checked, verifiedAdds } = applyDemandChecks(prev.demands);
+      const { next: demands, count: checked } = applyDemandChecks(prev.demands);
       if (count === 0 && checked === 0) return prev;
-      const verifiedFrames = verifiedAdds.length > 0 ? upsertVerifiedFrames(prev.verifiedFrames, verifiedAdds) : prev.verifiedFrames;
+      // Kho chứa khung chỉ ghi "đã chụp" từ phiếu vừa tích xong, không từ dòng xanh của file.
+      const wasDone = new Set(prev.requests.filter((r) => r.status === 'DA_XONG').map((r) => r.id));
+      const shotAdds = shotRecordsFromRequests(requests.filter((r) => !wasDone.has(r.id)), nowFullStr(), 'Phòng Bảng (tích xanh, tự xác nhận)');
+      const verifiedFrames = shotAdds.length > 0 ? upsertVerifiedFrames(prev.verifiedFrames, shotAdds) : prev.verifiedFrames;
       const extra = pushLogAndNotif(prev, {
         action: 'Đối chiếu tích xanh Phòng Bảng',
         entity: 'NANG-LUC-CHUP-BANG',
@@ -2556,6 +2580,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     scheduleRequest,
     unscheduleRequest,
     savePartialProgress,
+    addExtraShotFrame,
+    removeExtraShotFrame,
     markRequestDone,
     reopenRequest,
     toggleDayOvertime,

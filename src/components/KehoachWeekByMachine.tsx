@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { addIsoDays, getWeekMonday, TODAY } from '../data/seedData';
 import type { KehoachScheduledAssignment } from '../services/kehoachApi';
-import { lookupScreenRoomPlan } from '../services/screenRoomPlan';
-import type { ScreenRoomPlanRow } from '../types/khungban';
-import { pickScreenRowsForRef, refKey, shotStatusFromPlan, type ShotStatus } from '../utils/screenRoomStatus';
+import { useKhungBan } from '../store/useKhungBanStore';
+import { refKey, type ShotStatus } from '../utils/screenRoomStatus';
+import { frameShotSummary } from '../utils/shotStatus';
 
 const WEEKDAYS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 
@@ -45,9 +45,6 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
     return Array.from({ length: 7 }, (_, i) => addIsoDays(mon, i));
   }, [TODAY]);
 
-  const [plan, setPlan] = useState<Map<string, ScreenRoomPlanRow[]>>(new Map());
-  const [planInfo, setPlanInfo] = useState<{ source: string | null; syncedAt: string | null; error: string | null }>({ source: null, syncedAt: null, error: null });
-
   const groups = useMemo(() => {
     const rows = new Map<string, MachineRow>();
     for (const a of assignments) {
@@ -85,36 +82,18 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
     return first;
   }, [groups]);
 
-  const weekRefs = useMemo(
-    () => Array.from(new Set(groups.flatMap((g) => g.list.flatMap((r) => Array.from(r.byDay.values()).flatMap((m) => Array.from(m.keys())))))),
-    [groups]
-  );
-  useEffect(() => {
-    const todo = weekRefs.filter((ref) => !plan.has(refKey(ref)));
-    if (todo.length === 0) return;
-    const ctrl = new AbortController();
-    let next = 0;
-    const worker = async () => {
-      while (next < todo.length && !ctrl.signal.aborted) {
-        const ref = todo[next++];
-        try {
-          const res = await lookupScreenRoomPlan(ref, ctrl.signal);
-          if (ctrl.signal.aborted) return;
-          setPlan((prev) => new Map(prev).set(refKey(ref), res.rows));
-          setPlanInfo({ source: res.sourceName, syncedAt: res.syncedAt, error: null });
-        } catch (err) {
-          if (ctrl.signal.aborted) return;
-          setPlanInfo((prev) => ({ ...prev, error: err instanceof Error ? err.message : 'Không đọc được file Phòng Bảng.' }));
-        }
-      }
-    };
-    void Promise.all(Array.from({ length: 6 }, worker));
-    return () => ctrl.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [weekRefs]);
-  const planReady = Boolean(planInfo.source);
+  const { requests } = useKhungBan();
+  const reqIdsByKey = useMemo(() => {
+    const m = new Map<string, Set<string>>();
+    for (const a of assignments) {
+      if (!a.requestId || !dates.includes(a.day)) continue;
+      const k = `${refKey(a.ref)}|${refKey(a.technologyLabel)}`;
+      m.set(k, (m.get(k) ?? new Set<string>()).add(a.requestId));
+    }
+    return m;
+  }, [assignments, dates]);
   const statusOf = (ref: string, cell: RefCell): ShotStatus =>
-    planReady ? shotStatusFromPlan(pickScreenRowsForRef(plan.get(refKey(ref)) ?? [], ref, cell.customer), cell) : 'unknown';
+    frameShotSummary(requests, ref, cell.tech, reqIdsByKey.get(`${refKey(ref)}|${refKey(cell.tech)}`)).status;
 
   const techs = groups.map((g) => g.tech);
   const visible = useMemo(
@@ -143,7 +122,7 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
     () => new Set(visible.flatMap((g) => g.list.flatMap((r) =>
       Array.from(r.byDay.get(TODAY)?.entries() ?? []).filter(([ref, c]) => statusOf(ref, c) === 'missing').map(([ref]) => ref)))).size,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [visible, plan, planReady]
+    [visible, requests, reqIdsByKey]
   );
 
   return (
@@ -151,17 +130,13 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
       <div className="border-b border-ink-border px-4 py-3">
         <h2 className="text-sm font-semibold text-ink-charcoal sm:text-base">Máy nào chạy mã nào trong tuần</h2>
         <p className="mt-0.5 text-xs text-ink-muted">
-          Mã, số khung, nhóm size và ngày cần lấy từ API Kế hoạch. Đã chụp hay chưa lấy từ file Phòng Bảng. Chỉ để xem{lastSyncAt ? ` · đồng bộ ${lastSyncAt}` : ''}
+          Mã, số khung, nhóm size và ngày cần lấy từ API Kế hoạch. Đã chụp hay chưa lấy từ ô tích trên phiếu chụp. Chỉ để xem{lastSyncAt ? ` · đồng bộ ${lastSyncAt}` : ''}
         </p>
         <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-charcoal">
-          <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-md bg-emerald-300" aria-hidden="true" />Đã chụp (theo file Phòng Bảng)</span>
-          <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-md bg-amber-300" aria-hidden="true" />Chưa chụp hoặc chưa có dòng trong file Phòng Bảng, cần kiểm lại hoặc báo phòng bảng</span>
+          <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-md bg-emerald-300" aria-hidden="true" />Đã tích đủ khung</span>
+          <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-md bg-amber-300" aria-hidden="true" />Còn khung chưa tích, cần kiểm lại hoặc báo phòng bảng</span>
           {missingToday > 0 && <strong className="font-semibold text-amber-900">{missingToday} mã hôm nay chưa chụp</strong>}
         </p>
-        {planInfo.error && !planReady && (
-          <p role="status" className="mt-1 text-xs text-amber-900">Chưa đọc được file Phòng Bảng ({planInfo.error}). Các mã đang hiện màu xám.</p>
-        )}
-        {planReady && <p className="mt-1 text-xs text-ink-muted">File Phòng Bảng: {planInfo.source}{planInfo.syncedAt ? ` · file cập nhật ${new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(planInfo.syncedAt))}` : ''}</p>}
         {stale && (
           <p role="status" className="mt-1 text-xs text-amber-900">
             API chưa cập nhật được. Đang hiện lần đồng bộ gần nhất.

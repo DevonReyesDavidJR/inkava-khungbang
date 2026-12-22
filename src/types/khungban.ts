@@ -21,6 +21,9 @@ export type ImportSource = 'ke-hoach' | 'phong-bang' | 'phat-trien-mau';
 
 export type ScreenRoomSheet = 'NANG-LUC-CHUP-BANG';
 
+/** Mã khung chụp ngoài danh sách kế hoạch của phiếu. */
+export interface ExtraShotFrame { code: string; note: string; by: string; at: string }
+
 export interface ScreenRoomPlanRow {
   sheet: ScreenRoomSheet;
   row: number;
@@ -132,6 +135,8 @@ export interface PrepRequest {
   kehoachColorDays?: Record<string, string>;
   /** Phòng Bảng đã sửa duyệt tay: không tự tích theo file Phòng Bảng nữa. */
   screenTickManual?: boolean;
+  extraShotFrames?: ExtraShotFrame[]; // Mã khung Phòng Bảng chụp ngoài kế hoạch
+  droppedShotKeys?: string[];        // Khóa khung đã chụp mà Kế hoạch đã bỏ khỏi phiếu
   /** Người và lúc bỏ tích khung đã duyệt (khung bỏ tích tính lại là chưa chụp). */
   screenEditedBy?: string;
   screenEditedAt?: string;

@@ -86,26 +86,3 @@ export function colorShotFromPlan(rows: ScreenRoomPlanRow[] | undefined, tech: s
   };
 }
 
-const asIso = (value: string | null | undefined) => (value && ISO_DATE.test(value) ? value : null);
-
-/**
- * Dòng cùng mã hàng và công nghệ. Có ngày cần hợp lệ (YYYY-MM-DD) thì dòng phải cùng ngày cần
- * (dòng không ghi ngày cần lấy dòng chụp trong 30 ngày trước ngày cần). Không có ngày cần thì chỉ lấy
- * dòng chụp trong 30 ngày trước ngày làm đầu tiên (mặc định hôm nay), tránh nhận nhầm lần chụp cũ.
- * Ngày cần không đọc được (vd. "10/12", "gấp") coi như không ghi. Có tô xanh là đã chụp.
- */
-export function shotStatusFromPlan(
-  rows: ScreenRoomPlanRow[] | undefined,
-  cell: { tech: string; need: string | null; firstDay?: string }
-): ShotStatus {
-  if (!rows) return 'unknown';
-  const need = asIso(cell.need);
-  const anchor = need ?? asIso(cell.firstDay) ?? TODAY;
-  const matched = rows.filter((row) => {
-    if (row.sheet !== 'NANG-LUC-CHUP-BANG' || !sameTech(row.technology, cell.tech)) return false;
-    const rowNeed = asIso(row.neededDate);
-    if (need && rowNeed) return rowNeed === need;
-    return row.date <= TODAY && row.date >= addIsoDays(anchor, -30);
-  });
-  return matched.some((row) => row.shotCompleted) ? 'done' : 'missing';
-}

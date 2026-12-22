@@ -7,6 +7,7 @@ import type { PrepRequest, ScreenRoomPlanRow } from '../types/khungban';
 import { SCREEN_ROOM_SHOT_MIN_DATE } from '../utils/excelUtils';
 import { shortRefKey } from '../utils/screenRoomStatus';
 import { getPlannedRequestProgress, plannedFrameState } from '../utils/screenRoomTick';
+import { frameShotSummary } from '../utils/shotStatus';
 
 const SHOOT_STATE: Record<string, { label: string; tone: string }> = {
   dat: { label: 'Đã chụp', tone: 'bg-emerald-100 text-emerald-900' },
@@ -89,6 +90,7 @@ function FramesPanel({ search, tech, machine, onOpen, onRetry, resp, progress, s
   title: string;
   note: string;
 }) {
+  const { requests } = useKhungBan();
   const [onlyMissing, setOnlyMissing] = useState(false);
   const data = useMemo(() => (resp ? getPlannedFrames(resp, source) : null), [resp, source]);
 
@@ -137,6 +139,11 @@ function FramesPanel({ search, tech, machine, onOpen, onRetry, resp, progress, s
               <tbody className="divide-y divide-ink-border">
                 {rows.map((f) => {
                   const state = SHOOT_STATE[f.state] ?? { label: 'Chưa rõ', tone: 'bg-ink-well text-ink-charcoal' };
+                  // Chỗ lệch với kế hoạch trên các phiếu của mã hàng dùng khung này.
+                  const sums = f.refs.map((ref) => frameShotSummary(requests, ref, f.technology));
+                  const extraCount = sums.reduce((n, x) => n + x.extra.length, 0);
+                  const droppedCount = sums.reduce((n, x) => n + x.dropped.length, 0);
+                  const drift = [extraCount > 0 && `ngoài KH ${extraCount}`, droppedCount > 0 && `KH bỏ ${droppedCount}`].filter(Boolean).join(' · ');
                   return (
                     <tr key={f.key} className="align-top even:bg-ink-paper/60">
                       <th scope="row" className="px-3 py-2 text-left font-semibold tabular-nums">
@@ -157,7 +164,7 @@ function FramesPanel({ search, tech, machine, onOpen, onRetry, resp, progress, s
                       <td className="px-3 py-2 font-semibold">{f.machines.join(', ') || 'Chưa có máy'}</td>
                       <td className="px-3 py-2 tabular-nums">{f.soKhung ?? '—'}</td>
                       <td className="px-3 py-2 tabular-nums">{f.pcs.toLocaleString('vi-VN')}</td>
-                      <td className="px-3 py-2"><span className={`whitespace-nowrap rounded-md px-2 py-0.5 font-medium ${state.tone}`}>{state.label}</span>{f.confirmedBy && <div className="mt-0.5 max-w-48 text-ink-muted">{f.confirmedBy}</div>}</td>
+                      <td className="px-3 py-2"><span className={`whitespace-nowrap rounded-md px-2 py-0.5 font-medium ${state.tone}`}>{state.label}</span>{drift && <div className="mt-0.5 whitespace-nowrap font-medium text-amber-900">{drift}</div>}{f.confirmedBy && <div className="mt-0.5 max-w-48 text-ink-muted">{f.confirmedBy}</div>}</td>
                     </tr>
                   );
                 })}

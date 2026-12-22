@@ -15,6 +15,7 @@ import {
   Square,
   PauseCircle,
   WarningCircle,
+  Plus,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { RegisterFramePicker, RegisterFrameTag } from './RegisterFramePicker';
@@ -76,6 +77,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     scheduleRequest,
     unscheduleRequest,
     savePartialProgress,
+    addExtraShotFrame,
+    removeExtraShotFrame,
     markRequestDone,
     reopenRequest,
     enrichRequestChecklist,
@@ -138,6 +141,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const [checkedFrames, setCheckedFrames] = useState<Record<string, boolean>>({});
   const [partialNote, setPartialNote] = useState('');
   const [partialNoteInitial, setPartialNoteInitial] = useState('');
+  const [extraCode, setExtraCode] = useState('');
+  const [extraNote, setExtraNote] = useState('');
   const confirmModalRef = useRef<HTMLDivElement | null>(null);
 
   const closeApproval = useCallback(() => {
@@ -2193,6 +2198,71 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 />
               </div>
             )}
+
+            {(() => {
+              // confirmingGroup là bản chụp lúc mở hộp: lấy phiếu mới nhất để thấy ngay mã vừa thêm/xóa.
+              const liveReqs = scopedConfirmRequests
+                .map((r) => requests.find((x) => x.id === r.id) ?? r)
+                .filter((r) => !r.orderCancelled);
+              const target = liveReqs[0];
+              const extras = liveReqs.flatMap((r) => (r.extraShotFrames ?? []).map((f) => ({ ...f, reqId: r.id })));
+              const dropped = [...new Set(liveReqs.flatMap((r) => r.droppedShotKeys ?? []))];
+              if (!target || (!canConfirmFrames && extras.length === 0 && dropped.length === 0)) return null;
+              const submitExtra = () => {
+                if (!extraCode.trim()) return;
+                addExtraShotFrame(target.id, extraCode, extraNote);
+                setExtraCode('');
+                setExtraNote('');
+              };
+              return (
+                <div className="space-y-2 border-t border-ink-border px-4 py-3">
+                  {dropped.length > 0 && (
+                    <p role="status" className="rounded-lg border border-amber-300 border-l-2 border-l-amber-600 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                      Kế hoạch đã bỏ {dropped.length} khung đã chụp: {dropped.join(', ')}
+                    </p>
+                  )}
+                  <p className="text-xs font-medium text-ink-charcoal">Chụp ngoài kế hoạch</p>
+                  {extras.length > 0 && (
+                    <ul className="space-y-1">
+                      {extras.map((f) => (
+                        <li key={`${f.reqId}:${f.code}`} className="flex items-center justify-between gap-2 rounded-lg bg-ink-well px-2.5 py-1.5 text-xs">
+                          <span className="min-w-0 text-ink-charcoal">
+                            <span className="font-semibold tabular-nums">{f.code}</span>
+                            {f.note && <span className="text-ink-muted"> · {f.note}</span>}
+                            <span className="text-ink-muted"> · {f.by} · {f.at}</span>
+                          </span>
+                          {canConfirmFrames && (
+                            <button
+                              type="button"
+                              onClick={() => removeExtraShotFrame(f.reqId, f.code)}
+                              aria-label={`Xóa mã ${f.code}`}
+                              className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-white hover:text-red-700"
+                            >
+                              <X size={14} aria-hidden="true" />
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {canConfirmFrames && (
+                    <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                      <div className="space-y-1">
+                        <label htmlFor="extra-shot-code" className="text-xs text-ink-muted">Mã khung</label>
+                        <input id="extra-shot-code" type="text" value={extraCode} onChange={(e) => setExtraCode(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submitExtra(); } }} placeholder="Vd: 131K_DB2C_AW" className="h-9 w-full rounded-lg border border-ink-border bg-white px-3 text-xs text-ink-charcoal" />
+                      </div>
+                      <div className="space-y-1">
+                        <label htmlFor="extra-shot-note" className="text-xs text-ink-muted">Ghi chú</label>
+                        <input id="extra-shot-note" type="text" value={extraNote} onChange={(e) => setExtraNote(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submitExtra(); } }} placeholder="Vd: chụp thay khung hỏng" className="h-9 w-full rounded-lg border border-ink-border bg-white px-3 text-xs text-ink-charcoal" />
+                      </div>
+                      <button type="button" disabled={!extraCode.trim()} onClick={submitExtra} className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-ink-border bg-white px-3 text-xs font-medium text-ink-cobalt hover:bg-ink-cobalt-soft disabled:opacity-50">
+                        <Plus size={14} aria-hidden="true" /> Thêm
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             <div className="grid grid-cols-2 gap-2 border-t border-ink-border bg-ink-paper px-4 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:flex sm:flex-wrap sm:items-center sm:justify-end">
               <button
