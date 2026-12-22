@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { addIsoDays, getWeekMonday, TODAY } from '../data/seedData';
 import { extractChecklistFromKhungResponse, fetchKhungByRef, getKehoachTechnology, sortSizesNaturally, type KehoachKhungResponse, type KehoachTechnology } from '../services/kehoachApi';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
+import { PlannedFramesPanels } from './PlannedFramesPanel';
 import { PageHeader } from './PageHeader';
 import { STATUS_TILE_TONE } from './StatusTile';
 import { WeekItemDialog, type WeekColorSet, type WeekGroup, type WeekItem } from './WeekItemDialog';
@@ -30,7 +31,7 @@ interface Props {
  * đã chụp hay chưa lấy từ ô tích trên phiếu chụp; màu theo file Phòng Bảng chỉ để xem chi tiết.
  */
 export function WeekWorkView({ onNavigate }: Props) {
-  const { kehoachAssignments, requests, disposals, currentRole, registerFrames } = useKhungBan();
+  const { kehoachAssignments, requests, disposals, currentRole, registerFrames, realtimeSync } = useKhungBan();
   const [reload, setReload] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState<{ error: boolean; text: string } | null>(null);
@@ -571,6 +572,9 @@ export function WeekWorkView({ onNavigate }: Props) {
           })
         )}
       </section>
+
+      {/* Mã khung theo lịch Kế hoạch (đã chốt / dự kiến): xem theo từng mã khung thay vì theo mã hàng. */}
+      <PlannedFramesPanels search="" tech="ALL" machine="ALL" syncing={realtimeSync.loading} onOpen={(ref) => setFullListRef(ref)} />
 
       {openKey && rows.find((r) => r.key === openKey) && (
         <WeekItemDialog
