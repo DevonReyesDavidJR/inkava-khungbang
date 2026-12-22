@@ -30,6 +30,8 @@ import { PrepRequest, WorkOrderType } from '../types/khungban';
 import { exportScheduleToExcel } from '../utils/excelUtils';
 import { FeatureIcon } from './FeatureIcon';
 import { PageHeader } from './PageHeader';
+import { WorkIncidentStrip } from './WorkIncidentStrip';
+import { workIncidents } from '../utils/workIncidents';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
@@ -80,6 +82,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const {
     currentRole,
     requests,
+    disposals,
     kehoachAssignments,
     realtimeSync,
     days,
@@ -784,6 +787,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     : dayLoadSummaries.reduce((s, d) => s + d.plannedRemaining, 0); // mỗi khung tính một lần, không cộng dồn qua các ngày chạy
 
   const backlogTotal = dayLoadSummaries.reduce((s, d) => s + d.backlog, 0);
+  const weekPlanned = dayLoadSummaries.reduce((s, d) => s + d.total, 0);
 
   const inDay = (r: (typeof scopedRequests)[number], day: string, backlog: boolean) => {
     if (day !== 'WEEK') {
@@ -930,6 +934,15 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
             </button>
           )}
       </PageHeader>
+
+      <WorkIncidentStrip
+        incidents={workIncidents(requests, disposals)}
+        canOpenDisposal={perms.allowedTabs.includes('disposal')}
+        onNavigate={(tab) => {
+          if (tab === 'disposal') window.location.hash = '#disposal';
+          else window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        }}
+      />
 
       {alertMsg && (
         <div
@@ -1310,7 +1323,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
             selected={selectedDay}
             onSelect={setSelectedDay}
             items={[
-              { key: 'WEEK', title: 'Cả tuần', count: `${weekTotalFrames} khung` },
+              { key: 'WEEK', title: 'Cả tuần', count: isSampleTeam ? `${weekTotalFrames} khung` : `${weekPlanned - weekTotalFrames}/${weekPlanned} đã chụp` },
               ...dayLoadSummaries.map((d) => {
                 const isPastPending = d.date < TODAY && d.remaining > 0;
                 return {

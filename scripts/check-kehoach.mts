@@ -374,4 +374,24 @@ const item = (o: Record<string, unknown>) => ({
   assert.deepEqual(recs[0], { styleCode: '12557', machine: 'K3-01', groupSize: 'G1', verifiedAt: '22/12/2026 09:00', verifiedBy: 'PB', source: 'SHOT' });
 }
 
+// 16. Việc phát sinh (chuyển từ Việc tuần này): đếm như cũ, đúng thứ tự, ô hủy khung trỏ sang Duyệt hủy khung.
+{
+  const { workIncidents } = await import('../src/utils/workIncidents');
+  const req = (o: Record<string, unknown>) => ({ styleCode: 'X', framesCount: 2, status: 'CHO_XEP', type: 'SAN_XUAT', neededDate: '2026-12-22', ...o }) as any;
+  const out = workIncidents(
+    [
+      req({ id: 'a', type: 'AD_HOC' }),
+      req({ id: 'b', type: 'AD_HOC', status: 'DA_XONG' }),
+      req({ id: 'c', type: 'AD_HOC', orderCancelled: true }),
+      req({ id: 'd', type: 'MAU' }),
+      req({ id: 'e', type: 'MAU', status: 'DA_XONG' }),
+      req({ id: 'f', urgent: true, status: 'DA_XEP' }),
+    ],
+    [{ id: 'x', styleCode: 'Z', status: 'CHO_DUYET_NG' }, { id: 'y', styleCode: 'Z', status: 'DA_HUY' }] as any,
+  );
+  assert.deepEqual(out.map((b) => b.id), ['urgent', 'sample', 'dispose']);
+  assert.deepEqual(out.map((b) => b.list.length), [2, 1, 1]);
+  assert.deepEqual(out.map((b) => b.tab), ['schedule', 'schedule', 'disposal']);
+}
+
 console.log('check-kehoach: OK');
