@@ -129,7 +129,7 @@ function getGroupStatus(
   if (needCheckCount > 0) {
     return {
       label: pairs.length > 1 ? `Cần kiểm (${needCheckCount}/${pairs.length})` : 'Cần kiểm kho',
-      cls: 'bg-amber-100 text-amber-950 border border-amber-200',
+      cls: 'bg-amber-50 text-amber-950 ring-1 ring-inset ring-amber-200',
       kind: 'UNCHECKED',
     };
   }
@@ -699,8 +699,8 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                   key={item.styleCode}
                   className={`flex flex-col gap-2 border-l-2 px-3.5 py-2.5 lg:flex-row lg:items-center lg:justify-between ${
                     item.needRap
-                      ? 'border-l-amber-500 bg-amber-50/25 hover:bg-amber-50/45'
-                      : 'border-l-emerald-600 bg-emerald-50/15 hover:bg-emerald-50/35'
+                      ? 'border-l-amber-500 hover:bg-ink-paper/50'
+                      : 'border-l-emerald-600 hover:bg-ink-paper/50'
                   }`}
                 >
                   <div className="min-w-0 space-y-0.5">
@@ -765,7 +765,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper/75 px-3.5 py-2">
                         <div className="flex items-center gap-2">
                           <h2 className="text-sm font-semibold text-ink-charcoal">{techName}</h2>
-                          <span className="rounded-md border border-ink-border bg-white px-2 py-0.5 tabular-nums text-xs font-medium text-ink-accent">
+                          <span className="tabular-nums text-xs text-ink-muted">
                             {items.length} mã
                           </span>
                         </div>
@@ -857,9 +857,9 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                   group.allCancelled
                     ? 'border-l-transparent opacity-60'
                     : status.kind === 'UNCHECKED'
-                      ? 'border-l-amber-500 bg-amber-50/25 hover:bg-amber-50/45'
+                      ? 'border-l-amber-500 hover:bg-ink-paper/50'
                       : status.kind === 'DONE'
-                        ? 'border-l-emerald-600 bg-emerald-50/15 hover:bg-emerald-50/35'
+                        ? 'border-l-emerald-600 hover:bg-ink-paper/50'
                         : 'border-l-ink-accent hover:bg-ink-paper/50'
                 }`}
               >
@@ -875,15 +875,15 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                       {group.styleCode}
                     </button>
                     {showTechPill && (
-                      <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-700">
+                      <span className="text-xs text-ink-muted">
                         {techName}
                       </span>
                     )}
-                    <span className="rounded-md bg-ink-accent-soft px-1.5 py-0.5 text-xs font-medium text-ink-accent tabular-nums">
+                    <span className="text-xs tabular-nums text-ink-muted">
                       {totalFrames} khung
                     </span>
                     {groupSizeSummary && (
-                      <span className="rounded-md border border-ink-border bg-white px-1.5 py-0.5 tabular-nums text-xs text-ink-charcoal">
+                      <span className="tabular-nums text-xs text-ink-muted">
                         {groupSizeSummary}
                       </span>
                     )}
@@ -896,7 +896,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                       </span>
                     )}
                     {!group.allArtworkLocked && !group.allCancelled && (
-                      <span className="inline-flex items-center gap-0.5 rounded-md bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-950">
+                      <span className="inline-flex items-center gap-0.5 text-xs font-medium text-amber-900">
                         <LockKeyOpen size={11} aria-hidden="true" /> Chưa chốt rập
                       </span>
                     )}
@@ -988,7 +988,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper/75 px-3.5 py-2">
                       <div className="flex items-center gap-2">
                         <h2 className="text-sm font-semibold text-ink-charcoal">{techName}</h2>
-                        <span className="rounded-md border border-ink-border bg-white px-2 py-0.5 tabular-nums text-xs font-medium text-ink-accent">
+                        <span className="tabular-nums text-xs text-ink-muted">
                           {groups.length} mã
                         </span>
                       </div>
