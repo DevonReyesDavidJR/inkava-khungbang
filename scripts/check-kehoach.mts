@@ -320,7 +320,23 @@ const item = (o: Record<string, unknown>) => ({
   const extra = { code: '131K_X', note: 'chụp thêm', by: 'PB', at: '22/12/2026 09:00' };
   const s = shot.frameShotSummary([req({ status: 'DA_XONG', extraShotFrames: [extra], droppedShotKeys: ['K9'] })], '12557', 'K3');
   assert.deepEqual([s.extra, s.dropped], [[extra], ['K9']]);
-  // TASK2-HOOK
+  // Kế hoạch bỏ khung K2 sau khi đã chụp K1, K2
+  const prevReq = req({ completedFrameIndices: [0, 1] });
+  const nextReq = req({ selectedLayers: ['A', 'C'], frameApprovalKeys: ['K1', 'K3'], framesCount: 2, completedFrameIndices: undefined });
+  const merged = api.mergeKehoachRequestProgress(nextReq, prevReq);
+  assert.deepEqual(merged.completedFrameIndices, [0]);
+  assert.deepEqual(merged.droppedShotKeys, ['K2']);
+  const keep = api.mergeKehoachRequestProgress(req({}), req({ extraShotFrames: [extra] }));
+  assert.deepEqual(keep.extraShotFrames, [extra]);
+  assert.equal(api.mergeKehoachRequestProgress(req({}), req({ completedFrameIndices: [0] })).droppedShotKeys, undefined);
+  // Đã bỏ tích tay: tự tích theo file Phòng Bảng không tích lại
+  const tick = await import('../src/utils/screenRoomTick');
+  const manual = req({ screenTickManual: true, completedFrameIndices: [0], selectedLayers: ['708', '550', '509'] });
+  const green = new Map([['12557', ['708', '550', '509'].map((color, i) => ({ sheet: 'NANG-LUC-CHUP-BANG', row: i + 2, ref: '12557', customer: '', technology: 'K3', season: '', color, po: '', groupSize: '', frames: '1', detail: '', date: '2026-12-20', neededDate: '', shotDate: '2026-12-20', status: '', shotCompleted: true }))]]);
+  const ticked = tick.tickRequestByScreenColors(manual, green as any, '2026-04-01', '22/12/2026 09:00');
+  assert.equal(ticked?.changed, false);
+  assert.deepEqual(ticked?.req.completedFrameIndices, [0]);
+  // TASK5-HOOK
 }
 
 console.log('check-kehoach: OK');

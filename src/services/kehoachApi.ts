@@ -1344,6 +1344,13 @@ export function mergeKehoachRequestProgress(incoming: PrepRequest, previous: Pre
       (!newKeys || newKeys.length === 1) && incoming.demandOrderId === previous.demandOrderId;
     doneIndices = sameLegacySet ? oldIndices : [];
   }
+  // Khung đã chụp mà Kế hoạch bỏ khỏi phiếu: giữ lại khóa để Phòng Bảng thấy chỗ lệch thay vì mất im lặng.
+  const keptKeys = new Set(newKeys ?? []);
+  const isTempKey = (k: string) => k.startsWith('KCC-FALLBACK:') || k.startsWith('KCC-SLOT:');
+  const newlyDropped = oldKeys && newKeys
+    ? oldIndices.map((index) => oldKeys[index]).filter((k): k is string => Boolean(k) && !isTempKey(k) && !keptKeys.has(k))
+    : [];
+  const droppedShotKeys = [...new Set([...(previous.droppedShotKeys ?? []), ...newlyDropped])].filter((k) => !keptKeys.has(k));
   const reopened = previous.status === 'DA_XONG' && (request.framesCount === 0 || doneIndices.length !== request.framesCount);
   return {
     ...request,
@@ -1357,6 +1364,8 @@ export function mergeKehoachRequestProgress(incoming: PrepRequest, previous: Pre
     completedBy: reopened ? undefined : previous.completedBy,
     orderCancelled: previous.orderCancelled,
     screenTickManual: previous.screenTickManual,
+    extraShotFrames: previous.extraShotFrames,
+    droppedShotKeys: droppedShotKeys.length > 0 ? droppedShotKeys : undefined,
     screenEditedBy: previous.screenEditedBy,
     screenEditedAt: previous.screenEditedAt,
   };
