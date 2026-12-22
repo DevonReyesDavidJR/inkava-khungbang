@@ -207,6 +207,10 @@ const item = (o: Record<string, unknown>) => ({
 {
   const ds = await import('../src/utils/demandScope');
   assert.equal(ds.stampIsoDate('05/12/2026 08:30'), '2026-12-05');
+  // Bản cũ ghi "dd/mm hh:mm" không có năm: lấy năm hôm nay, ngày sau hôm nay thì là năm trước.
+  assert.equal(ds.stampIsoDate('10/12 08:23', '2026-12-22'), '2026-12-10');
+  assert.equal(ds.stampIsoDate('23/12 08:23', '2026-12-22'), '2025-12-23');
+  assert.deepEqual(ds.pruneFrameWarehouse([{ verifiedAt: '10/12 08:23' }, { verifiedAt: '28/11 09:00' }], '2026-12-22').map((v) => v.verifiedAt), ['10/12 08:23']);
   assert.equal(ds.frameWarehouseCutoff('2026-12-17'), '2026-12-01');
   assert.deepEqual(ds.pruneFrameWarehouse([{ verifiedAt: '30/11/2026' }, { verifiedAt: '01/12/2026 07:00' }], '2026-12-17').map((v) => v.verifiedAt), ['01/12/2026 07:00']);
   assert.equal(ds.frameWarehouseCutoff('2027-08-17'), '2027-02-17');

@@ -1,6 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { ArrowSquareOut, ArrowsClockwise, Key, Eye, EyeSlash, Trash, CheckCircle } from '@phosphor-icons/react';
-import { getDataSourceInfo } from '../services/dataAdapter';
 import { isServerApiMode, serverApiRequest } from '../services/serverSync';
 import { fetchKhungCanChupRawJson, KEHOACH_CAN_CHUP_URL } from '../services/kehoachApi';
 import { fetchSharePointFile, normalizeSharePointImportUrl, SHAREPOINT_TIMEOUT_MS } from '../services/sharePointFileApi';
@@ -435,7 +434,6 @@ async function readScreenRoomWorkbook(
 }
 
 export function ApiImportsView() {
-  const { sharePointSampleUrl } = getDataSourceInfo();
   const { realtimeSync, triggerRealtimeSync, reconcileScreenRoomShotRows } = useKhungBan();
   const [openingJson, setOpeningJson] = useState(false);
   const [jsonError, setJsonError] = useState('');
@@ -582,7 +580,7 @@ export function ApiImportsView() {
           <SharePointLinkInput
             source="phat-trien-mau"
             label="Phát Triển Mẫu"
-            initialUrl={normalizeSharePointImportUrl(sharePointSampleUrl, 'phat-trien-mau') ?? ''}
+            initialUrl=""
             onSave={onSaveLink}
             onSyncNow={onSyncNow}
             syncing={syncing}

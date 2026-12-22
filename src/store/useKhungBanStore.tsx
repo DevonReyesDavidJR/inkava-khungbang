@@ -792,7 +792,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 updated = {
                   ...updated,
                   status: 'DA_XONG',
-                  completedAt: r.completedAt ?? nowStr(),
+                  completedAt: r.completedAt ?? nowFullStr(),
                   completedBy: r.completedBy ?? 'API Kế hoạch (Đạt)',
                 };
               }
@@ -834,7 +834,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               status: 'DA_XONG' as const,
               completedFrameIndices: Array.from({ length: r.framesCount }, (_, i) => i),
               partialNote: undefined,
-              completedAt: confirmedMatch.completedAt ?? nowStr(),
+              completedAt: confirmedMatch.completedAt ?? nowFullStr(),
               completedBy: `${confirmedMatch.completedBy ?? 'Phòng bản'} (Dùng chung bộ khung ${confirmedMatch.styleCode})`,
             };
           });
@@ -2150,7 +2150,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const shotEntries = getShotEntries(rows, cutoffIso);
     if (shotEntries.length === 0) return 0;
 
-    const completedAtTs = nowStr();
+    const completedAtTs = nowFullStr();
     const rowsByRef = new Map<string, ScreenRoomPlanRow[]>();
     for (const row of rows) {
       const k = screenRefKey(row.ref);
@@ -2188,7 +2188,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const applyDemandChecks = (source: DemandOrder[]) => {
       let count = 0;
       const verifiedAdds: Array<{ styleCode: string; machine: string; groupSize: string; verifiedAt: string; verifiedBy: string; source: 'SHOT'; note?: string }> = [];
-      const stamp = nowStr();
+      const stamp = nowFullStr();
       const next = source.map((demand) => {
         const unchecked = demand.groupSizes.filter((g) => g.inspectionStatus === 'CHUA_KIEM');
         if (demand.orderCancelled || unchecked.length === 0) return demand;

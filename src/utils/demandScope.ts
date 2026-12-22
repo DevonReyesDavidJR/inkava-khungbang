@@ -17,11 +17,20 @@ export const FRAME_WAREHOUSE_MONTHS = 6;
 /** Kho bắt đầu ghi từ 01/12/2026; trước ngày này không tính vào kho. */
 export const FRAME_WAREHOUSE_START = '2026-12-01';
 
-/** Ngày ISO của dấu thời gian "dd/mm/yyyy[ hh:mm]" hoặc "yyyy-mm-dd…"; '' nếu không đọc được. */
-export function stampIsoDate(stamp: string): string {
+/**
+ * Ngày ISO của dấu thời gian "dd/mm/yyyy[ hh:mm]", "yyyy-mm-dd…" hoặc bản cũ không ghi năm "dd/mm hh:mm"
+ * (lấy năm của hôm nay, lùi một năm nếu ngày đó rơi sau hôm nay); '' nếu không đọc được.
+ */
+export function stampIsoDate(stamp: string, today: string = TODAY): string {
   const s = String(stamp || '').trim();
   const vn = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
   if (vn) return `${vn[3]}-${vn[2].padStart(2, '0')}-${vn[1].padStart(2, '0')}`;
+  const short = s.match(/^(\d{1,2})\/(\d{1,2})(?![\d/])/);
+  if (short) {
+    const md = `${short[2].padStart(2, '0')}-${short[1].padStart(2, '0')}`;
+    const y = Number(today.slice(0, 4));
+    return `${md > today.slice(5, 10) ? y - 1 : y}-${md}`;
+  }
   return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : '';
 }
 
@@ -62,7 +71,7 @@ export function pruneOldRecords<R extends PrunableRequest, D extends PrunableDem
 export function pruneFrameWarehouse<T extends { verifiedAt: string }>(list: T[], today: string = TODAY): T[] {
   const cutoff = frameWarehouseCutoff(today);
   return list.filter((v) => {
-    const iso = stampIsoDate(v.verifiedAt);
+    const iso = stampIsoDate(v.verifiedAt, today);
     return !iso || iso >= cutoff;
   });
 }
