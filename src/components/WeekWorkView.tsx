@@ -3,6 +3,7 @@ import { addIsoDays, getWeekMonday, TODAY } from '../data/seedData';
 import { extractChecklistFromKhungResponse, fetchKhungByRef, getKehoachTechnology, sortSizesNaturally, type KehoachKhungResponse, type KehoachTechnology } from '../services/kehoachApi';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
 import { PageHeader } from './PageHeader';
+import { STATUS_TILE_TONE } from './StatusTile';
 import { WeekItemDialog, type WeekColorSet, type WeekGroup, type WeekItem } from './WeekItemDialog';
 import { lookupScreenRoomPlans } from '../services/screenRoomPlan';
 import { isServerApiMode, serverApiRequest } from '../services/serverSync';
@@ -307,7 +308,7 @@ export function WeekWorkView({ onNavigate }: Props) {
     iso === TODAY ? 'Hôm nay' : iso === addIsoDays(TODAY, 1) ? 'Ngày mai' : iso < TODAY ? 'Đã qua' : null;
 
   const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-cobalt';
-  const dot: Record<ShotStatus, string> = { done: 'bg-emerald-500', missing: 'bg-amber-400 ring-1 ring-inset ring-amber-600/40', unknown: 'bg-slate-200' };
+  const dot: Record<ShotStatus, string> = { done: STATUS_TILE_TONE.done, missing: STATUS_TILE_TONE.todo, unknown: STATUS_TILE_TONE.unknown };
   const statusText: Record<ShotStatus, string> = { done: 'Đã chụp', missing: 'Chưa chụp', unknown: 'Chưa rõ' };
   const syncedLabel = planInfo.syncedAt
     ? new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(planInfo.syncedAt))
@@ -318,7 +319,6 @@ export function WeekWorkView({ onNavigate }: Props) {
       ? { warn: false, text: `Phòng Bảng cập nhật ${syncedLabel} · ô xanh là đã chụp` }
       : refs.length > 0 ? { warn: false, text: 'Đang đọc file Phòng Bảng…' } : null;
 
-  const tile: Record<ShotStatus, string> = { done: 'bg-emerald-500', missing: 'bg-amber-400 ring-1 ring-inset ring-amber-600/40', unknown: 'bg-slate-200' };
   const rowsByDay = new Map<string, typeof rows>();
   for (const r of rows) {
     const d = r.need ?? r.firstDay;
@@ -380,7 +380,7 @@ export function WeekWorkView({ onNavigate }: Props) {
                       {list.slice(0, 24).map((r) => (
                         <span
                           key={r.key}
-                          className={`size-2 rounded-[2px] sm:size-2.5 ${isPastMissing(d, r.status) ? 'bg-red-500' : tile[r.status]}`}
+                          className={`size-2 rounded-[2px] sm:size-2.5 ${isPastMissing(d, r.status) ? 'bg-red-500' : dot[r.status]}`}
                         />
                       ))}
                       {list.length > 24 && <span className="text-xs leading-none text-ink-muted">+{list.length - 24}</span>}
@@ -395,10 +395,10 @@ export function WeekWorkView({ onNavigate }: Props) {
           </ol>
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-ink-border pt-3 text-xs text-ink-muted">
             <span className="tabular-nums"><span className="font-semibold text-ink-charcoal">{doneCount}/{rows.length}</span> bộ đã chụp, {total} mã hàng</span>
-            <span className="flex items-center gap-1.5"><span aria-hidden className={`size-2 rounded-[2px] ${tile.done}`} />Đã chụp</span>
-            <span className="flex items-center gap-1.5"><span aria-hidden className={`size-2 rounded-[2px] ${tile.missing}`} />Chưa chụp</span>
+            <span className="flex items-center gap-1.5"><span aria-hidden className={`size-2 rounded-[2px] ${dot.done}`} />Đã chụp</span>
+            <span className="flex items-center gap-1.5"><span aria-hidden className={`size-2 rounded-[2px] ${dot.missing}`} />Chưa chụp</span>
             <span className="flex items-center gap-1.5"><span aria-hidden className="size-2 rounded-[2px] bg-red-500" />Tồn ngày trước</span>
-            <span className="flex items-center gap-1.5"><span aria-hidden className={`size-2 rounded-[2px] ${tile.unknown}`} />Chưa rõ</span>
+            <span className="flex items-center gap-1.5"><span aria-hidden className={`size-2 rounded-[2px] ${dot.unknown}`} />Chưa rõ</span>
             {(overdue > 0 || later > 0) && (
               <span className={overdue > 0 ? 'font-medium text-red-700' : 'text-amber-900'}>
                 {overdue > 0 ? `${overdue} mã tồn ngày trước` : ''}{overdue > 0 && later > 0 ? ', ' : ''}{later > 0 ? `${later} mã cần sau tuần` : ''}

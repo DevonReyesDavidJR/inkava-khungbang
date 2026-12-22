@@ -710,7 +710,7 @@ export const InspectionView: React.FC = () => {
                         aria-label={`Xem chi tiết khung mã ${item.styleCode}`}
                         aria-haspopup="dialog"
                         onClick={() => setFrameListRef(item.styleCode)}
-                        className="text-left tabular-nums text-sm font-semibold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt"
+                        className="tap-target text-left tabular-nums text-sm font-semibold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt"
                       >
                         {item.styleCode}
                       </button>
@@ -870,7 +870,7 @@ export const InspectionView: React.FC = () => {
                       aria-label={`Xem chi tiết khung mã ${group.styleCode}`}
                       aria-haspopup="dialog"
                       onClick={() => setFrameListRef(group.styleCode)}
-                      className="text-left tabular-nums text-sm font-semibold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt"
+                      className="tap-target text-left tabular-nums text-sm font-semibold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt"
                     >
                       {group.styleCode}
                     </button>
@@ -1142,7 +1142,7 @@ export const InspectionView: React.FC = () => {
               <button
                 type="button"
                 onClick={toggleAllModalFrames}
-                className="font-semibold text-ink-cobalt hover:underline"
+                className="tap-target font-semibold text-ink-cobalt hover:underline"
               >
                 {allChecked ? 'Bỏ tích tất cả' : `Tích đủ tất cả (${totalModalFrames} khung)`}
               </button>

@@ -38,7 +38,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
             className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-ink-border bg-white px-2.5 text-xs font-medium text-ink-charcoal hover:bg-ink-well disabled:opacity-50"
           >
             <ArrowsClockwise size={14} className={realtimeSync.loading ? 'animate-spin' : ''} aria-hidden="true" />
-            Làm mới
+            {realtimeSync.loading ? 'Đang làm mới...' : 'Làm mới'}
           </button>
           {onOpenSchedule && (
             <button
