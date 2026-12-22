@@ -1,17 +1,19 @@
 import { addIsoDays, formatVnDateFull, getMachineTechnology, getWeekMonday } from '../data/seedData';
 import type { PrepRequest, ScreenRoomPlanRow } from '../types/khungban';
 import { refKey } from './screenRoomStatus';
-import { getShotEntries, normalizeStyleKey, shotsNotInPlan } from './screenRoomTick';
+import { getShotEntries, normalizeStyleKey, shotsNotInPlan, tokensMatchStyle } from './screenRoomTick';
 
-export type PlanVsShotResult = 'DUNG' | 'THIEU' | 'DU' | 'KHAC_CN' | 'CHUA_CHUP' | 'XONG_TRUOC_KY' | 'NGOAI_KH' | 'CHUP_THEM';
+export type PlanVsShotResult = 'DUNG' | 'THIEU' | 'DU' | 'KHAC_CN' | 'CHUA_CHUP' | 'CHUA_TOI_NGAY' | 'XONG_TRUOC_KY' | 'NGOAI_KH' | 'CHUP_THEM';
 
 export interface PlanVsShotRow {
   key: string;
   plan: { styleCode: string; technology: string; frames: number; days: string[] } | null;
   shot: { ref: string; technology: string; frames: number; days: string[]; note?: string } | null;
   result: PlanVsShotResult;
-  /** Khung chụp trừ khung kế hoạch; 0 khi một bên trống. */
+  /** Âm: thiếu so với kế hoạch đến hôm nay; dương: dư so với cả kế hoạch; 0 khi một bên trống. */
   diff: number;
+  /** Khung kế hoạch sau hôm nay chưa chụp (chỉ khi không thiếu/dư). */
+  later: number;
 }
 
 export interface PlanVsShotSummary {
@@ -23,7 +25,7 @@ export interface PlanVsShotSummary {
   rows: PlanVsShotRow[];
 }
 
-const RESULT_ORDER: Record<PlanVsShotResult, number> = { NGOAI_KH: 0, CHUP_THEM: 0, CHUA_CHUP: 1, KHAC_CN: 2, THIEU: 2, DU: 2, DUNG: 3, XONG_TRUOC_KY: 4 };
+const RESULT_ORDER: Record<PlanVsShotResult, number> = { NGOAI_KH: 0, CHUP_THEM: 0, CHUA_CHUP: 1, CHUA_TOI_NGAY: 4, KHAC_CN: 2, THIEU: 2, DU: 2, DUNG: 3, XONG_TRUOC_KY: 4 };
 const UNASSIGNED = 'Chưa gán máy';
 
 const planDay = (r: PrepRequest) => r.plannedDate || r.neededDate || '';
@@ -45,7 +47,9 @@ export function buildPlanVsShot(
   requests: PrepRequest[],
   from: string,
   to: string,
-  schedule: { ref: string; day: string }[] = []
+  schedule: { ref: string; day: string }[] = [],
+  /** Kế hoạch sau ngày này chưa tới hạn: không tính thiếu. */
+  today = '9999-12-31'
 ): PlanVsShotSummary {
   const days = daysBetween(from, to);
   const extraKind = new Map<string, 'NOT_IN_PLAN' | 'EXTRA'>();
@@ -54,6 +58,8 @@ export function buildPlanVsShot(
   const candidates = requests.filter((r) => !r.orderCancelled);
   const reqTech = (r: PrepRequest) => getMachineTechnology(r.machine);
   const reqKey = (r: PrepRequest) => `${normalizeStyleKey(r.styleCode)}|${reqTech(r)}`;
+  // Mã gộp trong file ("13865 + 13867"): reqKey từng mã → khóa hàng gộp.
+  const mergedInto = new Map<string, string>();
   const groups = new Map<string, { reqs: PrepRequest[]; shots: ScreenRoomPlanRow[]; kind?: 'NOT_IN_PLAN' | 'EXTRA'; otherTech?: boolean }>();
   const group = (key: string) => groups.get(key) ?? groups.set(key, { reqs: [], shots: [] }).get(key)!;
   const addReq = (r: PrepRequest) => {
@@ -107,20 +113,39 @@ export function buildPlanVsShot(
       planDay(r) >= from && planDay(r) <= to ? 0 : 1,
       Math.abs(Date.parse(planDay(r) || entry.date) - Date.parse(entry.date)),
     ];
-    const match = pool
-      .map((r) => ({ r, k: rank(r) }))
-      .sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.k[2] - b.k[2])[0]?.r;
-    if (match) {
-      addReq(match);
-      const g = group(reqKey(match));
+    const best = (list: PrepRequest[]) =>
+      list.map((r) => ({ r, k: rank(r) })).sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.k[2] - b.k[2])[0]?.r;
+    // Mỗi mã trong dòng gộp ghép phiếu riêng; nhiều mã có phiếu thì thành một hàng gộp.
+    const matches = entry.tokens.length > 1
+      ? [...new Map(entry.tokens.map((tok) => best(pool.filter((r) => tokensMatchStyle([tok], r.styleCode)))).filter((r): r is PrepRequest => !!r).map((r) => [reqKey(r), r])).values()]
+      : [best(pool)].filter((r): r is PrepRequest => !!r);
+    if (matches.length) {
+      for (const r of matches) addReq(r);
+      let key = reqKey(matches[0]);
+      if (matches.length > 1) {
+        key = matches.map(reqKey).sort().join(' + ');
+        for (const r of matches) mergedInto.set(reqKey(r), key);
+      }
+      const g = group(key);
       g.shots.push(row);
       // Mã khớp nhưng chỉ có kế hoạch ở công nghệ khác: vẫn cùng hàng, gắn nhãn riêng.
-      if (!techOk(entry.tech, reqTech(match))) g.otherTech = true;
+      if (matches.some((r) => !techOk(entry.tech, reqTech(r)))) g.otherTech = true;
       continue;
     }
     const g = group(`${refKey(row.ref)}|${entry.tech}|extra`);
     g.shots.push(row);
     g.kind = g.kind === 'EXTRA' || kind === 'EXTRA' ? 'EXTRA' : 'NOT_IN_PLAN';
+  }
+
+  // Gộp hàng từng mã vào hàng mã gộp (phiếu và các lần chụp riêng của mã đó đi theo).
+  for (const [single, key] of mergedInto) {
+    const from1 = groups.get(single);
+    if (!from1 || single === key) continue;
+    const into = group(key);
+    for (const r of from1.reqs) if (!into.reqs.includes(r)) into.reqs.push(r);
+    into.shots.push(...from1.shots);
+    into.otherTech ||= from1.otherTech;
+    groups.delete(single);
   }
 
   const out: PlanVsShotRow[] = [];
@@ -131,17 +156,22 @@ export function buildPlanVsShot(
       ? { ref: g.shots[0].ref.trim(), technology: getMachineTechnology(g.shots[0].technology) || g.shots[0].technology, frames: shotFrames, days: uniqSorted(g.shots.map((row) => row.date)), note: notes.join(' · ') || undefined }
       : null;
     const plan = g.reqs.length
-      ? { styleCode: g.reqs[0].styleCode.trim(), technology: reqTech(g.reqs[0]), frames: g.reqs.reduce((sum, r) => sum + (r.framesCount || 0), 0), days: uniqSorted(g.reqs.map(planDay)) }
+      ? { styleCode: uniqSorted(g.reqs.map((r) => r.styleCode.trim())).join(' + '), technology: reqTech(g.reqs[0]), frames: g.reqs.reduce((sum, r) => sum + (r.framesCount || 0), 0), days: uniqSorted(g.reqs.map(planDay)) }
       : null;
     let result: PlanVsShotResult;
     let diff = 0;
+    let later = 0;
     if (!plan) result = g.kind === 'EXTRA' ? 'CHUP_THEM' : 'NGOAI_KH';
-    else if (!shot) result = g.reqs.every((r) => r.status === 'DA_XONG') ? 'XONG_TRUOC_KY' : 'CHUA_CHUP';
+    else if (!shot)
+      result = g.reqs.every((r) => r.status === 'DA_XONG') ? 'XONG_TRUOC_KY' : g.reqs.every((r) => planDay(r) > today) ? 'CHUA_TOI_NGAY' : 'CHUA_CHUP';
     else {
-      diff = shot.frames - plan.frames;
+      // Thiếu so với kế hoạch đến hôm nay; dư so với cả kế hoạch (chụp sớm phần ngày sau vẫn là đúng).
+      const due = g.reqs.reduce((sum, r) => sum + (planDay(r) <= today ? r.framesCount || 0 : 0), 0);
+      diff = shot.frames < due ? shot.frames - due : Math.max(0, shot.frames - plan.frames);
+      later = diff === 0 ? Math.max(0, plan.frames - shot.frames) : 0;
       result = g.otherTech ? 'KHAC_CN' : diff === 0 ? 'DUNG' : diff < 0 ? 'THIEU' : 'DU';
     }
-    out.push({ key, plan, shot, result, diff });
+    out.push({ key, plan, shot, result, diff, later });
   }
   const weight = (r: PlanVsShotRow) => Math.max(r.shot?.frames ?? 0, r.plan?.frames ?? 0);
   out.sort((a, b) => RESULT_ORDER[a.result] - RESULT_ORDER[b.result] || weight(b) - weight(a) || a.key.localeCompare(b.key));
@@ -168,11 +198,12 @@ export function planVsShotPercents(s: PlanVsShotSummary): { inPlan: string; extr
 
 export function planVsShotLabel(row: PlanVsShotRow): string {
   switch (row.result) {
-    case 'DUNG': return 'Đúng';
+    case 'DUNG': return row.later ? `Đúng · còn ${row.later} khung ngày sau` : 'Đúng';
     case 'THIEU': return `Đúng · thiếu ${-row.diff}`;
     case 'DU': return `Đúng · dư ${row.diff}`;
     case 'KHAC_CN': return 'Đúng mã · khác công nghệ';
     case 'CHUA_CHUP': return 'Chưa chụp';
+    case 'CHUA_TOI_NGAY': return 'Chưa tới ngày';
     case 'XONG_TRUOC_KY': return 'Đã xong trước kỳ';
     case 'NGOAI_KH': return 'Phát sinh · ngoài KH';
     case 'CHUP_THEM': return 'Phát sinh · chụp thêm';

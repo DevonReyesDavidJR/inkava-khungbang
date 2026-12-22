@@ -622,4 +622,28 @@ const item = (o: Record<string, unknown>) => ({
   assert.ok(performance.now() - t < 2000, `buildPlanVsShot chậm: ${Math.round(performance.now() - t)} ms`);
 }
 
+// 25. Thiếu/dư: mã gộp trong file ("13865 + 13867") là một hàng gộp; kế hoạch sau hôm nay không tính là thiếu.
+{
+  const { buildPlanVsShot, planVsShotLabel } = await import('../src/utils/planVsShot');
+  const g = (o: Record<string, unknown>) => ({ sheet: 'NANG-LUC-CHUP-BANG', row: 2, ref: 'X', customer: '', technology: 'Máy K3', season: '', color: '', po: '',
+    groupSize: '', frames: '2', detail: '', date: '2026-12-22', neededDate: '', shotDate: '', status: '', shotCompleted: true, ...o }) as any;
+  const req = (styleCode: string, framesCount: number, plannedDate: string) =>
+    ({ id: `${styleCode}|${plannedDate}`, styleCode, machine: 'Máy K3', framesCount, plannedDate, neededDate: plannedDate, status: 'CHO_CHUP' }) as any;
+  const view = (rows: any[], reqs: any[], from = '2026-12-21', to = '2026-12-27') =>
+    buildPlanVsShot(rows, reqs, from, to, [], '2026-12-22').rows.map((r) => [r.plan?.styleCode ?? '', r.plan?.frames ?? 0, r.shot?.frames ?? 0, planVsShotLabel(r)]);
+  // Mã gộp: một hàng, kế hoạch cộng cả hai mã.
+  assert.deepEqual(view([g({ ref: '13865 + 13867', frames: '2' })], [req('13865', 1, '2026-12-22'), req('13867', 1, '2026-12-22')]), [['13865 + 13867', 2, 2, 'Đúng']]);
+  // Mã gộp chỉ một mã có kế hoạch: giữ như mã đơn.
+  assert.deepEqual(view([g({ ref: 'AW107+AW108', frames: '3' })], [req('AW107', 3, '2026-12-22')]), [['AW107', 3, 3, 'Đúng']]);
+  // Kế hoạch 26/12 (sau hôm nay 22/12) chưa tới ngày: không tính thiếu.
+  const two = [req('111111', 10, '2026-12-22'), req('111111', 8, '2026-12-26')];
+  assert.deepEqual(view([g({ ref: '111111', frames: '10' })], two), [['111111', 18, 10, 'Đúng · còn 8 khung ngày sau']]);
+  assert.deepEqual(view([g({ ref: '111111', frames: '7' })], two), [['111111', 18, 7, 'Đúng · thiếu 3']]);
+  assert.deepEqual(view([g({ ref: '111111', frames: '20' })], two), [['111111', 18, 20, 'Đúng · dư 2']]);
+  assert.deepEqual(view([g({ ref: '111111', frames: '18' })], two), [['111111', 18, 18, 'Đúng']]);
+  // Chưa chụp mà kế hoạch còn ở sau hôm nay: chưa tới ngày, không đỏ.
+  const s = buildPlanVsShot([], [req('222222', 4, '2026-12-25'), req('333333', 4, '2026-12-21')], '2026-12-21', '2026-12-27', [], '2026-12-22');
+  assert.deepEqual(s.rows.map((r) => [r.plan?.styleCode, r.result, planVsShotLabel(r)]), [['333333', 'CHUA_CHUP', 'Chưa chụp'], ['222222', 'CHUA_TOI_NGAY', 'Chưa tới ngày']]);
+}
+
 console.log('check-kehoach: OK');
