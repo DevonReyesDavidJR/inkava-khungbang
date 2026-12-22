@@ -40,7 +40,7 @@ export function frameWarehouseCutoff(today: string = TODAY): string {
 export const STATE_RETENTION_MONTHS = 6;
 
 type PrunableRequest = { status: string; orderCancelled?: boolean; plannedDate?: string; neededDate: string; demandOrderId?: string };
-type PrunableDemand = { id: string; productionDate?: string; neededDate?: string };
+type PrunableDemand = { id: string; productionDate?: string; neededDate?: string; groupSizes?: Array<{ inspectionStatus: string }> };
 
 export function pruneOldRecords<R extends PrunableRequest, D extends PrunableDemand>(
   requests: R[],
@@ -52,7 +52,9 @@ export function pruneOldRecords<R extends PrunableRequest, D extends PrunableDem
   const keptRequests = requests.filter((r) => !((r.status === 'DA_XONG' || r.orderCancelled) && old(r.plannedDate || r.neededDate)));
   // Lệnh còn phiếu đang mở thì giữ, để phiếu đó vẫn tìm được lệnh gốc.
   const openDemandIds = new Set(keptRequests.filter((r) => r.status !== 'DA_XONG' && !r.orderCancelled).map((r) => r.demandOrderId).filter(Boolean));
-  const keptDemands = demands.filter((d) => openDemandIds.has(d.id) || !old(d.productionDate || d.neededDate));
+  // Lệnh còn khung đã kiểm đủ (khung còn trên kệ) thì giữ: Duyệt hủy khung lấy ứng viên tái dùng từ đây.
+  const inStock = (d: D) => Boolean(d.groupSizes?.some((g) => g.inspectionStatus === 'DU_KHUNG'));
+  const keptDemands = demands.filter((d) => openDemandIds.has(d.id) || inStock(d) || !old(d.productionDate || d.neededDate));
   return { requests: keptRequests, demands: keptDemands };
 }
 
