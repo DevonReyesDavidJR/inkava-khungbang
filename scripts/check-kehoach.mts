@@ -489,8 +489,23 @@ const item = (o: Record<string, unknown>) => ({
   assert.ok(shotsNotInPlan(withShot, requests, '2026-12-22').some((o) => o.ref === '309514'));
   const schedule = [{ ref: '309514', day: '2026-12-22' }, { ref: '999001', day: '2026-12-14' }] as any; // 999001 chỉ có tuần trước
   const withSchedule = shotsNotInPlan(withShot, requests, '2026-12-22', schedule);
-  assert.ok(!withSchedule.some((o) => o.ref === '309514'));
-  assert.ok(withSchedule.some((o) => o.ref === '999001'));
+  // Có trên lịch nhưng không có phiếu (API đã báo đủ khung): vẫn liệt kê, loại "chụp thêm".
+  assert.equal(withSchedule.find((o) => o.ref === '309514')?.kind, 'EXTRA');
+  assert.equal(withSchedule.find((o) => o.ref === '999001')?.kind, 'NOT_IN_PLAN');
+  assert.equal(withSchedule.find((o) => o.ref === '309514')?.id, '2026-12-22|309514|K3');
+  // Mã có phiếu trong tuần (đã hiện ở danh sách chính / Đã chụp hôm nay): không liệt kê.
+  assert.ok(!withSchedule.some((o) => o.ref === '125452'));
+}
+
+// 21. Tự xác nhận đã chụp (ô tô xanh Phòng Bảng) cho khung chụp ngoài kế hoạch / chụp thêm: ghi một lần, giữ 180 ngày.
+{
+  const { confirmExtraShot } = await import('../src/utils/screenRoomTick');
+  const item = { id: '2026-12-22|309514|OVAL', ref: '309514', technology: 'OVAL', frames: 1, kind: 'EXTRA', date: '2026-12-22' } as any;
+  const old = { id: '2026-05-01|1|K3', day: '2026-05-01', ref: '1', technology: 'K3', frames: 1, kind: 'EXTRA', confirmedAt: 'x', confirmedBy: 'y' } as any;
+  const once = confirmExtraShot([old], item, 'Tổ trưởng PB', '22/12/2026 10:00', '2026-12-22');
+  assert.deepEqual(once.map((c) => c.id), ['2026-12-22|309514|OVAL']); // bản 01/05 quá 180 ngày: bỏ
+  assert.deepEqual(once[0], { id: '2026-12-22|309514|OVAL', day: '2026-12-22', ref: '309514', technology: 'OVAL', frames: 1, kind: 'EXTRA', confirmedAt: '22/12/2026 10:00', confirmedBy: 'Tổ trưởng PB' });
+  assert.equal(confirmExtraShot(once, item, 'Khác', 'sau', '2026-12-22'), once); // đã xác nhận: giữ nguyên người và giờ đầu
 }
 
 console.log('check-kehoach: OK');

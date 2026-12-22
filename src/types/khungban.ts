@@ -259,6 +259,18 @@ export interface AuditLogEntry {
   detail: string;
 }
 
+/** Xác nhận đã chụp cho khung tô xanh ngoài kế hoạch / chụp thêm: ô tô xanh trong file Phòng Bảng là xác nhận. */
+export interface ExtraShotConfirm {
+  id: string;          // ngày|mã|công nghệ
+  day: string;         // ngày chụp YYYY-MM-DD
+  ref: string;
+  technology: string;
+  frames: number;
+  kind: 'NOT_IN_PLAN' | 'EXTRA';
+  confirmedAt: string;
+  confirmedBy: string;
+}
+
 export interface VerifiedFrameRecord {
   /** Khóa duy nhất theo Mã hàng + Công nghệ + Mã khung để tự báo đủ khung khi reorder. */
   id: string;

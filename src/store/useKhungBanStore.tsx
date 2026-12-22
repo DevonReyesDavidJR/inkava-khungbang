@@ -17,6 +17,7 @@ import {
   RegisterFrameRecord,
   RegisterFrameStatus,
   VerifiedFrameRecord,
+  ExtraShotConfirm,
 } from '../types/khungban';
 import {
   buildRollingDays,
@@ -62,7 +63,7 @@ import {
 } from '../services/kehoachApi';
 import { refKey as screenRefKey } from '../utils/screenRoomStatus';
 import { shotRecordsFromRequests } from '../utils/shotStatus';
-import { completeRequestByShot, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, normalizeStyleKey, tickRequestByScreenColors } from '../utils/screenRoomTick';
+import { completeRequestByShot, confirmExtraShot as confirmExtraShotRecord, EXTRA_SHOT_CONFIRMER, type ShotNotInPlan, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, normalizeStyleKey, tickRequestByScreenColors } from '../utils/screenRoomTick';
 import { getPermissions } from '../auth/permissions';
 import { useAuth } from '../auth/authStore';
 import { getDataSourceInfo, withDefaultImportSourceUrls } from '../services/dataAdapter';
@@ -129,6 +130,8 @@ interface KhungBanState {
   importSourceUrls?: Partial<Record<ImportSource, string>>;
   registerFrames?: RegisterFrameRecord[];
   verifiedFrames?: VerifiedFrameRecord[];
+  /** Phòng Bảng xác nhận đã chụp cho khung tô xanh ngoài kế hoạch / chụp thêm. */
+  extraShotConfirms?: ExtraShotConfirm[];
 }
 
 function upsertVerifiedFrames(
@@ -216,6 +219,8 @@ interface KhungBanContextValue extends KhungBanState {
   /** Ghi mã khung Phòng Bảng chụp ngoài danh sách kế hoạch của phiếu. */
   addExtraShotFrame: (requestId: string, code: string, note: string) => void;
   removeExtraShotFrame: (requestId: string, code: string) => void;
+  /** Tự ghi xác nhận đã chụp cho các mục tô xanh chưa ghi. */
+  confirmExtraShots: (items: ShotNotInPlan[]) => void;
   markRequestDone: (
     requestId: string,
     expectedVersion: string,
@@ -1530,6 +1535,27 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
+  // Ô tô xanh trong file Phòng Bảng là xác nhận đã chụp: tự ghi (nguồn + giờ) để còn vết, không cần bấm tay.
+  const confirmExtraShots: KhungBanContextValue['confirmExtraShots'] = (items) => {
+    setState((prev) => {
+      const at = nowFullStr();
+      let extraShotConfirms = prev.extraShotConfirms;
+      const added: ShotNotInPlan[] = [];
+      for (const item of items) {
+        const next = confirmExtraShotRecord(extraShotConfirms, item, EXTRA_SHOT_CONFIRMER, at, TODAY);
+        if (next !== extraShotConfirms) added.push(item);
+        extraShotConfirms = next;
+      }
+      if (added.length === 0) return prev;
+      const extra = pushLogAndNotif(prev, {
+        action: 'Tự xác nhận chụp ngoài kế hoạch',
+        entity: 'NANG-LUC-CHUP-BANG',
+        detail: added.map((item) => `${item.ref} ${item.technology} ${item.frames} khung (${item.kind === 'EXTRA' ? 'chụp thêm' : 'ngoài kế hoạch'})`).join('; '),
+      });
+      return { ...prev, extraShotConfirms, ...extra };
+    });
+  };
+
   const removeExtraShotFrame: KhungBanContextValue['removeExtraShotFrame'] = (requestId, code) => {
     setState((prev) => {
       const req = prev.requests.find((r) => r.id === requestId);
@@ -2475,6 +2501,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     savePartialProgress,
     addExtraShotFrame,
     removeExtraShotFrame,
+    confirmExtraShots,
     markRequestDone,
     reopenRequest,
     toggleDayOvertime,
