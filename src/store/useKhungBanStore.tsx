@@ -504,7 +504,7 @@ function applySampleRows(
   // Khung file ghi đã hoàn thành: lấy ngày cần làm ngày xong nếu đã qua (không hiện nhầm vào "Đã chụp hôm nay").
   const doneStamp = (row: SampleExcelRow) =>
     /^\d{4}-\d{2}-\d{2}$/.test(row.ngayCanMau) && row.ngayCanMau < getVietnamDate()
-      ? `${row.ngayCanMau.slice(8, 10)}/${row.ngayCanMau.slice(5, 7)}`
+      ? formatVnDateFull(row.ngayCanMau)
       : stamp;
 
   const builtReqs: PrepRequest[] = newRows.map((row, i) => {
@@ -2074,7 +2074,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     setState((prev) => {
       if (!auto && !getPermissions(prev.currentRole).canUploadSample) return prev;
-      const { requests, added, updated } = applySampleRows(prev, rows, format, auto, nowStr());
+      const { requests, added, updated } = applySampleRows(prev, rows, format, auto, nowFullStr());
       if (added.length === 0 && updated === 0) return prev;
 
       const totalFrames = added.reduce((s, r) => s + r.framesCount, 0);

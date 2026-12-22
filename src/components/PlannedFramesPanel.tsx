@@ -131,7 +131,7 @@ function FramesPanel({ search, tech, machine, onOpen, onRetry, resp, progress, s
         ) : (
           <div role="region" aria-label={title} tabIndex={0} className="max-h-96 overflow-auto rounded-lg border border-ink-border">
             <table className="w-full min-w-max text-left text-xs text-ink-charcoal">
-              <thead className="sticky top-0 border-b border-ink-border bg-ink-paper">
+              <thead className="sticky top-0 z-10 border-b border-ink-border bg-ink-paper">
                 <tr>{COLUMNS.map((label) => <th key={label} scope="col" className="whitespace-nowrap px-3 py-2">{label}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-ink-border">

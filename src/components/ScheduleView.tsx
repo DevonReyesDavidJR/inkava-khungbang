@@ -36,6 +36,7 @@ import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { getPermissions } from '../auth/permissions';
 import { useFocusTrap } from '../motion/motionTokens';
 import { getPrepPriority } from '../utils/prepSchedule';
+import { stampIsoDate } from '../utils/demandScope';
 import {
   getFramesByGroupSize,
   getItemizedFrames,
@@ -796,8 +797,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const historyDay = selectedDay === 'WEEK' ? TODAY : selectedDay;
   const historyList = isSampleTeam ? [] : scopedRequests.filter((r) => {
     if (r.status !== 'DA_XONG' || r.orderCancelled || !matchesFilters(r)) return false;
-    const m = (r.completedAt ?? '').match(/^(\d{2})\/(\d{2})/);
-    return Boolean(m) && `${m![2]}-${m![1]}` === historyDay.slice(5, 10);
+    return stampIsoDate(r.completedAt ?? '') === historyDay;
   }).sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? '') || a.styleCode.localeCompare(b.styleCode));
   const historyGroups = groupRequestsByStyle(historyList, false);
 

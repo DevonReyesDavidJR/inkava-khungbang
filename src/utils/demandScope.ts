@@ -20,7 +20,10 @@ export const FRAME_WAREHOUSE_START = '2026-12-01';
 /**
  * Ngày ISO của dấu thời gian "dd/mm/yyyy[ hh:mm]", "yyyy-mm-dd…" hoặc bản cũ không ghi năm "dd/mm hh:mm"
  * (lấy năm của hôm nay, lùi một năm nếu ngày đó rơi sau hôm nay); '' nếu không đọc được.
+ * Mốc không năm chỉ có ở dữ liệu trước 31/12/2026, nên "hôm nay" chốt tại đó để năm đoán không trôi theo lịch.
  */
+const LEGACY_STAMP_END = '2026-12-31';
+
 export function stampIsoDate(stamp: string, today: string = TODAY): string {
   const s = String(stamp || '').trim();
   const vn = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
@@ -28,8 +31,9 @@ export function stampIsoDate(stamp: string, today: string = TODAY): string {
   const short = s.match(/^(\d{1,2})\/(\d{1,2})(?![\d/])/);
   if (short) {
     const md = `${short[2].padStart(2, '0')}-${short[1].padStart(2, '0')}`;
-    const y = Number(today.slice(0, 4));
-    return `${md > today.slice(5, 10) ? y - 1 : y}-${md}`;
+    const ref = today < LEGACY_STAMP_END ? today : LEGACY_STAMP_END;
+    const y = Number(ref.slice(0, 4));
+    return `${md > ref.slice(5, 10) ? y - 1 : y}-${md}`;
   }
   return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : '';
 }
