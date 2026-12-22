@@ -374,4 +374,59 @@ const item = (o: Record<string, unknown>) => ({
   assert.deepEqual(recs[0], { styleCode: '12557', machine: 'K3-01', groupSize: 'G1', verifiedAt: '22/12/2026 09:00', verifiedBy: 'PB', source: 'SHOT' });
 }
 
+// 16. Việc phát sinh (chuyển từ Việc tuần này): đếm như cũ, đúng thứ tự, ô hủy khung trỏ sang Duyệt hủy khung.
+{
+  const { workIncidents } = await import('../src/utils/workIncidents');
+  const req = (o: Record<string, unknown>) => ({ styleCode: 'X', framesCount: 2, status: 'CHO_XEP', type: 'SAN_XUAT', neededDate: '2026-12-22', ...o }) as any;
+  const out = workIncidents(
+    [
+      req({ id: 'a', type: 'AD_HOC' }),
+      req({ id: 'b', type: 'AD_HOC', status: 'DA_XONG' }),
+      req({ id: 'c', type: 'AD_HOC', orderCancelled: true }),
+      req({ id: 'd', type: 'MAU' }),
+      req({ id: 'e', type: 'MAU', status: 'DA_XONG' }),
+      req({ id: 'f', urgent: true, status: 'DA_XEP' }),
+    ],
+    [{ id: 'x', styleCode: 'Z', status: 'CHO_DUYET_NG' }, { id: 'y', styleCode: 'Z', status: 'DA_HUY' }] as any,
+  );
+  assert.deepEqual(out.map((b) => b.id), ['urgent', 'sample', 'dispose']);
+  assert.deepEqual(out.map((b) => b.list.length), [2, 1, 1]);
+  assert.deepEqual(out.map((b) => b.tab), ['schedule', 'schedule', 'disposal']);
+}
+
+// 17. Ngày mở mặc định của Kế hoạch chụp.
+{
+  const { initialScheduleDay } = await import('../src/utils/scheduleDay');
+  const week = ['2026-12-21', '2026-12-22', '2026-12-23'];
+  assert.equal(initialScheduleDay(null, week, '2026-12-22'), '2026-12-22');
+  assert.equal(initialScheduleDay(null, week, '2026-12-27'), 'WEEK'); // hôm nay không có trên dải
+  assert.equal(initialScheduleDay('WEEK', week, '2026-12-22'), 'WEEK');
+  assert.equal(initialScheduleDay('2026-12-23', week, '2026-12-22'), '2026-12-23');
+  assert.equal(initialScheduleDay('2026-11-01', week, '2026-12-22'), '2026-12-22'); // ngày lạ thì về hôm nay
+}
+
+// 18. Bỏ tab Việc tuần này: quyền cũ có 'week' chuyển thành 'schedule'.
+{
+  const { resolvePermissions, getPermissions, NAV_TABS } = await import('../src/auth/permissions');
+  assert.ok(!(NAV_TABS as string[]).includes('week'));
+  const onlyWeek = resolvePermissions('CANH_KHUNG_LEAD', { baseRev: 3, allowedTabs: ['week'] } as any);
+  assert.deepEqual(onlyWeek.allowedTabs, ['schedule']);
+  assert.equal(onlyWeek.defaultTab, 'schedule');
+  const both = resolvePermissions('PLANNER', { baseRev: 3, allowedTabs: ['dashboard', 'week', 'schedule'] } as any);
+  assert.deepEqual(both.allowedTabs, ['dashboard', 'schedule']); // không trùng 'schedule'
+  const veryOld = resolvePermissions('PLANNER', { allowedTabs: ['dashboard'] } as any); // trước rev 2: chưa có tab tuần
+  assert.deepEqual(veryOld.allowedTabs, ['dashboard', 'schedule']);
+  assert.equal(getPermissions('CANH_KHUNG_LEAD').defaultTab, 'schedule');
+}
+
+// 19. Nút dưới danh sách việc phát sinh: ô ở Kế hoạch chụp mở rộng tại chỗ khi quá 10 mục; ô hủy khung chuyển trang nếu được vào.
+{
+  const { incidentMoreAction } = await import('../src/utils/workIncidents');
+  const block = (tab: 'schedule' | 'disposal', n: number) => ({ id: 'urgent', title: 'x', tab, list: Array.from({ length: n }, (_, i) => `m${i}`) }) as any;
+  assert.equal(incidentMoreAction(block('schedule', 14), true), 'expand');
+  assert.equal(incidentMoreAction(block('schedule', 10), true), null);
+  assert.equal(incidentMoreAction(block('disposal', 3), true), 'navigate');
+  assert.equal(incidentMoreAction(block('disposal', 3), false), null);
+}
+
 console.log('check-kehoach: OK');

@@ -1,7 +1,7 @@
 import type { AccountPermissionOverrides, UserRole } from '../types/khungban';
 import type { NavTab } from '../components/Layout';
 
-export const NAV_TABS: NavTab[] = ['dashboard', 'week', 'inspection', 'warehouse', 'schedule', 'disposal', 'reports', 'api', 'accounts'];
+export const NAV_TABS: NavTab[] = ['dashboard', 'inspection', 'warehouse', 'schedule', 'disposal', 'reports', 'api', 'accounts'];
 
 interface RolePermissions {
   defaultTab: NavTab;
@@ -26,8 +26,8 @@ interface RolePermissions {
 
 export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
   CANH_KHUNG_LEAD: {
-    defaultTab: 'week',
-    allowedTabs: ['week', 'dashboard', 'schedule', 'disposal'],
+    defaultTab: 'schedule',
+    allowedTabs: ['schedule', 'dashboard', 'disposal'],
     canCreateAdHoc: false,
     canInspectWarehouse: false,
     canEditKhsx: false,
@@ -47,7 +47,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
   },
   SX_LEAD: {
     defaultTab: 'dashboard',
-    allowedTabs: ['inspection', 'warehouse', 'week', 'schedule', 'disposal', 'dashboard'],
+    allowedTabs: ['inspection', 'warehouse', 'schedule', 'disposal', 'dashboard'],
     canCreateAdHoc: true,
     canInspectWarehouse: true,
     canEditKhsx: false,
@@ -67,7 +67,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
   },
   PLANNER: {
     defaultTab: 'dashboard',
-    allowedTabs: ['dashboard', 'week', 'schedule', 'disposal'],
+    allowedTabs: ['dashboard', 'schedule', 'disposal'],
     canCreateAdHoc: true,
     canInspectWarehouse: false,
     canEditKhsx: false,
@@ -107,7 +107,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
   },
   MANAGER: {
     defaultTab: 'reports',
-    allowedTabs: ['reports', 'dashboard', 'week', 'schedule', 'disposal'],
+    allowedTabs: ['reports', 'dashboard', 'schedule', 'disposal'],
     canCreateAdHoc: false,
     canInspectWarehouse: false,
     canEditKhsx: false,
@@ -154,22 +154,28 @@ export function setActivePermissionOverrides(overrides?: AccountPermissionOverri
 }
 
 /** Tăng khi đổi mặc định quyền của vai trò; quyền đã lưu ở bản cũ được chuyển theo (xem migrateOverrides). */
-export const PERMISSIONS_REV = 3;
+export const PERMISSIONS_REV = 4;
 
-/** Bản lưu cũ là snapshot đầy đủ: thêm tab mới (Việc tuần này) và gỡ quyền xếp lịch của Kế hoạch (chỉ xem). */
+/** Bản lưu cũ là snapshot đầy đủ: chuyển tab theo các lần đổi mặc định (rev 2, 3, 4) và gỡ quyền xếp lịch của Kế hoạch (chỉ xem). */
 function migrateOverrides(role: UserRole, overrides: AccountPermissionOverrides): AccountPermissionOverrides {
   if (overrides.baseRev === PERMISSIONS_REV) return overrides;
   const next: AccountPermissionOverrides = { ...overrides };
   const rev = overrides.baseRev ?? 0;
   if (rev < 2) {
-    if (next.allowedTabs && ROLE_PERMISSIONS[role].allowedTabs.includes('week') && !next.allowedTabs.includes('week')) {
-      next.allowedTabs = [...next.allowedTabs, 'week'];
+    // Rev 2 thêm Việc tuần này; trang đó nay gộp vào Kế hoạch chụp (rev 4), nên thêm thẳng Kế hoạch chụp.
+    if (next.allowedTabs && ROLE_PERMISSIONS[role].allowedTabs.includes('schedule') && !next.allowedTabs.includes('schedule')) {
+      next.allowedTabs = [...next.allowedTabs, 'schedule'];
     }
     if (role === 'PLANNER') delete next.canSchedulePrep;
   }
   // Rev 3: ai đang được kiểm kho khung thì có thêm Kho chứa khung.
   if (rev < 3 && next.allowedTabs?.includes('inspection') && !next.allowedTabs.includes('warehouse')) {
     next.allowedTabs = [...next.allowedTabs, 'warehouse'];
+  }
+  // Rev 4: Việc tuần này gộp vào Kế hoạch chụp.
+  if (rev < 4 && next.allowedTabs?.includes('week')) {
+    const tabs = next.allowedTabs.filter((t) => t !== 'week');
+    next.allowedTabs = tabs.includes('schedule') ? tabs : [...tabs, 'schedule'];
   }
   return next;
 }

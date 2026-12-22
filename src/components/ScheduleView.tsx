@@ -30,6 +30,9 @@ import { PrepRequest, WorkOrderType } from '../types/khungban';
 import { exportScheduleToExcel } from '../utils/excelUtils';
 import { FeatureIcon } from './FeatureIcon';
 import { PageHeader } from './PageHeader';
+import { WorkIncidentStrip } from './WorkIncidentStrip';
+import { workIncidents } from '../utils/workIncidents';
+import { initialScheduleDay } from '../utils/scheduleDay';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
@@ -80,6 +83,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const {
     currentRole,
     requests,
+    disposals,
     kehoachAssignments,
     realtimeSync,
     days,
@@ -101,9 +105,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const [showBacklog, setShowBacklog] = useState(false);
   const [selectedDay, setSelectedDay] = useState<string>(() => {
     const paramDay = new URLSearchParams(window.location.search).get('day');
-    if (paramDay === 'WEEK') return 'WEEK';
-    if (paramDay && days.some((d) => d.date === paramDay)) return paramDay;
-    return 'WEEK';
+    return initialScheduleDay(paramDay, days.map((d) => d.date), TODAY);
   });
   const [typeFilter, setTypeFilter] = useState<'ALL' | WorkOrderType>(() => {
     const t = new URLSearchParams(window.location.search).get('type');
@@ -784,6 +786,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     : dayLoadSummaries.reduce((s, d) => s + d.plannedRemaining, 0); // mỗi khung tính một lần, không cộng dồn qua các ngày chạy
 
   const backlogTotal = dayLoadSummaries.reduce((s, d) => s + d.backlog, 0);
+  const weekPlanned = dayLoadSummaries.reduce((s, d) => s + d.total, 0);
 
   const inDay = (r: (typeof scopedRequests)[number], day: string, backlog: boolean) => {
     if (day !== 'WEEK') {
@@ -930,6 +933,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
             </button>
           )}
       </PageHeader>
+
+      <WorkIncidentStrip
+        incidents={workIncidents(requests, disposals)}
+        canOpenDisposal={perms.allowedTabs.includes('disposal')}
+        onNavigate={() => { window.location.hash = '#disposal'; }}
+      />
 
       {alertMsg && (
         <div
@@ -1304,13 +1313,13 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       {/* VIEW 2: SCHEDULE BY DAY / FULL WEEK (1 WEEK T2-T7) */}
       {(!canManageSchedule || viewMode === 'BY_DAY') && (
         <div className="space-y-3">
-          {/* Một thanh ngày chung với Việc tuần này và Kiểm kho khung */}
+          {/* Một thanh ngày chung với Kiểm kho khung */}
           <DayStrip
             label="Chọn ngày chụp"
             selected={selectedDay}
             onSelect={setSelectedDay}
             items={[
-              { key: 'WEEK', title: 'Cả tuần', count: `${weekTotalFrames} khung` },
+              { key: 'WEEK', title: 'Cả tuần', count: isSampleTeam ? `${weekTotalFrames} khung` : `${weekPlanned - weekTotalFrames}/${weekPlanned} đã chụp` },
               ...dayLoadSummaries.map((d) => {
                 const isPastPending = d.date < TODAY && d.remaining > 0;
                 return {

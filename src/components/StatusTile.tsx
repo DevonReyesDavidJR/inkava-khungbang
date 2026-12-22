@@ -1,7 +1,7 @@
 /** Ô vuông trạng thái dùng chung toàn app: xanh lá = đã chụp/đã xong, cam = chưa, xám = chưa rõ. */
 type TileStatus = 'done' | 'todo' | 'unknown';
 
-export const STATUS_TILE_TONE: Record<TileStatus, string> = {
+const STATUS_TILE_TONE: Record<TileStatus, string> = {
   done: 'bg-emerald-500',
   todo: 'bg-amber-400 ring-1 ring-inset ring-amber-600/40',
   unknown: 'bg-slate-200',
