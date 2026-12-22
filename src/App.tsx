@@ -29,14 +29,16 @@ const AccountsView = lazy(() =>
   import('./components/AccountsView').then((m) => ({ default: m.AccountsView }))
 );
 
+/** Địa chỉ luôn ghi đúng trang đang hiện (link cũ, link tới trang không được vào). */
+function syncHash(tab: NavTab): void {
+  if (window.location.hash !== `#${tab}`) {
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#${tab}`);
+  }
+}
+
 function getTabFromHash(): NavTab {
   const raw = window.location.hash.replace('#', '');
-  if (raw === 'week') {
-    // Việc tuần này đã gộp vào Kế hoạch chụp: link cũ mở trang mới và sửa luôn địa chỉ.
-    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#schedule`);
-    return 'schedule';
-  }
-  const hash = raw as NavTab;
+  const hash = (raw === 'week' ? 'schedule' : raw) as NavTab; // link cũ #week: trang đã gộp vào Kế hoạch chụp
   return NAV_TABS.includes(hash) ? hash : 'dashboard';
 }
 
@@ -74,11 +76,19 @@ const AppContent: React.FC = () => {
   });
   const [adHocOpen, setAdHocOpen] = useState(false);
   const prevRoleRef = useRef(effectiveRole);
+  const activeTabRef = useRef(activeTab);
+
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+    syncHash(activeTab);
+  }, [activeTab]);
 
   useEffect(() => {
     const onHashChange = () => {
       const next = getTabFromHash();
-      setActiveTab((prev) => (perms.allowedTabs.includes(next) ? next : prev));
+      const tab = perms.allowedTabs.includes(next) ? next : activeTabRef.current;
+      setActiveTab(tab);
+      syncHash(tab);
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);

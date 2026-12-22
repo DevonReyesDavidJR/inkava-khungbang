@@ -156,7 +156,7 @@ export function setActivePermissionOverrides(overrides?: AccountPermissionOverri
 /** Tăng khi đổi mặc định quyền của vai trò; quyền đã lưu ở bản cũ được chuyển theo (xem migrateOverrides). */
 export const PERMISSIONS_REV = 4;
 
-/** Bản lưu cũ là snapshot đầy đủ: thêm tab mới (Việc tuần này) và gỡ quyền xếp lịch của Kế hoạch (chỉ xem). */
+/** Bản lưu cũ là snapshot đầy đủ: chuyển tab theo các lần đổi mặc định (rev 2, 3, 4) và gỡ quyền xếp lịch của Kế hoạch (chỉ xem). */
 function migrateOverrides(role: UserRole, overrides: AccountPermissionOverrides): AccountPermissionOverrides {
   if (overrides.baseRev === PERMISSIONS_REV) return overrides;
   const next: AccountPermissionOverrides = { ...overrides };

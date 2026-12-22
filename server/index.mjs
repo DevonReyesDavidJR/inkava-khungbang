@@ -1535,25 +1535,6 @@ const server = http.createServer(async (req, res) => {
       return await handleSharePointFile(req, res, getSharePointUrl);
     }
 
-    // Ép server đọc lại file Phòng Bảng ngay (nút "Đồng bộ ngay"); giãn tối thiểu 60 giây để tránh bị SharePoint chặn.
-    if (route === '/sharepoint/screen-room-sync' && method === 'POST') {
-      const caller = authenticateRequest(req);
-      if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
-      if (!['ADMIN', 'CANH_KHUNG_LEAD'].includes(caller.role)) {
-        return sendJson(res, 403, { ok: false, error: 'Chỉ Admin hoặc Phòng Bảng mới được đồng bộ ngay.' });
-      }
-      if (screenRoomSyncing || sampleSyncing) {
-        return sendJson(res, 429, { ok: false, error: 'Server đang đồng bộ file SharePoint, vui lòng đợi.' });
-      }
-      const last = db.prepare('SELECT attempted_at FROM screen_room_sync WHERE id = 1').get();
-      const waitMs = last ? 60_000 - (Date.now() - Date.parse(last.attempted_at)) : 0;
-      if (waitMs > 0) return sendJson(res, 429, { ok: false, error: `Vừa đồng bộ xong, thử lại sau ${Math.ceil(waitMs / 1000)} giây.` });
-      const sampleErr = await syncSampleFileFromSharePoint();
-      const screenErr = await syncScreenRoomPlanFromSharePoint();
-      const errors = [screenErr && `Phòng Bảng: ${screenErr}`, sampleErr && `Phòng Mẫu: ${sampleErr}`].filter(Boolean);
-      return errors.length ? sendJson(res, 502, { ok: false, error: errors.join(' | ') }) : sendJson(res, 200, { ok: true });
-    }
-
     // File Phòng Mẫu đã tải về server: ?meta=1 chỉ trả tên và giờ cập nhật; không có meta thì trả file.
     if (route === '/sharepoint/sample-file' && method === 'GET') {
       const caller = authenticateRequest(req);
