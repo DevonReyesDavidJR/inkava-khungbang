@@ -25,6 +25,7 @@ import { getPermissions } from '../auth/permissions';
 import { useFocusTrap } from '../motion/motionTokens';
 import { FeatureIcon } from './FeatureIcon';
 import { PageHeader } from './PageHeader';
+import { FrameWarehouseView } from './FrameWarehouseView';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { RegisterFramePicker } from './RegisterFramePicker';
@@ -141,7 +142,7 @@ function getGroupStatus(
   return { label: 'Đủ khung', cls: 'bg-emerald-100 text-emerald-900', kind: 'DONE' };
 }
 
-export const InspectionView: React.FC = () => {
+export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' }> = ({ initialTab = 'FRAMES' }) => {
   const {
     currentRole,
     demands,
@@ -153,7 +154,8 @@ export const InspectionView: React.FC = () => {
     submitInspectionNeedPrep,
   } = useKhungBan();
 
-  const [inspectionTab, setInspectionTab] = useState<'FRAMES' | 'RAP'>('FRAMES');
+  const [inspectionTab, setInspectionTab] = useState<'FRAMES' | 'RAP' | 'STORE'>(initialTab);
+  const canSeeStore = getPermissions(currentRole).allowedTabs.includes('warehouse');
   const [search, setSearch] = useState('');
   const [frameListRef, setFrameListRef] = useState<string | null>(null);
   const closeFrameList = useCallback(() => setFrameListRef(null), []);
@@ -506,6 +508,19 @@ export const InspectionView: React.FC = () => {
               </span>
             )}
           </button>
+          {canSeeStore && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={inspectionTab === 'STORE'}
+              onClick={() => setInspectionTab('STORE')}
+              className={`col-span-2 inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[6px] px-3 py-1 text-xs font-medium transition-colors sm:col-span-1 ${
+                inspectionTab === 'STORE' ? 'bg-white text-ink-cobalt shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
+              }`}
+            >
+              Kho khung
+            </button>
+          )}
         </div>
       </PageHeader>
 
@@ -530,6 +545,7 @@ export const InspectionView: React.FC = () => {
         </div>
       )}
 
+      {inspectionTab === 'STORE' ? <FrameWarehouseView /> : (<>
       {/* Search + Filters + Weekly Strip + Machine Tech Pills */}
       <div className="space-y-3 rounded-xl border border-ink-border bg-white p-3.5 shadow-2xs">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -1036,6 +1052,7 @@ export const InspectionView: React.FC = () => {
         })()}
       </div>
       )}
+      </>)}
 
       {/* Checklist Popup Modal (Same clean UX as Screen Room confirmation popup) */}
       {inspectingGroup && createPortal(
