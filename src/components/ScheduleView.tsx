@@ -1,4 +1,4 @@
-import { StatusTile } from './StatusTile';
+import { StatusTile, WORK_TYPE_TONE } from './StatusTile';
 import { DayStrip, dayTitle } from './DayStrip';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -871,10 +871,10 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
 
   const typeBadge = (t: WorkOrderType) => {
     if (t === 'SAN_XUAT') {
-      return <span className="text-xs font-medium text-ink-muted whitespace-nowrap">SX</span>;
+      return <span className={`rounded-md px-1.5 py-0.5 text-xs font-medium whitespace-nowrap ${WORK_TYPE_TONE.SAN_XUAT.tag}`}>SX</span>;
     }
     if (t === 'MAU') {
-      return <span className="text-xs font-medium text-amber-900 whitespace-nowrap">Mẫu</span>;
+      return <span className={`rounded-md px-1.5 py-0.5 text-xs font-medium whitespace-nowrap ${WORK_TYPE_TONE.MAU.tag}`}>Mẫu</span>;
     }
     return <span className="text-xs font-medium text-red-800 whitespace-nowrap">Đột xuất</span>;
   };
@@ -1024,6 +1024,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                       : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
                   }`}
                 >
+                  {(t === 'SAN_XUAT' || t === 'MAU') && <span aria-hidden="true" className={`mr-1.5 inline-block size-2 rounded-[2px] align-middle ${WORK_TYPE_TONE[t].dot}`} />}
                   {t === 'ALL' ? 'Tất cả' : t === 'SAN_XUAT' ? 'SX' : t === 'MAU' ? 'Mẫu' : 'Đột xuất'}
                 </button>
               ))}
