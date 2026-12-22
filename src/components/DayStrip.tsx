@@ -61,9 +61,9 @@ export function DayStrip({ items, selected, onSelect, label }: {
               aria-pressed={active}
               aria-current={d.isToday ? 'date' : undefined}
               aria-label={d.ariaLabel}
-              className={`flex h-full min-h-11 w-full flex-col gap-1.5 rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-cobalt disabled:cursor-default ${
-                active ? 'bg-ink-cobalt text-white shadow-xs' : TONE[d.tone ?? 'neutral']
-              } ${!active && d.isToday ? 'ring-2 ring-ink-cobalt' : ''}`}
+              className={`flex h-full min-h-11 w-full flex-col gap-1.5 rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-accent disabled:cursor-default ${
+                active ? 'bg-ink-accent text-white shadow-xs' : TONE[d.tone ?? 'neutral']
+              } ${!active && d.isToday ? 'ring-2 ring-ink-accent' : ''}`}
             >
               <span className="flex flex-wrap items-baseline justify-between gap-x-1 leading-tight">
                 <span className="text-xs font-semibold">{d.title}</span>

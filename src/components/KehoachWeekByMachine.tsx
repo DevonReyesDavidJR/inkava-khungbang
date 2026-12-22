@@ -153,7 +153,7 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
                 aria-pressed={tech === t}
                 onClick={() => setTech(t)}
                 className={`min-h-9 rounded-lg border px-3 text-xs font-medium transition-colors ${
-                  tech === t ? 'border-ink-cobalt bg-ink-cobalt text-white' : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
+                  tech === t ? 'border-ink-accent bg-ink-accent text-white' : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
                 }`}
               >
                 {t === 'ALL' ? 'Tất cả' : t}
@@ -187,7 +187,7 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
                   const { wd, dm } = dayParts(date);
                   const today = date === TODAY;
                   return (
-                    <th key={date} scope="col" className={`px-2 py-2 font-semibold ${today ? 'bg-ink-cobalt-soft text-ink-cobalt' : 'text-ink-charcoal'}`}>
+                    <th key={date} scope="col" className={`px-2 py-2 font-semibold ${today ? 'bg-ink-accent-soft text-ink-accent' : 'text-ink-charcoal'}`}>
                       {wd} <span className="tabular-nums font-normal text-ink-muted">{dm}</span>
                       {today && <span className="ml-1 font-normal">· nay</span>}
                       <div className="font-normal text-ink-muted">{dayCounts[dates.indexOf(date)]} mã</div>
@@ -207,7 +207,7 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
                     {dates.map((date) => {
                       const refs = row.byDay.get(date);
                       return (
-                        <td key={date} className={`px-2 py-2 ${date === TODAY ? 'bg-ink-cobalt-soft' : ''}`}>
+                        <td key={date} className={`px-2 py-2 ${date === TODAY ? 'bg-ink-accent-soft' : ''}`}>
                           {refs ? (
                             <div className="flex flex-col items-start gap-1">
                               {Array.from(refs.entries()).map(([ref, cell]) => {
@@ -234,8 +234,8 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
                                     type="button"
                                     onClick={() => onOpen(ref)}
                                     title={[customer, detail, shared && first ? `bộ khung chụp một lần cho ${cell.tech}, tính ở ${first.machine} ngày ${ddmm(first.day)}` : null, statusText].filter(Boolean).join(' · ')}
-                                    className={`flex min-h-6 flex-col items-start rounded px-2 py-0.5 text-left hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink-cobalt ${tone} ${
-                                      q && `${ref} ${customer}`.toLocaleLowerCase('vi-VN').includes(q) ? 'ring-2 ring-ink-cobalt' : ''
+                                    className={`flex min-h-6 flex-col items-start rounded px-2 py-0.5 text-left hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink-accent ${tone} ${
+                                      q && `${ref} ${customer}`.toLocaleLowerCase('vi-VN').includes(q) ? 'ring-2 ring-ink-accent' : ''
                                     }`}
                                   >
                                     <span className="tabular-nums font-semibold">

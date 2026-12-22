@@ -123,7 +123,7 @@ function FramesPanel({ search, tech, machine, onOpen, onRetry, resp, progress, s
         {error && (
           <p role="status" className="text-xs text-amber-900">
             {error}{data ? ' Danh sách dưới đây lấy từ lần tải trước.' : ''}{' '}
-            <button type="button" onClick={onRetry} className="tap-target font-semibold text-ink-cobalt underline underline-offset-2">Tải lại</button>
+            <button type="button" onClick={onRetry} className="tap-target font-semibold text-ink-accent underline underline-offset-2">Tải lại</button>
           </p>
         )}
         {!data ? (
@@ -155,7 +155,7 @@ function FramesPanel({ search, tech, machine, onOpen, onRetry, resp, progress, s
                       <td className="px-3 py-2">
                         <div className="flex max-w-56 flex-wrap gap-x-2 gap-y-3">
                           {f.refs.map((ref) => (
-                            <button key={ref} type="button" onClick={() => onOpen(ref)} className="tap-target font-semibold tabular-nums text-ink-cobalt underline underline-offset-2">{ref}</button>
+                            <button key={ref} type="button" onClick={() => onOpen(ref)} className="tap-target font-semibold tabular-nums text-ink-accent underline underline-offset-2">{ref}</button>
                           ))}
                         </div>
                       </td>

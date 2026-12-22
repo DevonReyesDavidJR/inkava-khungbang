@@ -1,15 +1,15 @@
 ---
 name: Inkava Screen Ops
 colors:
-  ink-paper: "#edf0f4"
+  ink-paper: "#f2f3f5"
   ink-surface: "#ffffff"
-  ink-well: "#e3e8ee"
-  ink-border: "#cdd5df"
-  ink-charcoal: "#0f172a"
-  ink-muted: "#46526a"
-  ink-cobalt: "#1d44b8"
-  ink-cobalt-hover: "#17369a"
-  ink-cobalt-soft: "#e6edfc"
+  ink-well: "#ebedf0"
+  ink-border: "#dcdfe4"
+  ink-charcoal: "#17191d"
+  ink-muted: "#4f555e"
+  ink-accent: "#17191d"
+  ink-accent-hover: "#000000"
+  ink-accent-soft: "#e8eaee"
 typography:
   body:
     fontFamily: Be Vietnam Pro
@@ -30,7 +30,7 @@ rounded:
   card: 12px
 components:
   button-primary:
-    backgroundColor: "{colors.ink-cobalt}"
+    backgroundColor: "{colors.ink-accent}"
     textColor: "{colors.ink-surface}"
     rounded: "{rounded.control}"
     height: 36px
@@ -43,14 +43,14 @@ components:
 
 ## Overview
 
-Công cụ nội bộ cho xưởng in lụa: kiểm khung, xếp lịch chụp bản, hủy khung. Người dùng đứng ở xưởng, thường cầm điện thoại hoặc máy tính bảng, cần đọc nhanh một con số và bấm đúng một nút. Giao diện vì vậy là chế độ **Operate**: nền xám thép, thẻ trắng, chữ đậm vừa phải, một màu chính cobalt, màu trạng thái chỉ dùng để báo tình trạng.
+Công cụ nội bộ cho xưởng in lụa: kiểm khung, xếp lịch chụp bản, hủy khung. Người dùng đứng ở xưởng, thường cầm điện thoại hoặc máy tính bảng, cần đọc nhanh một con số và bấm đúng một nút. Giao diện vì vậy là chế độ **Operate**: hướng **"mực đen trên nhôm"**: nền xám nhôm trung tính, thẻ trắng, màu nhấn là màu mực đen của logo "in", màu trạng thái chỉ dùng để báo việc cần làm ngay.
 
 Nguồn token duy nhất là khối `@theme` trong `src/index.css`. File này mô tả cách dùng; khi hai bên lệch nhau thì `src/index.css` đúng.
 
 ## Colors
 
 ### Primary
-- **Cobalt** (`ink-cobalt`): nút chính, link, focus ring, chọn chữ. Hover dùng `ink-cobalt-hover`, nền nhạt dùng `ink-cobalt-soft`.
+- **Mực** (`ink-accent`, đen như logo): nút chính, mục đang chọn (nút lọc, tab, ô ngày, mục menu), link, focus ring. Chỉ một kiểu "đang chọn" trên toàn app: nền mực, chữ trắng. Hover dùng `ink-accent-hover`, nền nhạt dùng `ink-accent-soft`.
 
 ### Neutral
 - **Paper** (`ink-paper`) cho nền trang, **Surface** (`ink-surface`) cho thẻ, **Well** (`ink-well`) cho vùng lõm và ô nhập.
@@ -73,7 +73,7 @@ Chỉ bốn họ màu Tailwind, mỗi họ một nghĩa. Không thêm họ màu 
 
 ## Typography
 
-Be Vietnam Pro tự host, một họ chữ cho cả chữ và số (`tabular-nums` cho số liệu).
+Be Vietnam Pro tự host cho chữ và số (`tabular-nums` cho số liệu). Mã khung (`235OV_G4_OR`) dùng `font-mono` (font số đều của hệ thống), như mã in trên phiếu; không dùng `font-mono` cho chữ tiếng Việt.
 
 ### Hierarchy
 - Tiêu đề trang: `PageHeader`, một `h1` mỗi trang.
@@ -100,10 +100,17 @@ Phẳng. Thẻ tách nền bằng viền `ink-border`, không bóng. `shadow-2xl
 ## Components
 
 ### Buttons
-- Chính: nền `ink-cobalt`, chữ trắng, `min-h-9`, icon Phosphor 15px bên trái.
+- Nút báo khẩn ("Báo in khẩn"): viền đỏ, nền trắng, chữ `text-red-800`; không tô đỏ đặc trên thanh đầu trang.
+- Chính: nền `ink-accent`, chữ trắng, `min-h-9`, icon Phosphor 15px bên trái.
 - Phụ: viền `ink-border`, nền trắng, hover `ink-well`.
 - Đang tải: đổi chữ ("Đang đồng bộ...") và xoay icon; không chỉ làm mờ.
 - Nút chữ nhỏ trong bảng (mã hàng): thêm class `.tap-target` để vùng chạm cao thêm 12px; dòng chứa nó phải cách nhau ít nhất 12px.
+
+### Nhãn trên dòng
+- Mỗi dòng/thẻ tối đa một nhãn màu, và chỉ cho việc cần làm ngay: "Tồn ngày trước", "Khẩn" (`bg-red-50 text-red-800 ring-1 ring-inset ring-red-200`).
+- Thông tin mô tả (SX/Mẫu, công nghệ, mùa, đa công nghệ, chung khung, size) là chữ `text-xs text-ink-muted`, không nền, không viền.
+- Dòng tồn chỉ đánh dấu bằng viền trái `border-l-2 border-l-red-600` và nhãn; không tô nền đỏ, không đổi màu ngày hay số khung.
+- Số đếm trên menu là chữ `text-ink-muted`; chỉ thành nhãn đỏ nhạt khi có việc khẩn/tồn.
 
 ### Cards / Containers
 - `rounded-xl border border-ink-border bg-white`. Không lồng thẻ trong thẻ.

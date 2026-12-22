@@ -9,7 +9,7 @@ export const EmptyFrameIllustration: React.FC<{ compact?: boolean }> = ({ compac
     <div aria-hidden="true" className={`mx-auto flex items-center justify-center ${compact ? 'mb-2' : 'mb-3'}`}>
       <svg
         viewBox="0 0 96 64"
-        className={`${compact ? 'h-10 w-16' : 'h-12 w-20'} text-ink-cobalt`}
+        className={`${compact ? 'h-10 w-16' : 'h-12 w-20'} text-ink-accent`}
         fill="none"
       >
         <rect x="8" y="8" width="80" height="48" rx="2" stroke="currentColor" strokeOpacity="0.32" strokeWidth="2.2" />

@@ -136,7 +136,7 @@ function getGroupStatus(
   if (waitingShootCount > 0) {
     return {
       label: pairs.length > 1 ? `Đang chờ chụp (${waitingShootCount}/${pairs.length})` : 'Đang chờ chụp',
-      cls: 'bg-ink-cobalt-soft text-ink-cobalt',
+      cls: 'bg-ink-accent-soft text-ink-accent',
       kind: 'WAITING_SHOOT',
     };
   }
@@ -483,7 +483,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
             aria-selected={inspectionTab === 'FRAMES'}
             onClick={() => setInspectionTab('FRAMES')}
             className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[6px] px-3 py-1 text-xs font-medium transition-colors ${
-              inspectionTab === 'FRAMES' ? 'bg-white text-ink-cobalt shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
+              inspectionTab === 'FRAMES' ? 'bg-white text-ink-accent shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
             }`}
           >
             Kiểm khung
@@ -499,7 +499,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
             aria-selected={inspectionTab === 'RAP'}
             onClick={() => setInspectionTab('RAP')}
             className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[6px] px-3 py-1 text-xs font-medium transition-colors ${
-              inspectionTab === 'RAP' ? 'bg-white text-ink-cobalt shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
+              inspectionTab === 'RAP' ? 'bg-white text-ink-accent shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
             }`}
           >
             Kiểm rập
@@ -516,7 +516,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
               aria-selected={inspectionTab === 'STORE'}
               onClick={() => setInspectionTab('STORE')}
               className={`col-span-2 inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[6px] px-3 py-1 text-xs font-medium transition-colors sm:col-span-1 ${
-                inspectionTab === 'STORE' ? 'bg-white text-ink-cobalt shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
+                inspectionTab === 'STORE' ? 'bg-white text-ink-accent shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
               }`}
             >
               Kho khung
@@ -599,7 +599,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                       ? 'border-amber-600 bg-amber-600 text-white'
                       : f.id === 'DONE'
                         ? 'border-emerald-700 bg-emerald-700 text-white'
-                        : 'border-ink-cobalt bg-ink-cobalt text-white'
+                        : 'border-ink-accent bg-ink-accent text-white'
                     : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
                 }`}
               >
@@ -710,7 +710,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                         aria-label={`Xem chi tiết khung mã ${item.styleCode}`}
                         aria-haspopup="dialog"
                         onClick={() => setFrameListRef(item.styleCode)}
-                        className="tap-target text-left tabular-nums text-sm font-semibold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt"
+                        className="tap-target text-left tabular-nums text-sm font-semibold text-ink-accent underline decoration-ink-accent/35 underline-offset-2 hover:decoration-ink-accent"
                       >
                         {item.styleCode}
                       </button>
@@ -765,7 +765,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper/75 px-3.5 py-2">
                         <div className="flex items-center gap-2">
                           <h2 className="text-sm font-semibold text-ink-charcoal">{techName}</h2>
-                          <span className="rounded-md border border-ink-border bg-white px-2 py-0.5 tabular-nums text-xs font-medium text-ink-cobalt">
+                          <span className="rounded-md border border-ink-border bg-white px-2 py-0.5 tabular-nums text-xs font-medium text-ink-accent">
                             {items.length} mã
                           </span>
                         </div>
@@ -860,7 +860,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                       ? 'border-l-amber-500 bg-amber-50/25 hover:bg-amber-50/45'
                       : status.kind === 'DONE'
                         ? 'border-l-emerald-600 bg-emerald-50/15 hover:bg-emerald-50/35'
-                        : 'border-l-ink-cobalt hover:bg-ink-paper/50'
+                        : 'border-l-ink-accent hover:bg-ink-paper/50'
                 }`}
               >
                 <div className="min-w-0 space-y-0.5">
@@ -870,7 +870,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                       aria-label={`Xem chi tiết khung mã ${group.styleCode}`}
                       aria-haspopup="dialog"
                       onClick={() => setFrameListRef(group.styleCode)}
-                      className="tap-target text-left tabular-nums text-sm font-semibold text-ink-cobalt underline decoration-ink-cobalt/35 underline-offset-2 hover:decoration-ink-cobalt"
+                      className="tap-target text-left tabular-nums text-sm font-semibold text-ink-accent underline decoration-ink-accent/35 underline-offset-2 hover:decoration-ink-accent"
                     >
                       {group.styleCode}
                     </button>
@@ -879,7 +879,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                         {techName}
                       </span>
                     )}
-                    <span className="rounded-md bg-ink-cobalt-soft px-1.5 py-0.5 text-xs font-medium text-ink-cobalt tabular-nums">
+                    <span className="rounded-md bg-ink-accent-soft px-1.5 py-0.5 text-xs font-medium text-ink-accent tabular-nums">
                       {totalFrames} khung
                     </span>
                     {groupSizeSummary && (
@@ -920,10 +920,10 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                       onClick={() => openInspectModal(group, techName)}
                       className={`inline-flex min-h-10 sm:min-h-8 w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                         status.kind === 'UNCHECKED'
-                          ? 'bg-ink-cobalt text-white hover:bg-ink-cobalt-hover'
+                          ? 'bg-ink-accent text-white hover:bg-ink-accent-hover'
                           : status.kind === 'DONE'
                             ? 'border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
-                            : 'border border-ink-border bg-white text-ink-cobalt hover:bg-ink-paper'
+                            : 'border border-ink-border bg-white text-ink-accent hover:bg-ink-paper'
                       }`}
                     >
                       {status.kind === 'UNCHECKED' ? (
@@ -988,7 +988,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper/75 px-3.5 py-2">
                       <div className="flex items-center gap-2">
                         <h2 className="text-sm font-semibold text-ink-charcoal">{techName}</h2>
-                        <span className="rounded-md border border-ink-border bg-white px-2 py-0.5 tabular-nums text-xs font-medium text-ink-cobalt">
+                        <span className="rounded-md border border-ink-border bg-white px-2 py-0.5 tabular-nums text-xs font-medium text-ink-accent">
                           {groups.length} mã
                         </span>
                       </div>
@@ -1059,17 +1059,17 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                   <FeatureIcon name="inspection" size="section" />
                   <span>Kiểm khung tại kho ({inspectingGroup.styleCode})</span>
                   {inspectingTech && (
-                    <span className="rounded-md bg-ink-cobalt-soft px-2 py-0.5 text-xs font-medium text-ink-cobalt">
+                    <span className="rounded-md bg-ink-accent-soft px-2 py-0.5 text-xs font-medium text-ink-accent">
                       {inspectingTech}
                     </span>
                   )}
                 </h2>
                 <p className="mt-0.5 truncate text-xs text-ink-muted">
                   {inspectingGroup.customers.join(' / ')} · {inspectingGroup.machines.join(', ')} · Tổng{' '}
-                  <strong className="tabular-nums text-ink-cobalt">{totalModalFrames} khung</strong>
+                  <strong className="tabular-nums text-ink-accent">{totalModalFrames} khung</strong>
                 </p>
                 {(styleTechMap.get(inspectingGroup.styleCode)?.size ?? 0) > 1 && (
-                  <p className="mt-1 text-xs font-medium text-ink-cobalt">
+                  <p className="mt-1 text-xs font-medium text-ink-accent">
                     Đa công nghệ ({Array.from(styleTechMap.get(inspectingGroup.styleCode) ?? []).join(' + ')}) - đang kiểm loại khung của {inspectingTech}.
                   </p>
                 )}
@@ -1096,7 +1096,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                   return (
                     <div className="mt-1.5 flex flex-wrap items-center gap-1 text-xs">
                       {allNhom.length > 0 && (
-                        <span className="rounded-md border border-ink-border bg-ink-cobalt-soft px-1.5 py-0.5 tabular-nums font-semibold text-ink-cobalt">
+                        <span className="rounded-md border border-ink-border bg-ink-accent-soft px-1.5 py-0.5 tabular-nums font-semibold text-ink-accent">
                           Nhóm size lệnh: {allNhom.join(', ')}
                         </span>
                       )}
@@ -1143,7 +1143,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
               <button
                 type="button"
                 onClick={toggleAllModalFrames}
-                className="tap-target font-semibold text-ink-cobalt hover:underline"
+                className="tap-target font-semibold text-ink-accent hover:underline"
               >
                 {allChecked ? 'Bỏ tích tất cả' : `Tích đủ tất cả (${totalModalFrames} khung)`}
               </button>
@@ -1252,7 +1252,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                 <button
                   type="button"
                   onClick={handleConfirmAllReady}
-                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-ink-cobalt-hover sm:min-h-9"
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-ink-accent px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-ink-accent-hover sm:min-h-9"
                 >
                   <CheckCircle size={16} weight="fill" aria-hidden="true" />
                   Xác nhận đủ tất cả ({totalModalFrames}/{totalModalFrames})
@@ -1261,7 +1261,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                 <button
                   type="button"
                   onClick={handleReportMissingFrames}
-                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-ink-cobalt-hover sm:min-h-9"
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-ink-accent px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-ink-accent-hover sm:min-h-9"
                 >
                   <Wrench size={15} weight="bold" aria-hidden="true" />
                   Báo phòng bảng thiếu {missingCount} khung

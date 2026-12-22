@@ -156,7 +156,7 @@ export function SampleFileImport({
                 type="button"
                 disabled={!canUpload}
                 onClick={handleImport}
-                className="min-h-9 rounded-lg bg-ink-cobalt px-3 text-sm font-semibold text-white hover:bg-ink-cobalt-hover"
+                className="min-h-9 rounded-lg bg-ink-accent px-3 text-sm font-semibold text-white hover:bg-ink-accent-hover"
               >
                 Nhập vào kế hoạch
               </button>
@@ -164,7 +164,7 @@ export function SampleFileImport({
           </div>
           {result.rows.length > 0 && (
             <details>
-              <summary className="cursor-pointer text-xs font-medium text-ink-cobalt">
+              <summary className="cursor-pointer text-xs font-medium text-ink-accent">
                 Xem {Math.min(result.rows.length, 10)} nhóm đầu
               </summary>
               <div className="mt-2 overflow-x-auto">
@@ -181,7 +181,7 @@ export function SampleFileImport({
                     {result.rows.slice(0, 10).map((row, index) => (
                       <tr key={index}>
                         <td className="p-1.5 tabular-nums">
-                          <button type="button" aria-haspopup="dialog" aria-label={`Đối chiếu khung mã ${row.maMau}`} onClick={() => setInspectedRow(row)} className="font-semibold text-ink-cobalt underline underline-offset-2">
+                          <button type="button" aria-haspopup="dialog" aria-label={`Đối chiếu khung mã ${row.maMau}`} onClick={() => setInspectedRow(row)} className="font-semibold text-ink-accent underline underline-offset-2">
                             {row.maMau}
                           </button>
                         </td>

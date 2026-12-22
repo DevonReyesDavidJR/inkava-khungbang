@@ -71,7 +71,7 @@ export const LoginView: React.FC = () => {
                   if (error) setError(null);
                 }}
                 placeholder="Nhập mã nhân viên"
-                className="min-h-11 w-full rounded-lg border border-ink-border bg-white px-3.5 tabular-nums text-sm text-ink-charcoal transition-colors focus:border-ink-cobalt"
+                className="min-h-11 w-full rounded-lg border border-ink-border bg-white px-3.5 tabular-nums text-sm text-ink-charcoal transition-colors focus:border-ink-accent"
               />
             </div>
 
@@ -91,7 +91,7 @@ export const LoginView: React.FC = () => {
                     if (error) setError(null);
                   }}
                   placeholder="Nhập mật khẩu"
-                  className="min-h-11 w-full rounded-lg border border-ink-border bg-white pl-3.5 pr-11 text-sm text-ink-charcoal transition-colors focus:border-ink-cobalt"
+                  className="min-h-11 w-full rounded-lg border border-ink-border bg-white pl-3.5 pr-11 text-sm text-ink-charcoal transition-colors focus:border-ink-accent"
                 />
                 <button
                   type="button"
@@ -107,7 +107,7 @@ export const LoginView: React.FC = () => {
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-ink-cobalt px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-ink-cobalt-hover disabled:opacity-60"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-ink-accent px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-ink-accent-hover disabled:opacity-60"
             >
               <SignIn size={17} weight="bold" aria-hidden="true" />
               {submitting ? 'Đang đăng nhập...' : 'Đăng nhập'}

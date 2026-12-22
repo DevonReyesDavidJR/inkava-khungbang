@@ -59,7 +59,7 @@ export function ScreenRoomPlanByRef({ plan, error, samples = [], historical = fa
                     <tbody className="divide-y divide-ink-border">
                       {sheetRows.map(({ row, matchesSample }) => {
                         const statusCell = row.shotCompleted ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-ink-cobalt px-2 py-0.5 text-xs font-medium text-white">
+                          <span className="inline-flex items-center gap-1 rounded-md bg-ink-accent px-2 py-0.5 text-xs font-medium text-white">
                             <StatusTile status="done" className="mr-1" />Đã chụp{row.status && !row.status.startsWith('Đã chụp') ? ` · ${row.status}` : ''}
                           </span>
                         ) : (

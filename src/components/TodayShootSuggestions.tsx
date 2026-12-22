@@ -26,7 +26,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
     <section className="min-w-0 rounded-xl border border-ink-border bg-white px-4 py-3.5 shadow-2xs">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <h2 className="flex items-center gap-2 text-sm font-semibold text-ink-charcoal sm:text-base">
-          <ListChecks size={18} weight="bold" className="shrink-0 text-ink-cobalt" aria-hidden="true" />
+          <ListChecks size={18} weight="bold" className="shrink-0 text-ink-accent" aria-hidden="true" />
           Chụp hôm nay
         </h2>
         <div className="flex items-center gap-2">
@@ -44,7 +44,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
             <button
               type="button"
               onClick={onOpenSchedule}
-              className="inline-flex min-h-9 items-center rounded-lg bg-ink-cobalt px-3 text-xs font-medium text-white hover:bg-ink-cobalt-hover"
+              className="inline-flex min-h-9 items-center rounded-lg bg-ink-accent px-3 text-xs font-medium text-white hover:bg-ink-accent-hover"
             >
               Mở Kế hoạch
             </button>
@@ -64,7 +64,7 @@ export const TodayShootSuggestions: React.FC<TodayShootSuggestionsProps> = ({ on
           <div className="mt-2 flex items-center gap-2">
             <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
               <div
-                className={`h-full rounded-full transition-[width] duration-300 ${pct === 100 ? 'bg-emerald-600' : 'bg-ink-cobalt'}`}
+                className={`h-full rounded-full transition-[width] duration-300 ${pct === 100 ? 'bg-emerald-600' : 'bg-ink-accent'}`}
                 style={{ width: `${pct}%` }}
               />
             </div>

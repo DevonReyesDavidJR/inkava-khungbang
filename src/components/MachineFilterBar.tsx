@@ -85,7 +85,7 @@ export const MachineFilterBar: React.FC<MachineFilterBarProps> = ({
               onClick={() => handleTechClick(tech)}
               className={`min-h-10 sm:min-h-9 rounded-lg border px-3 sm:px-2.5 py-1 text-xs font-medium transition-colors ${
                 active
-                  ? 'border-ink-cobalt bg-ink-cobalt text-white'
+                  ? 'border-ink-accent bg-ink-accent text-white'
                   : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
               }`}
             >
@@ -106,7 +106,7 @@ export const MachineFilterBar: React.FC<MachineFilterBarProps> = ({
             onClick={() => onSelectMachine('ALL')}
             className={`min-h-9 rounded-md border px-2 py-0.5 tabular-nums text-xs font-medium transition-colors ${
               selectedMachine === 'ALL'
-                ? 'border-ink-cobalt bg-ink-cobalt-soft text-ink-cobalt'
+                ? 'border-ink-accent bg-ink-accent-soft text-ink-accent'
                 : 'border-ink-border bg-white text-slate-600 hover:bg-ink-well'
             }`}
           >
@@ -121,7 +121,7 @@ export const MachineFilterBar: React.FC<MachineFilterBarProps> = ({
                 onClick={() => onSelectMachine(mActive ? 'ALL' : m)}
                 className={`min-h-9 rounded-md border px-2 py-0.5 tabular-nums text-xs font-medium transition-colors ${
                   mActive
-                    ? 'border-ink-cobalt bg-ink-cobalt text-white'
+                    ? 'border-ink-accent bg-ink-accent text-white'
                     : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
                 }`}
               >

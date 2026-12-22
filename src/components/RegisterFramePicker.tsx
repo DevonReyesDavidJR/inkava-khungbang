@@ -5,7 +5,7 @@ import { useKhungBan } from '../store/useKhungBanStore';
 import type { RegisterFrameStatus } from '../types/khungban';
 import { getRegisterFrame, registerFrameLabel } from '../utils/registerFrame';
 
-const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-cobalt';
+const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-accent';
 
 /** Khung rập của một mã: Chưa có / Đã có / Dùng chung rập (kèm mã dùng chung). */
 export function RegisterFramePicker({ refCode, readOnly = false, title = 'Khung rập' }: { refCode: string; readOnly?: boolean; title?: string }) {
@@ -37,7 +37,7 @@ export function RegisterFramePicker({ refCode, readOnly = false, title = 'Khung 
 
   const toggle = (opt: Exclude<RegisterFrameStatus, 'CHUA_CO'>) =>
     setRegisterFrame(refCode, status === opt ? 'CHUA_CO' : opt, opt === 'DUNG_CHUNG' ? shared : null);
-  const box = 'size-4 shrink-0 rounded border-ink-border accent-ink-cobalt';
+  const box = 'size-4 shrink-0 rounded border-ink-border accent-ink-accent';
 
   return (
     <fieldset className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">

@@ -87,7 +87,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
     <section className="space-y-3.5 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-ink-cobalt-soft text-ink-cobalt">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-ink-accent-soft text-ink-accent">
             <Key size={18} weight="bold" aria-hidden="true" />
           </div>
           <div>
@@ -176,7 +176,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
             <button
               type="submit"
               disabled={saving || !draftKey.trim()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-ink-cobalt px-4 text-xs font-medium text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-ink-accent px-4 text-xs font-medium text-white hover:bg-ink-accent-hover disabled:opacity-45"
             >
               <Key size={14} weight="bold" aria-hidden="true" />
               {saving ? 'Đang lưu...' : 'Lưu khóa lên server'}
@@ -197,7 +197,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
   );
 }
 
-const sourceLinkClass = 'inline-flex min-h-10 items-center gap-2 rounded-lg border border-ink-border bg-white px-3 text-xs font-semibold text-ink-cobalt hover:border-ink-cobalt hover:bg-ink-cobalt-soft';
+const sourceLinkClass = 'inline-flex min-h-10 items-center gap-2 rounded-lg border border-ink-border bg-white px-3 text-xs font-semibold text-ink-accent hover:border-ink-accent hover:bg-ink-accent-soft';
 
 /** Link cố định trên server; Admin đổi trực tiếp không cần mã PIN. Link không gửi về trình duyệt. */
 function PinLinkEditor({ source, label, disabled }: { source: Exclude<ImportSource, 'ke-hoach'>; label: string; disabled: boolean }) {
@@ -266,7 +266,7 @@ function PinLinkEditor({ source, label, disabled }: { source: Exclude<ImportSour
             type="button"
             disabled={saving || !url.trim()}
             onClick={() => void save(url.trim())}
-            className="min-h-9 rounded-lg bg-ink-cobalt px-3.5 text-xs font-medium text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
+            className="min-h-9 rounded-lg bg-ink-accent px-3.5 text-xs font-medium text-white hover:bg-ink-accent-hover disabled:opacity-45"
           >
             {saving ? 'Đang lưu...' : 'Lưu link'}
           </button>
@@ -395,7 +395,7 @@ function SharePointLinkInput({
           type="button"
           disabled={isBusy || (!useServerDefault && !fixed && !draftUrl.trim())}
           onClick={() => void handleSyncClick()}
-          className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-3.5 text-xs font-medium text-white hover:bg-ink-cobalt-hover disabled:opacity-45"
+          className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-ink-accent px-3.5 text-xs font-medium text-white hover:bg-ink-accent-hover disabled:opacity-45"
         >
           <ArrowsClockwise size={15} className={isBusy ? 'animate-spin' : ''} aria-hidden="true" />
           {isBusy ? 'Đang đồng bộ...' : 'Đồng bộ ngay'}
@@ -473,7 +473,7 @@ export function ApiImportsView() {
       <ApiKeyManagerSection onKeySavedForKehoach={() => void triggerRealtimeSync()} />
 
       {/* Live Realtime Sync Panel for /api/public/khung-can-chup */}
-      <section className="space-y-3 rounded-xl border border-ink-cobalt/35 bg-white p-4 shadow-2xs">
+      <section className="space-y-3 rounded-xl border border-ink-accent/35 bg-white p-4 shadow-2xs">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="flex items-center gap-2 text-base font-semibold text-ink-charcoal">
@@ -482,7 +482,7 @@ export function ApiImportsView() {
             </h2>
             <p className="text-xs text-ink-muted">
               Mặc định đọc toàn bộ dữ liệu và nạp vào CSDL từ:{' '}
-              <code className="break-all tabular-nums font-semibold text-ink-cobalt">
+              <code className="break-all tabular-nums font-semibold text-ink-accent">
                 {KEHOACH_CAN_CHUP_URL}
               </code>
             </p>
@@ -500,7 +500,7 @@ export function ApiImportsView() {
               type="button"
               disabled={realtimeSync.loading}
               onClick={() => void triggerRealtimeSync()}
-              className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-ink-cobalt px-3.5 text-xs font-medium text-white hover:bg-ink-cobalt-hover disabled:opacity-55"
+              className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-ink-accent px-3.5 text-xs font-medium text-white hover:bg-ink-accent-hover disabled:opacity-55"
             >
               <ArrowsClockwise size={15} className={realtimeSync.loading ? 'animate-spin' : ''} aria-hidden="true" />
               {realtimeSync.loading ? 'Đang đồng bộ...' : 'Đồng bộ ngay'}
@@ -531,7 +531,7 @@ export function ApiImportsView() {
           </div>
           <div className="rounded-lg border border-ink-border bg-ink-paper px-3 py-2">
             <div className="text-xs text-ink-muted">Tổng khung / Chưa chụp</div>
-            <div className="text-sm font-semibold text-ink-cobalt tabular-nums">
+            <div className="text-sm font-semibold text-ink-accent tabular-nums">
               {realtimeSync.totalItems} <span className="text-xs font-normal text-ink-muted">/</span>{' '}
               <span className="text-amber-800">{realtimeSync.chuaCount} chưa</span>
             </div>
