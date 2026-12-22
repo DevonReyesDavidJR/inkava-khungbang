@@ -122,7 +122,7 @@ export function SampleFileImport({
   return (
     <section className="space-y-3 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
       <div>
-        <h2 className="flex items-center gap-2 text-base font-semibold text-ink-charcoal">
+        <h2 className="flex items-center gap-2 text-lg font-semibold text-ink-charcoal">
           <FeatureIcon name="samples" size="section" />
           {title}
         </h2>

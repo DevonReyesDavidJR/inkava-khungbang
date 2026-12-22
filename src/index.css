@@ -10,6 +10,13 @@
   --text-xs--line-height: 1.125rem;
   --text-sm: 0.875rem;
   --text-sm--line-height: 1.3125rem;
+  /* Thang chữ: 13 nhãn · 14 thân · 15 mã hàng · 17 tiêu đề khối · 20/24 tiêu đề trang · 28 số KPI */
+  --text-base: 0.9375rem;
+  --text-base--line-height: 1.375rem;
+  --text-lg: 1.0625rem;
+  --text-lg--line-height: 1.5rem;
+  --text-3xl: 1.75rem;
+  --text-3xl--line-height: 2rem;
 
   /* Mực đen trên nhôm: nền xám nhôm trung tính, màu nhấn là màu mực đen của logo; chữ phụ >= 7:1 */
   --color-ink-paper: #f2f3f5;

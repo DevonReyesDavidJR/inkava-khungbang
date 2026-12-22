@@ -494,7 +494,7 @@ export const DisposalView: React.FC = () => {
         <form onSubmit={handleCreate} className="rounded-xl border border-ink-accent/40 bg-white p-4 space-y-3.5 shadow-2xs">
           <div className="flex items-center justify-between border-b border-ink-border pb-2.5">
             <div>
-              <h2 className="flex items-center gap-2 text-sm font-semibold text-ink-charcoal">
+              <h2 className="flex items-center gap-2 text-lg font-semibold text-ink-charcoal">
                 <FeatureIcon name="disposal" size="section" />
                 Đề nghị hủy khung gửi Kế hoạch
               </h2>

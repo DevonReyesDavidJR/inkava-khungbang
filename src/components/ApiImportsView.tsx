@@ -91,7 +91,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
             <Key size={18} weight="bold" aria-hidden="true" />
           </div>
           <div>
-            <h2 className="text-base font-semibold text-ink-charcoal">Khóa API Kế Hoạch (Bảo mật phía server)</h2>
+            <h2 className="text-lg font-semibold text-ink-charcoal">Khóa API Kế Hoạch (Bảo mật phía server)</h2>
             <p className="text-xs text-ink-muted">
               Khóa được lưu và gắn trực tiếp trên server (không nhúng vào JS trình duyệt, không lưu localStorage).
             </p>
@@ -476,7 +476,7 @@ export function ApiImportsView() {
       <section className="space-y-3 rounded-xl border border-ink-accent/35 bg-white p-4 shadow-2xs">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-semibold text-ink-charcoal">
+            <h2 className="flex items-center gap-2 text-lg font-semibold text-ink-charcoal">
               <FeatureIcon name="production" size="section" />
               Đồng bộ tự động API Khung cần chụp (1 giờ/lần)
             </h2>
@@ -559,7 +559,7 @@ export function ApiImportsView() {
 
       <section className="space-y-3 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
         <div>
-          <h2 className="flex items-center gap-2 text-base font-semibold text-ink-charcoal">
+          <h2 className="flex items-center gap-2 text-lg font-semibold text-ink-charcoal">
             <FeatureIcon name="frames" size="section" />
             Kế hoạch chụp khung Phòng Bảng
           </h2>

@@ -488,7 +488,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
           >
             Kiểm khung
             {frameNeedTotal > 0 && (
-              <span className={`rounded px-1.5 py-0.5 text-[11px] tabular-nums ${inspectionTab === 'FRAMES' ? 'bg-amber-100 text-amber-950' : 'bg-white/70 text-ink-charcoal'}`}>
+              <span className={`rounded px-1.5 py-0.5 text-xs tabular-nums ${inspectionTab === 'FRAMES' ? 'bg-amber-100 text-amber-950' : 'bg-white/70 text-ink-charcoal'}`}>
                 {frameNeedTotal}
               </span>
             )}
@@ -504,7 +504,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
           >
             Kiểm rập
             {rapNeedTotal > 0 && (
-              <span className={`rounded px-1.5 py-0.5 text-[11px] tabular-nums ${inspectionTab === 'RAP' ? 'bg-amber-100 text-amber-950' : 'bg-white/70 text-ink-charcoal'}`}>
+              <span className={`rounded px-1.5 py-0.5 text-xs tabular-nums ${inspectionTab === 'RAP' ? 'bg-amber-100 text-amber-950' : 'bg-white/70 text-ink-charcoal'}`}>
                 {rapNeedTotal}
               </span>
             )}
@@ -1055,7 +1055,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
           >
             <div className="flex max-h-[38dvh] items-start justify-between gap-2 overflow-y-auto border-b border-ink-border bg-white px-4 py-3.5 sm:px-5 sm:py-4">
               <div className="min-w-0">
-                <h2 id="inspect-modal-title" className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink-charcoal">
+                <h2 id="inspect-modal-title" className="flex flex-wrap items-center gap-2 text-lg font-semibold text-ink-charcoal">
                   <FeatureIcon name="inspection" size="section" />
                   <span>Kiểm khung tại kho ({inspectingGroup.styleCode})</span>
                   {inspectingTech && (

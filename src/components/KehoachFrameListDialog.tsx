@@ -174,7 +174,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
         className="ink-modal-in flex max-h-[90dvh] w-full max-w-6xl flex-col overflow-hidden rounded-t-2xl border border-ink-border bg-white shadow-2xl sm:rounded-2xl"
       >
         <header className="flex flex-wrap items-center gap-3 border-b border-ink-border px-4 py-3 sm:px-5">
-          <h2 id={titleId} className="min-w-0 flex-1 break-words text-base font-semibold text-ink-charcoal">
+          <h2 id={titleId} className="min-w-0 flex-1 break-words text-lg font-semibold text-ink-charcoal">
             Danh sách khung mã <span className="tabular-nums">{styleCode}</span>
           </h2>
           <button
@@ -184,7 +184,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
             onClick={onClose}
             className="order-last inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-ink-muted hover:bg-ink-well hover:text-ink-charcoal"
           >
-            <kbd className="hidden rounded border border-ink-border bg-ink-paper px-1.5 py-0.5 text-[11px] font-medium text-ink-muted sm:inline-block">Esc</kbd>
+            <kbd className="hidden rounded border border-ink-border bg-ink-paper px-1.5 py-0.5 text-xs font-medium text-ink-muted sm:inline-block">Esc</kbd>
             <X size={18} aria-hidden="true" />
           </button>
           {planConfirmed && lists.length > 0 && (

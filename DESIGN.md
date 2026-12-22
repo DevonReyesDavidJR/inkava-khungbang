@@ -23,7 +23,13 @@ typography:
     fontWeight: 500
   title:
     fontFamily: Be Vietnam Pro
-    fontSize: 1.25rem
+    fontSize: 1.0625rem
+    lineHeight: 1.5rem
+    fontWeight: 600
+  headline:
+    fontFamily: Be Vietnam Pro
+    fontSize: 1.5rem
+    lineHeight: 2rem
     fontWeight: 600
 rounded:
   control: 8px
@@ -79,8 +85,16 @@ Bốn họ màu trạng thái và hai họ màu loại lệnh, mỗi họ một 
 Be Vietnam Pro tự host cho chữ và số (`tabular-nums` cho số liệu). Mã khung (`235OV_G4_OR`) dùng `font-mono` (font số đều của hệ thống), như mã in trên phiếu; không dùng `font-mono` cho chữ tiếng Việt.
 
 ### Hierarchy
-- Tiêu đề trang: `PageHeader`, một `h1` mỗi trang.
-- Chữ thân: `text-sm` (14px). Chữ phụ và nhãn: `text-xs` (13px, nhỏ nhất cho phép).
+Sáu cỡ, mỗi cỡ một việc (khai báo trong `@theme` ở `src/index.css`). Không dùng cỡ lẻ như `text-[11px]`.
+
+| Lớp | Cỡ / dòng | Dùng cho |
+|---|---|---|
+| `text-2xl` (`text-xl` trên điện thoại) | 24/32 (20/28) | Tiêu đề trang, `PageHeader`, một `h1` mỗi trang |
+| `text-3xl` | 28/32 | Số KPI |
+| `text-lg` | 17/24 | Tiêu đề khối và tiêu đề hộp thoại (`h2`) |
+| `text-base` | 15/22 | Mã hàng ở đầu dòng |
+| `text-sm` | 14/21 | Chữ thân, thông tin chính của dòng (khách, máy, số khung), tiêu đề nhóm trong danh sách |
+| `text-xs` | 13/18 | Chữ phụ, nhãn, mã khung; nhỏ nhất cho phép |
 - Đậm: `font-medium` cho nhãn và nút, `font-semibold` cho tiêu đề và mã hàng. Không dùng `font-bold`.
 - Ô nhập trên điện thoại luôn 16px để iOS không tự phóng to.
 
