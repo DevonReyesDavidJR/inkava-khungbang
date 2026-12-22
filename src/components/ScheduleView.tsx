@@ -46,15 +46,26 @@ import {
 } from '../utils/scheduleGrouping';
 import { extractChecklistFromKhungResponse, fetchKhungByRef, findKehoachAssignmentsForStyle, formatKehoachSizeSummary, getFrameApprovalVersion, getKehoachPlannedMachineLabel, getKehoachTechnology, isRequestListedOnDay, kehoachRequestDays, sortSizesNaturally } from '../services/kehoachApi';
 
-/** Lệnh API chưa có mã khung: chưa biết bộ khung nào, chỉ đối chiếu file Phòng Bảng theo màu. */
-function NoFrameCodeNote() {
+/**
+ * Lệnh API chưa có mã khung cho công nghệ đang xếp in. Nếu cùng hình in đã có khung ở công nghệ khác thì ghi rõ,
+ * để không hiểu nhầm là mã hàng chưa có khung nào (vd. 125452 OLAIAN: có khung Bàn, lịch xếp Oval).
+ */
+function NoFrameCodeNote({ requests }: { requests: PrepRequest[] }) {
+  const notes = requests.filter((r) => r.kehoachNoFrameCode);
+  const machines = Array.from(new Set(notes.map((r) => r.machine.split(' (')[0]).filter(Boolean)));
+  const others = Array.from(new Set(notes.flatMap((r) => r.kehoachOtherMachineFrames ?? [])));
   return (
     <span
-      className="inline-flex items-center gap-1 text-xs font-semibold text-red-700"
-      title="API Kế hoạch chưa gắn mã khung cho hình in của lệnh này. Đã chụp hay chưa lấy theo file Phòng Bảng (tô xanh theo màu)."
+      className="inline-flex flex-col items-start gap-0.5 text-xs"
+      title="API Kế hoạch chưa gắn mã khung cho công nghệ đang xếp in. Đã chụp hay chưa lấy theo file Phòng Bảng (tô xanh theo màu)."
     >
-      <WarningCircle size={14} weight="fill" aria-hidden="true" />
-      Không có mã khung
+      <span className="inline-flex items-center gap-1 font-semibold text-red-700">
+        <WarningCircle size={14} weight="fill" aria-hidden="true" />
+        {machines.length ? `Chưa có khung ${machines.join(', ')}` : 'Không có mã khung'}
+      </span>
+      {others.map((line) => (
+        <span key={line} className="text-ink-muted">Đã có khung {line}</span>
+      ))}
     </span>
   );
 }
@@ -1461,7 +1472,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        {g.requests.some((r) => r.kehoachNoFrameCode) && <NoFrameCodeNote />}
+                        {g.requests.some((r) => r.kehoachNoFrameCode) && <NoFrameCodeNote requests={g.requests} />}
                         {g.type !== 'AD_HOC' && <RegisterFrameTag refCodes={g.styleCodes} />}
                       </div>
                       <div className="flex items-center justify-end gap-2 pt-1.5">
@@ -1667,7 +1678,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                             </div>
                           </td>
                           <td className="px-3 py-2.5 text-right align-middle">
-                            {g.requests.some((r) => r.kehoachNoFrameCode) && <div className="mb-1 flex justify-end"><NoFrameCodeNote /></div>}
+                            {g.requests.some((r) => r.kehoachNoFrameCode) && <div className="mb-1 flex justify-end text-left"><NoFrameCodeNote requests={g.requests} /></div>}
                             {g.type !== 'AD_HOC' && <div className="mb-1"><RegisterFrameTag refCodes={g.styleCodes} /></div>}
                             {allDone ? (
                               <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-900">

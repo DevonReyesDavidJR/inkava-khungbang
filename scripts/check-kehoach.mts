@@ -87,6 +87,21 @@ const item = (o: Record<string, unknown>) => ({
   assert.notEqual(nf[0].id, nf[1].id);
 }
 
+// 4b. Chưa có khung cho công nghệ đang xếp nhưng đã có ở công nghệ khác (125452 OLAIAN: khung Bàn, lịch xếp Oval): ghi rõ khung đã có.
+{
+  const { pendingRequests } = api.mapKhungCanChupToPrepRequests({
+    ...base, items: [], machines: { ban: 'Bàn', oval: 'Oval' },
+    chuaCoMaKhung: [
+      job({ ref: '125452', model: '8403240', season: 'SS27', machine: 'OV24', machineType: 'oval', print: 'OLAIAN', khungMayKhac: { ban: ['236B_G2_OL_SIZE XS-M', '236B_G2_OL_SIZE L-2XL'] } }),
+      job({ ref: '125452', model: '8403240', season: 'SS27', machine: 'OV18', machineType: 'oval', print: '4.3MM', khungMayKhac: { ban: ['236B_G2_ND 4.3MM'], oval: ['KHONG_LAY'] } }),
+      job({ ref: '343798', model: '8772939', season: 'SS27', machine: 'K3-04', machineType: 'k3', print: 'NABAIJI 13.5 CHÂN', khungMayKhac: {} }),
+    ],
+  } as any);
+  const byRef = (ref: string) => pendingRequests.find((r) => r.styleCode === ref)!;
+  assert.deepEqual(byRef('125452').kehoachOtherMachineFrames, ['Bàn: 236B_G2_OL_SIZE XS-M, 236B_G2_OL_SIZE L-2XL, 236B_G2_ND 4.3MM']);
+  assert.equal(byRef('343798').kehoachOtherMachineFrames, undefined);
+}
+
 // 5. Hình in lẻ trái/phải lấy TLKT hình in chung; trái và phải cùng một bộ chỉ tính một lần (1 + 2 = 3 khung).
 {
   const tl = (n: number) => ({ ban: { soKhung: n, khungChiTiet: [] } });

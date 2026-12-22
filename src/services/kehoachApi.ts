@@ -1781,6 +1781,19 @@ function mapNoFrameCodeJobsToPrepRequests(resp: KhungCanChupResponse): PrepReque
     const refKey = kehoachRefKey(ref);
     const demandKey = [ref, season, machineType].map((v) => encodeURIComponent(v)).join(':');
     const labels = colors.map((color) => `Màu ${color} · ${printLabel(colorPrints.get(color))} · Không có mã khung`);
+    // Khung cùng hình in ở công nghệ khác (vd. 125452 OLAIAN có khung Bàn nhưng xếp in Oval).
+    const otherFrames = new Map<string, Set<string>>();
+    for (const job of jobs) {
+      for (const [type, codes] of Object.entries(job.khungMayKhac ?? {})) {
+        if (type === machineType || !codes?.length) continue;
+        const set = otherFrames.get(type) ?? new Set<string>();
+        codes.forEach((code) => code && set.add(code));
+        otherFrames.set(type, set);
+      }
+    }
+    const otherMachineFrames = Array.from(otherFrames)
+      .filter(([, codes]) => codes.size)
+      .map(([type, codes]) => `${resp.machines?.[type] || type.toUpperCase()}: ${Array.from(codes).join(', ')}`);
     requests.push({
       // Có mùa trong mã: cùng mã hàng có lệnh hai mùa (vd. 345261 FW26 và SS27) thì là hai phiếu.
       id: buildKehoachRequestId(machineType, season ? `${KEHOACH_NO_FRAME_CODE}:${season}` : KEHOACH_NO_FRAME_CODE, ref),
@@ -1794,6 +1807,7 @@ function mapNoFrameCodeJobsToPrepRequests(resp: KhungCanChupResponse): PrepReque
       kehoachSeason: season || undefined,
       kehoachColorDays: colorDays,
       kehoachNoFrameCode: true,
+      kehoachOtherMachineFrames: otherMachineFrames.length ? otherMachineFrames : undefined,
       kehoachTechnologyCount: tlktFrames || undefined,
       type: 'SAN_XUAT',
       groupSize: 'Không có mã khung',
