@@ -58,15 +58,18 @@ Nguồn token duy nhất là khối `@theme` trong `src/index.css`. File này m�
 - `slate-*` của Tailwind chỉ dùng cho trạng thái trung tính (chưa rõ, vô hiệu hóa).
 
 ### Màu trạng thái (Named Rules)
-Chỉ bốn họ màu Tailwind, mỗi họ một nghĩa. Không thêm họ màu khác.
+Bốn họ màu trạng thái và hai họ màu loại lệnh, mỗi họ một nghĩa. Không thêm họ màu khác.
 
 | Họ màu | Nghĩa | Ví dụ |
 |---|---|---|
 | `emerald` | Xong, đã chụp, đủ khung | ô trạng thái xanh, viền KPI khi đạt |
-| `amber` | Chờ, chưa chụp, cần xem; cũng là màu nhóm **Mẫu** | khung cảnh báo, ô trạng thái cam |
+| `amber` | Chờ, chưa chụp, cần xem | khung cảnh báo, ô trạng thái cam |
 | `red` | Khẩn, quá hạn, vượt tải, lỗi, **Đột xuất** | badge "Tồn ngày trước", nút hủy |
 | `slate` | Chưa rõ, tắt, trung tính | ô xám, nút vô hiệu hóa |
+| `blue` | Loại lệnh **SX** (sản xuất) | nhãn "SX", cột tải Sản xuất |
+| `violet` | Loại lệnh **Mẫu** | nhãn "Mẫu", cột tải Mẫu |
 
+- Màu SX/Mẫu luôn lấy từ `WORK_TYPE_TONE` trong `src/components/StatusTile.tsx`; không dùng `blue`/`violet` cho việc khác, để không nhầm với loại lệnh.
 - Ô trạng thái nhỏ luôn lấy màu từ `STATUS_TILE_TONE` trong `src/components/StatusTile.tsx`, không viết lại.
 - Chữ trên nền màu dùng sắc đậm cùng họ (`text-amber-950` trên `bg-amber-50`), không dùng xám.
 - Nền đặc (`bg-red-600`, `bg-emerald-700`) chỉ đi với chữ trắng.

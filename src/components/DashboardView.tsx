@@ -1,3 +1,4 @@
+import { WORK_TYPE_TONE } from './StatusTile';
 import { KehoachWeekByMachine } from './KehoachWeekByMachine';
 import { countStyles, getInspectionWeekRange, getOpenShootKeys, getWeekPlannedStyles, inInspectionScope, isUnchecked, isWaitingRequest, styleKey } from '../utils/demandScope';
 import React, { useCallback, useState } from 'react';
@@ -495,12 +496,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const workTypeBreakdown = [
     {
       label: 'Sản xuất',
-      dotClass: 'bg-ink-accent',
+      dotClass: WORK_TYPE_TONE.SAN_XUAT.dot,
       items: activeRequests.filter((r) => r.type === 'SAN_XUAT'),
     },
     {
       label: 'Hàng mẫu',
-      dotClass: 'bg-amber-500',
+      dotClass: WORK_TYPE_TONE.MAU.dot,
       items: activeRequests.filter((r) => r.type === 'MAU'),
     },
     {
@@ -721,10 +722,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             </div>
             <div className="flex flex-wrap items-center gap-3.5 text-xs font-medium text-slate-700">
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 bg-ink-accent" /> Sản xuất
+                <span className={`h-2.5 w-2.5 ${WORK_TYPE_TONE.SAN_XUAT.dot}`} /> Sản xuất
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 bg-amber-500" /> Mẫu
+                <span className={`h-2.5 w-2.5 ${WORK_TYPE_TONE.MAU.dot}`} /> Mẫu
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 bg-red-600" /> Đột xuất

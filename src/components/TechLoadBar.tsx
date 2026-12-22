@@ -1,3 +1,4 @@
+import { WORK_TYPE_TONE } from './StatusTile';
 import React, { useRef, useState } from 'react';
 
 /**
@@ -80,8 +81,8 @@ export const TechLoadBar: React.FC<TechLoadBarProps> = ({
     const fillRatio = Math.max(0, Math.min(1, (totalEnd - segStart) / 10));
     const segMid = segStart + Math.min(5, Math.max(0.5, totalEnd - segStart));
 
-    let topClass = 'bg-[#4a4f57]';
-    let bottomClass = 'bg-ink-charcoal';
+    let topClass: string = WORK_TYPE_TONE.SAN_XUAT.barTop;
+    let bottomClass: string = WORK_TYPE_TONE.SAN_XUAT.barBottom;
 
     if (isOverloadZone) {
       topClass = 'bg-red-500';
@@ -90,8 +91,8 @@ export const TechLoadBar: React.FC<TechLoadBarProps> = ({
       topClass = 'bg-red-500';
       bottomClass = 'bg-red-700';
     } else if (segMid > sxEnd) {
-      topClass = 'bg-amber-400';
-      bottomClass = 'bg-amber-600';
+      topClass = WORK_TYPE_TONE.MAU.barTop;
+      bottomClass = WORK_TYPE_TONE.MAU.barBottom;
     }
 
     return (
@@ -187,7 +188,7 @@ export const TechLoadBar: React.FC<TechLoadBarProps> = ({
           <div className="space-y-1.5 tabular-nums">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 font-sans text-slate-300">
-                <span className="h-2 w-2 bg-ink-accent" /> Sản xuất
+                <span className={`h-2 w-2 ${WORK_TYPE_TONE.SAN_XUAT.barTop}`} /> Sản xuất
               </span>
               <span className="font-semibold text-white">
                 {sanXuat} khung <span className="text-slate-400">({sxPct}%)</span>
@@ -196,9 +197,9 @@ export const TechLoadBar: React.FC<TechLoadBarProps> = ({
 
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 font-sans text-slate-300">
-                <span className="h-2 w-2 bg-amber-400" /> Mẫu
+                <span className={`h-2 w-2 ${WORK_TYPE_TONE.MAU.barTop}`} /> Mẫu
                 {sampleCap !== undefined && mau > sampleCap && (
-                  <span className="text-xs font-medium text-amber-400">(vượt {sampleCap})</span>
+                  <span className="text-xs font-medium text-violet-300">(vượt {sampleCap})</span>
                 )}
               </span>
               <span className="font-semibold text-white">
