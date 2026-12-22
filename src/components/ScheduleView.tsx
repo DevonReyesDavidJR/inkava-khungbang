@@ -1316,7 +1316,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       {/* VIEW 2: SCHEDULE BY DAY / FULL WEEK (1 WEEK T2-T7) */}
       {(!canManageSchedule || viewMode === 'BY_DAY') && (
         <div className="space-y-3">
-          {/* Một thanh ngày chung với Việc tuần này và Kiểm kho khung */}
+          {/* Một thanh ngày chung với Kiểm kho khung */}
           <DayStrip
             label="Chọn ngày chụp"
             selected={selectedDay}

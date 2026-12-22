@@ -35,7 +35,7 @@ const TONE = {
 };
 
 /**
- * Thanh chọn ngày dùng chung cho Việc tuần này, Kiểm kho khung và Kế hoạch chụp.
+ * Thanh chọn ngày dùng chung cho Kiểm kho khung và Kế hoạch chụp.
  * Màn nhỏ cuộn ngang; từ sm mỗi ngày một cột bằng nhau.
  */
 export function DayStrip({ items, selected, onSelect, label }: {

@@ -155,6 +155,6 @@ export const isUnchecked = (d: DemandOrder, openShootKeys?: Set<string>) =>
 export const isWaitingRequest = (r: PrepRequest) =>
   r.status === 'CHO_XEP' && !r.orderCancelled && !r.id.startsWith('KCC-REQ:');
 
-/** Phiếu khẩn còn mở: một định nghĩa cho menu, Tổng quan và Việc tuần này. */
+/** Phiếu khẩn còn mở: một định nghĩa cho menu, Tổng quan và Kế hoạch chụp. */
 export const isOpenUrgentRequest = (r: PrepRequest) =>
   !!r.urgent && !r.orderCancelled && (isWaitingRequest(r) || r.status === 'DA_XEP');

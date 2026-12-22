@@ -16,7 +16,7 @@ import { useFocusTrap } from '../motion/motionTokens';
 import { getPermissions } from '../auth/permissions';
 import { FeatureIcon } from './FeatureIcon';
 
-export type NavTab = 'dashboard' | 'week' | 'inspection' | 'warehouse' | 'schedule' | 'disposal' | 'reports' | 'api' | 'accounts';
+export type NavTab = 'dashboard' | 'inspection' | 'warehouse' | 'schedule' | 'disposal' | 'reports' | 'api' | 'accounts';
 
 interface LayoutProps {
   activeTab: NavTab;
@@ -127,12 +127,6 @@ export const Layout: React.FC<LayoutProps> = ({
       id: 'dashboard',
       label: 'Tổng quan',
       mobileLabel: 'Tổng quan',
-      group: 'core',
-    },
-    {
-      id: 'week',
-      label: 'Việc tuần này',
-      mobileLabel: 'Tuần này',
       group: 'core',
     },
     {

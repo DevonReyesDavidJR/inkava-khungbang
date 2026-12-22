@@ -96,7 +96,7 @@ export async function lookupScreenRoomPlan(ref: string, signal?: AbortSignal): P
   return { ...plan, rows: plan.rows.filter((row) => keys.has(refKey(row.ref))) };
 }
 
-/** Tra nhiều mã một lần (màn Việc tuần này). */
+/** Tra nhiều mã một lần. */
 export async function lookupScreenRoomPlans(refs: string[], signal?: AbortSignal): Promise<ScreenRoomPlanLookup> {
   const unique = Array.from(new Set(refs.map(refKey))).filter(Boolean);
   if (isServerApiMode()) {

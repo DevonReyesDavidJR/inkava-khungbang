@@ -405,4 +405,18 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(initialScheduleDay('2026-11-01', week, '2026-12-22'), '2026-12-22'); // ngày lạ thì về hôm nay
 }
 
+// 18. Bỏ tab Việc tuần này: quyền cũ có 'week' chuyển thành 'schedule'.
+{
+  const { resolvePermissions, getPermissions, NAV_TABS } = await import('../src/auth/permissions');
+  assert.ok(!(NAV_TABS as string[]).includes('week'));
+  const onlyWeek = resolvePermissions('CANH_KHUNG_LEAD', { baseRev: 3, allowedTabs: ['week'] } as any);
+  assert.deepEqual(onlyWeek.allowedTabs, ['schedule']);
+  assert.equal(onlyWeek.defaultTab, 'schedule');
+  const both = resolvePermissions('PLANNER', { baseRev: 3, allowedTabs: ['dashboard', 'week', 'schedule'] } as any);
+  assert.deepEqual(both.allowedTabs, ['dashboard', 'schedule']); // không trùng 'schedule'
+  const veryOld = resolvePermissions('PLANNER', { allowedTabs: ['dashboard'] } as any); // trước rev 2: chưa có tab tuần
+  assert.deepEqual(veryOld.allowedTabs, ['dashboard', 'schedule']);
+  assert.equal(getPermissions('CANH_KHUNG_LEAD').defaultTab, 'schedule');
+}
+
 console.log('check-kehoach: OK');

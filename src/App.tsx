@@ -10,9 +10,6 @@ import { getPermissions, NAV_TABS } from './auth/permissions';
 import { AutoSampleSync } from './components/AutoSampleSync';
 import { AutoScreenRoomTick } from './components/AutoScreenRoomTick';
 
-const WeekWorkView = lazy(() =>
-  import('./components/WeekWorkView').then((m) => ({ default: m.WeekWorkView }))
-);
 const InspectionView = lazy(() =>
   import('./components/InspectionView').then((m) => ({ default: m.InspectionView }))
 );
@@ -33,7 +30,8 @@ const AccountsView = lazy(() =>
 );
 
 function getTabFromHash(): NavTab {
-  const hash = window.location.hash.replace('#', '') as NavTab;
+  const raw = window.location.hash.replace('#', '');
+  const hash = (raw === 'week' ? 'schedule' : raw) as NavTab; // Việc tuần này đã gộp vào Kế hoạch chụp
   return NAV_TABS.includes(hash) ? hash : 'dashboard';
 }
 
@@ -136,9 +134,6 @@ const AppContent: React.FC = () => {
                   if (perms.canCreateAdHoc) setAdHocOpen(true);
                 }}
               />
-            )}
-            {activeTab === 'week' && perms.allowedTabs.includes('week') && (
-              <WeekWorkView onNavigate={(tab) => handleNavigate(tab)} />
             )}
             {activeTab === 'inspection' && perms.allowedTabs.includes('inspection') && <InspectionView />}
             {/* Kho chứa khung nay là tab của Kiểm kho khung; link #warehouse cũ mở thẳng tab đó. */}
