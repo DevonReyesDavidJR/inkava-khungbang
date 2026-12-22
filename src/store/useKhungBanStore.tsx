@@ -830,7 +830,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               completedFrameIndices: Array.from({ length: r.framesCount }, (_, i) => i),
               partialNote: undefined,
               completedAt: confirmedMatch.completedAt ?? nowFullStr(),
-              completedBy: `${confirmedMatch.completedBy ?? 'Phòng bản'} (Dùng chung bộ khung ${confirmedMatch.styleCode})`,
+              completedBy: `${confirmedMatch.completedBy ?? 'Phòng Bảng'} (dùng chung bộ khung ${confirmedMatch.styleCode})`,
             };
           });
 
