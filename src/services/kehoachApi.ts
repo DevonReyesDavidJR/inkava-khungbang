@@ -1642,7 +1642,7 @@ export function mapKhungCanChupToPrepRequests(resp: KhungCanChupResponse): {
         kehoachLate: isBacklog || undefined,
         note: `${sourceTag} · ${refJobs.length || item.jobCount} lệnh in${unknownButScheduled ? ` · API: ${item.chupKhung?.label || 'Không rõ trạng thái chụp'}` : ''}${sharedRefs.length ? ` · Chung khung: ${sharedRefs.join(', ')}` : ''}${item.note ? ` · ${item.note}` : ''}`,
         status: 'CHO_XEP',
-        createdBy: 'API Kế hoạch (Tự động)',
+        createdBy: 'API Kế hoạch (tự động)',
         createdAt: resp.asOf?.datasetAsOf || todayIso,
         artworkLocked: true,
       });
@@ -1822,7 +1822,7 @@ function mapNoFrameCodeJobsToPrepRequests(resp: KhungCanChupResponse): PrepReque
       kehoachLate: late || undefined,
       note: `${isChot ? 'Bản Chốt' : 'Lịch'} · ${jobs.length} lệnh in · API: lệnh chưa có mã khung, cần Kế hoạch bổ sung`,
       status: 'CHO_XEP',
-      createdBy: 'API Kế hoạch (Tự động)',
+      createdBy: 'API Kế hoạch (tự động)',
       createdAt: resp.asOf?.datasetAsOf || todayIso,
       artworkLocked: true,
     });
@@ -1895,7 +1895,7 @@ export async function fetchKhungByRef(
     });
     if (res.status === 401 || res.status === 403) {
       throw new Error(
-        `API từ chối truy cập (HTTP ${res.status}). Admin vui lòng kiểm tra Khóa API Kế Hoạch trên server (mục Kết nối API).`
+        `API từ chối truy cập (HTTP ${res.status}). Admin vui lòng kiểm tra khóa API Kế hoạch trên server (mục Kết nối API).`
       );
     }
     if (res.status === 429) {

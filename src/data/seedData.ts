@@ -257,9 +257,9 @@ export const ROLES: Record<UserRole, RoleMeta> = {
   },
   SAMPLE_TEAM: {
     id: 'SAMPLE_TEAM',
-    label: 'Phòng mẫu / Phát triển mẫu',
-    shortLabel: 'Phòng mẫu',
-    userName: 'Phòng mẫu',
+    label: 'Phòng Mẫu / Phát Triển Mẫu',
+    shortLabel: 'Phòng Mẫu',
+    userName: 'Phòng Mẫu',
     department: 'Phòng Mẫu',
     permissionsSummary: 'Theo dõi tiến độ khung mẫu và báo yêu cầu đột xuất',
   },

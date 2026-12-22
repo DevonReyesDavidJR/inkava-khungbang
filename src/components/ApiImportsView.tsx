@@ -49,7 +49,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
     e.preventDefault();
     const cleaned = draftKey.trim();
     if (!cleaned) {
-      setFeedback({ error: true, message: 'Vui lòng nhập khóa API Kế Hoạch mới để lưu lên server.' });
+      setFeedback({ error: true, message: 'Vui lòng nhập khóa API Kế hoạch mới để lưu lên server.' });
       return;
     }
     setSaving(true);
@@ -64,7 +64,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
     setDraftKey('');
     setShowKey(false);
     setFeedback({
-      message: `Đã lưu an toàn khóa API Kế Hoạch trên server (${res.status.maskedKey} · ${headerMode}). Khóa không hiển thị trên trình duyệt.`,
+      message: `Đã lưu an toàn khóa API Kế hoạch trên server (${res.status.maskedKey} · ${headerMode}). Khóa không hiển thị trên trình duyệt.`,
     });
     onKeySavedForKehoach();
   };
@@ -80,7 +80,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
     }
     setStatus(res.status);
     setDraftKey('');
-    setFeedback({ message: 'Đã gỡ khóa API Kế Hoạch lưu trong CSDL server.' });
+    setFeedback({ message: 'Đã gỡ khóa API Kế hoạch lưu trong CSDL server.' });
   };
 
   return (
@@ -91,7 +91,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
             <Key size={18} weight="bold" aria-hidden="true" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-ink-charcoal">Khóa API Kế Hoạch (Bảo mật phía server)</h2>
+            <h2 className="text-lg font-semibold text-ink-charcoal">Khóa API Kế hoạch (bảo mật phía server)</h2>
             <p className="text-xs text-ink-muted">
               Khóa được lưu và gắn trực tiếp trên server (không nhúng vào JS trình duyệt, không lưu localStorage).
             </p>
@@ -114,7 +114,7 @@ function ApiKeyManagerSection({ onKeySavedForKehoach }: { onKeySavedForKehoach: 
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[1fr_210px]">
           <div>
             <label htmlFor="api-key-input" className="mb-1 block text-xs font-medium text-ink-charcoal">
-              Nhập khóa API Key mới (Kế Hoạch)
+              Nhập khóa API Key mới (Kế hoạch)
             </label>
             <div className="relative flex items-center">
               <input
@@ -575,7 +575,7 @@ export function ApiImportsView() {
         />
       </section>
 
-      <SampleFileImport title="Phát Triển Mẫu (Chỉ đọc từ file SharePoint)">
+      <SampleFileImport title="Phát Triển Mẫu (chỉ đọc từ file SharePoint)">
         {({ onSaveLink, onSyncNow, syncing }) => (
           <SharePointLinkInput
             source="phat-trien-mau"

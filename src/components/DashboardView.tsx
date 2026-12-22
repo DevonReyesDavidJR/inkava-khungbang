@@ -274,13 +274,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             detailKey: 'unchecked' as const,
             meta:
               weeklyUncheckedStyleCount > 0 ? (
-                <span className="font-semibold text-amber-900">Sắp xếp đi kiểm để báo phòng bảng</span>
+                <span className="font-semibold text-amber-900">Sắp xếp đi kiểm để báo Phòng Bảng</span>
               ) : (
                 <span className="text-emerald-800">Đã kiểm đủ mã tuần này</span>
               ),
           },
           {
-            label: 'Đã báo phòng bảng',
+            label: 'Đã báo Phòng Bảng',
             tab: 'schedule' as const,
             value: sxActiveRequests.length,
             unit: `(${sxActiveRequests.reduce((s, r) => s + r.framesCount, 0)} khung)`,
@@ -301,7 +301,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             unit: 'nhóm size',
             meta:
               awaitingFinalConfirmItems.length > 0 ? (
-                <span className="font-semibold text-ink-accent">Phòng bảng báo xong - chờ SX kiểm lại</span>
+                <span className="font-semibold text-ink-accent">Phòng Bảng báo xong - chờ SX kiểm lại</span>
               ) : (
                 <span className="text-ink-muted">Chưa có bộ khung chờ nhận</span>
               ),

@@ -66,7 +66,7 @@ export function ShotsNotInPlan({ day, requests, schedule }: { day: string; reque
                       className="inline-flex items-center gap-1 rounded-lg bg-ink-well px-1.5 py-0.5 text-xs font-medium text-ink-muted ring-1 ring-ink-border"
                       title="Mã có lịch in tuần này nhưng API Kế hoạch đã báo đủ khung: dòng xanh này là chụp thêm, hỗ trợ hoặc chụp lại."
                     >
-                      <Copy size={11} weight="bold" aria-hidden="true" /> Chụp thêm · kế hoạch đã báo đủ khung
+                      <Copy size={11} weight="bold" aria-hidden="true" /> Chụp thêm · Kế hoạch đã báo đủ khung
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-900 ring-1 ring-amber-200">
