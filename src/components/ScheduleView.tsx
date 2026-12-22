@@ -32,6 +32,7 @@ import { FeatureIcon } from './FeatureIcon';
 import { PageHeader } from './PageHeader';
 import { WorkIncidentStrip } from './WorkIncidentStrip';
 import { workIncidents } from '../utils/workIncidents';
+import { initialScheduleDay } from '../utils/scheduleDay';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
@@ -104,9 +105,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const [showBacklog, setShowBacklog] = useState(false);
   const [selectedDay, setSelectedDay] = useState<string>(() => {
     const paramDay = new URLSearchParams(window.location.search).get('day');
-    if (paramDay === 'WEEK') return 'WEEK';
-    if (paramDay && days.some((d) => d.date === paramDay)) return paramDay;
-    return 'WEEK';
+    return initialScheduleDay(paramDay, days.map((d) => d.date), TODAY);
   });
   const [typeFilter, setTypeFilter] = useState<'ALL' | WorkOrderType>(() => {
     const t = new URLSearchParams(window.location.search).get('type');

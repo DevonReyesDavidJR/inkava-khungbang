@@ -394,4 +394,15 @@ const item = (o: Record<string, unknown>) => ({
   assert.deepEqual(out.map((b) => b.tab), ['schedule', 'schedule', 'disposal']);
 }
 
+// 17. Ngày mở mặc định của Kế hoạch chụp.
+{
+  const { initialScheduleDay } = await import('../src/utils/scheduleDay');
+  const week = ['2026-12-21', '2026-12-22', '2026-12-23'];
+  assert.equal(initialScheduleDay(null, week, '2026-12-22'), '2026-12-22');
+  assert.equal(initialScheduleDay(null, week, '2026-12-27'), 'WEEK'); // hôm nay không có trên dải
+  assert.equal(initialScheduleDay('WEEK', week, '2026-12-22'), 'WEEK');
+  assert.equal(initialScheduleDay('2026-12-23', week, '2026-12-22'), '2026-12-23');
+  assert.equal(initialScheduleDay('2026-11-01', week, '2026-12-22'), '2026-12-22'); // ngày lạ thì về hôm nay
+}
+
 console.log('check-kehoach: OK');
