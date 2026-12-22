@@ -520,7 +520,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         aria-label={`Chỉ số theo dõi - ${ROLES[currentRole].shortLabel}`}
         className={`grid grid-cols-2 gap-3 sm:gap-4 ${kpiCards.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-4'}`}
       >
-        {kpiCards.map((card) => {
+        {kpiCards.map((card, i) => {
           const body = (
             <>
               <div className="text-xs font-medium text-ink-muted">{card.label}</div>
@@ -533,7 +533,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               <div className="text-xs break-words">{card.meta}</div>
             </>
           );
-          const cls = `ink-kpi-card flex min-w-0 min-h-[104px] flex-col justify-between rounded-xl border border-ink-border bg-white p-4 shadow-2xs`;
+          // Số ô lẻ: ô cuối trên điện thoại chiếm cả hàng, không để trống nửa hàng.
+          const span = kpiCards.length % 2 === 1 && i === kpiCards.length - 1 ? 'col-span-2 sm:col-span-1' : '';
+          const cls = `${span} ink-kpi-card flex min-w-0 min-h-[104px] flex-col justify-between rounded-xl border border-ink-border bg-white p-4 shadow-2xs`;
           if (card.tab) {
             const tab = card.tab;
             return (

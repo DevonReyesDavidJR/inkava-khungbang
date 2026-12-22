@@ -431,11 +431,11 @@ export const AccountsView: React.FC = () => {
         </div>
 
         <div className="hidden overflow-x-auto md:block">
-          <table className="w-full border-collapse text-left text-sm">
+          <table className="w-full min-w-[1040px] border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-ink-border bg-ink-paper text-xs font-medium text-slate-700">
                 <th className="px-4 py-3 whitespace-nowrap">Mã nhân viên</th>
-                <th className="px-4 py-3">Chức danh &amp; Bộ phận</th>
+                <th className="min-w-[200px] px-4 py-3">Chức danh &amp; Bộ phận</th>
                 <th className="px-4 py-3 whitespace-nowrap">Nhóm quyền</th>
                 <th className="px-4 py-3 whitespace-nowrap">Trạng thái</th>
                 <th className="px-4 py-3 whitespace-nowrap">Đăng nhập gần nhất</th>

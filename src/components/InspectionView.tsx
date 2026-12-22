@@ -476,13 +476,13 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
   return (
     <div className="w-full min-w-0 max-w-full space-y-5 overflow-x-hidden">
       <PageHeader icon="inspection" title="Kiểm kho khung" meta={`Lịch sản xuất tuần ${formatVnDateFull(weekStart)} – ${formatVnDateFull(weekEnd)}`}>
-        <div role="tablist" aria-label="Phân mục kiểm kho" className="grid grid-cols-2 gap-1 rounded-[10px] bg-ink-well p-1 sm:inline-flex">
+        <div role="tablist" aria-label="Phân mục kiểm kho" className={`grid ${canSeeStore ? 'grid-cols-3' : 'grid-cols-2'} w-full gap-1 rounded-[10px] bg-ink-well p-1 sm:inline-flex sm:w-auto`}>
           <button
             type="button"
             role="tab"
             aria-selected={inspectionTab === 'FRAMES'}
             onClick={() => setInspectionTab('FRAMES')}
-            className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[6px] px-3 py-1 text-xs font-medium transition-colors ${
+            className={`inline-flex min-h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 py-1 text-xs font-medium transition-colors sm:px-3 ${
               inspectionTab === 'FRAMES' ? 'bg-white text-ink-accent shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
             }`}
           >
@@ -498,7 +498,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
             role="tab"
             aria-selected={inspectionTab === 'RAP'}
             onClick={() => setInspectionTab('RAP')}
-            className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[6px] px-3 py-1 text-xs font-medium transition-colors ${
+            className={`inline-flex min-h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 py-1 text-xs font-medium transition-colors sm:px-3 ${
               inspectionTab === 'RAP' ? 'bg-white text-ink-accent shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
             }`}
           >
@@ -515,7 +515,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
               role="tab"
               aria-selected={inspectionTab === 'STORE'}
               onClick={() => setInspectionTab('STORE')}
-              className={`col-span-2 inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[6px] px-3 py-1 text-xs font-medium transition-colors sm:col-span-1 ${
+              className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[6px] px-2 py-1 text-xs font-medium transition-colors sm:px-3 ${
                 inspectionTab === 'STORE' ? 'bg-white text-ink-accent shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
               }`}
             >
@@ -549,8 +549,8 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
       {inspectionTab === 'STORE' ? <FrameWarehouseView /> : (<>
       {/* Search + Filters + Weekly Strip + Machine Tech Pills */}
       <div className="space-y-3 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div className="relative flex-1 max-w-md">
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+          <div className="relative min-w-64 flex-1 max-w-md">
             <label htmlFor="inspection-search" className="sr-only">
               Tìm mã hàng, khách hàng hoặc máy in
             </label>

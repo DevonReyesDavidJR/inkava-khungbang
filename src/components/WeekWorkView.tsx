@@ -358,7 +358,7 @@ export function WeekWorkView({ onNavigate }: Props) {
           )}
         </PageHeader>
 
-        <nav aria-label="Tải việc theo ngày" className="rounded-xl border border-ink-border bg-white p-3 sm:p-4">
+        <nav aria-label="Tải việc theo ngày" className="rounded-xl border border-ink-border bg-white p-4">
           <DayStrip
             label="Các ngày trong tuần"
             selected={null}

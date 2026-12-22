@@ -352,12 +352,12 @@ export const ReportsView: React.FC = () => {
         </div>
 
         <div className="hidden overflow-x-auto md:block">
-          <table className="w-full border-collapse text-left text-sm">
+          <table className="w-full min-w-[1120px] border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-ink-border bg-ink-paper text-xs font-medium text-slate-700">
                 <th className="px-4 py-3 whitespace-nowrap">Thời điểm</th>
                 <th className="px-4 py-3 whitespace-nowrap">Người thực hiện</th>
-                <th className="px-4 py-3">Hành động</th>
+                <th className="min-w-[140px] px-4 py-3">Hành động</th>
                 <th className="px-4 py-3 whitespace-nowrap">Đối tượng</th>
                 <th className="min-w-[280px] px-4 py-3">Chi tiết</th>
               </tr>
@@ -371,7 +371,7 @@ export const ReportsView: React.FC = () => {
                     <div className="text-xs text-ink-muted">{ROLES[log.role].shortLabel}</div>
                   </td>
                   <td className="px-4 py-3 align-middle font-semibold text-ink-accent">{log.action}</td>
-                  <td className="max-w-[220px] px-4 py-3 align-middle tabular-nums font-semibold text-ink-charcoal">{log.entity}</td>
+                  <td className="w-[240px] min-w-[240px] break-all px-4 py-3 align-middle tabular-nums font-semibold text-ink-charcoal">{log.entity}</td>
                   <td className="px-4 py-3 align-middle text-slate-700">{log.detail}</td>
                 </tr>
               ))}
