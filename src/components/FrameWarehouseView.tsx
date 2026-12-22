@@ -4,7 +4,6 @@ import { useKhungBan } from '../store/useKhungBanStore';
 import { formatVnDateFull } from '../data/seedData';
 import { FRAME_WAREHOUSE_MONTHS, frameWarehouseCutoff, pruneFrameWarehouse, stampIsoDate, styleKey } from '../utils/demandScope';
 import type { VerifiedFrameRecord } from '../types/khungban';
-import { PageHeader } from './PageHeader';
 import { MachineFilterBar } from './MachineFilterBar';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { StatusTile } from './StatusTile';
@@ -23,6 +22,7 @@ const shortDate = (stamp: string) => {
 };
 
 /** Kho chứa khung: bộ khung đã chụp từ 01/12/2026, giữ 6 tháng gần nhất; mỗi mã một dòng, nhấn để xem từng khung. */
+/** Kho chứa khung: hiện là một tab của trang Kiểm kho khung. */
 export const FrameWarehouseView: React.FC = () => {
   const { verifiedFrames } = useKhungBan();
   const [search, setSearch] = useState('');
@@ -68,12 +68,10 @@ export const FrameWarehouseView: React.FC = () => {
   const styleTotal = new Set(shot.map((v) => styleKey(v.styleCode))).size;
 
   return (
-    <div className="w-full min-w-0 max-w-full space-y-5 overflow-x-hidden">
-      <PageHeader
-        icon="warehouse"
-        title="Kho chứa khung"
-        meta={`${styleTotal} mã · ${shot.length} bộ khung đã chụp · từ ${formatVnDateFull(frameWarehouseCutoff())}, lưu ${FRAME_WAREHOUSE_MONTHS} tháng`}
-      />
+    <div className="w-full min-w-0 max-w-full space-y-3 overflow-x-hidden">
+      <p className="px-1 text-xs text-ink-muted">
+        {`${styleTotal} mã · ${shot.length} bộ khung đã chụp · từ ${formatVnDateFull(frameWarehouseCutoff())}, lưu ${FRAME_WAREHOUSE_MONTHS} tháng`}
+      </p>
 
       <div className="space-y-3 rounded-xl border border-ink-border bg-white p-3.5 shadow-2xs">
         <div className="relative max-w-md">

@@ -17,7 +17,7 @@ import { PageHeader } from './PageHeader';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { TodayShootSuggestions } from './TodayShootSuggestions';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
-import type { DisposalRequest, PrepRequest } from '../types/khungban';
+import type { PrepRequest } from '../types/khungban';
 
 interface DashboardViewProps {
   onNavigate: (tab: string) => void;
@@ -32,6 +32,8 @@ interface KpiCardItem {
   accentClass: string;
   /** Bấm vào thẻ để xem chi tiết từng mã. */
   detailKey?: 'week' | 'unchecked';
+  /** Bấm vào thẻ để mở trang làm việc tương ứng. */
+  tab?: 'schedule' | 'disposal' | 'inspection';
 }
 
 
@@ -53,14 +55,6 @@ function getPrepStatusLabel(req: PrepRequest): { label: string; badgeClass: stri
     };
   }
   return { label: 'Chờ xếp lịch', badgeClass: 'bg-slate-100 text-slate-800' };
-}
-
-function getDisposalStatusLabel(d: DisposalRequest): string {
-  if (d.status === 'CHO_DUYET_NG') return 'Chờ TT căng khung';
-  if (d.status === 'CHO_DUYET_OK') return 'Chờ Kế hoạch (3T)';
-  if (d.status === 'DA_DUYET_CHO_HUY') return 'Chờ gỡ bản thu hồi';
-  if (d.status === 'DA_HUY') return 'Đã gỡ bản';
-  return 'Giữ khung';
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
@@ -87,10 +81,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     shortageAlerts,
     demands,
     settings,
-    importSourceUrls,
     updateSettings,
     toggleDayOvertime,
-    scheduleRequest,
     kehoachAssignments,
     realtimeSync,
   } = useKhungBan();
@@ -135,8 +127,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     (d) => d.status === 'CHO_DUYET_NG' || d.status === 'CHO_DUYET_OK' || d.status === 'DA_DUYET_CHO_HUY'
   );
   const openShortageAlerts = shortageAlerts.filter((a) => a.status === 'OPEN');
-  const canhKhungDisposals = [...awaitingStripDisposals, ...pendingOkDisposals, ...pendingNgDisposals];
-  const sxDisposals = [...awaitingStripDisposals, ...pendingNgDisposals.filter((d) => d.requestedRole === 'SX_LEAD')];
 
   // Demands & SX readiness (T2 - CN weekly plan)
   const allActiveDemands = demands.filter((d) => !d.orderCancelled);
@@ -203,14 +193,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const completionPct =
     activeRequests.length > 0 ? Math.round((doneRequests.length / activeRequests.length) * 100) : 0;
 
-  // Admin API source status
-  const apiSources = [
-    { key: 'ke-hoach' as const, label: 'Kế Hoạch', url: importSourceUrls?.['ke-hoach'] ?? '' },
-    { key: 'phong-bang' as const, label: 'Phòng Bảng', url: importSourceUrls?.['phong-bang'] ?? '' },
-    { key: 'phat-trien-mau' as const, label: 'Phát Triển Mẫu', url: importSourceUrls?.['phat-trien-mau'] ?? '' },
-  ];
-  const configuredApiCount = apiSources.filter((s) => Boolean(s.url.trim())).length;
-
   const showCapacityLedger =
     currentRole === 'MANAGER' ||
     currentRole === 'ADMIN';
@@ -224,6 +206,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         return [
           {
             label: 'Tiến trình chụp hôm nay',
+            tab: 'schedule' as const,
             value: `${todayProgressPct}%`,
             unit: `${todayDoneFrames}/${todayPlannedFrames} khung`,
             meta: (
@@ -235,6 +218,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           },
           {
             label: 'Khung gấp từ sản xuất',
+            tab: 'schedule' as const,
             value: openUrgentRequests.length,
             unit: `đơn (${openUrgentRequests.reduce((s, r) => s + r.framesCount, 0)} khung)`,
             meta:
@@ -250,6 +234,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           },
           {
             label: 'Chờ Kế hoạch duyệt hủy',
+            tab: 'disposal' as const,
             value: pendingOkDisposals.length,
             unit: 'phiếu',
             meta: (
@@ -261,6 +246,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           },
           {
             label: 'Đã duyệt - chờ gỡ bản',
+            tab: 'disposal' as const,
             value: awaitingStripDisposals.length,
             unit: `phiếu (đã gỡ ${completedDisposals.length})`,
             meta: (
@@ -301,6 +287,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           },
           {
             label: 'Đã báo phòng bảng',
+            tab: 'schedule' as const,
             value: sxActiveRequests.length,
             unit: `(${sxActiveRequests.reduce((s, r) => s + r.framesCount, 0)} khung)`,
             meta:
@@ -316,6 +303,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           },
           {
             label: 'Chờ xác nhận đủ khung',
+            tab: 'inspection' as const,
             value: awaitingFinalConfirmItems.length,
             unit: 'nhóm size',
             meta:
@@ -332,6 +320,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         return [
           {
             label: 'Cần chụp hôm nay',
+            tab: 'schedule' as const,
             value: todayPlannedFrames,
             unit: `khung (${todayStyleCount} mã)`,
             meta: (
@@ -343,6 +332,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           },
           {
             label: 'Tiến độ hôm nay',
+            tab: 'schedule' as const,
             value: `${todayProgressPct}%`,
             unit: `${todayDoneFrames}/${todayPlannedFrames}`,
             meta: (
@@ -354,6 +344,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           },
           {
             label: 'Còn lại hôm nay',
+            tab: 'schedule' as const,
             value: todayRemainingFrames,
             unit: 'khung',
             meta: (
@@ -365,6 +356,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           },
           {
             label: 'Chờ duyệt hủy OK (3T)',
+            tab: 'disposal' as const,
             value: pendingOkDisposals.length,
             unit: 'phiếu',
             meta:
@@ -425,6 +417,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         return [
           {
             label: 'Hiệu suất tải hôm nay',
+            tab: 'schedule' as const,
             value: `${todaySummary?.utilizationPct ?? 0}%`,
             unit: `${todaySummary?.total ?? 0}/${todaySummary?.capacity ?? 50}`,
             meta: (
@@ -436,6 +429,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           },
           {
             label: 'Ngày quá tải (5 ngày)',
+            tab: 'schedule' as const,
             value: overloadDays.length,
             unit: '/ 5 ngày',
             meta:
@@ -450,6 +444,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           },
           {
             label: 'Đột xuất / Khẩn đang mở',
+            tab: 'schedule' as const,
             value: openUrgentRequests.length,
             unit: 'đơn',
             meta:
@@ -480,18 +475,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       default:
         return [
           {
-            label: 'Nguồn API đã kết nối',
-            value: `${configuredApiCount}/3`,
-            unit: 'nguồn',
-            meta: (
-              <span className="text-ink-muted">
-                Kế Hoạch · Phòng Bảng · Phát Triển Mẫu
-              </span>
-            ),
-            accentClass: configuredApiCount > 0 ? 'border-t-ink-cobalt' : 'border-t-amber-500',
-          },
-          {
             label: 'Dữ liệu đang vận hành',
+            tab: 'inspection' as const,
             value: activeDemands.length,
             unit: `mã · ${activeRequests.length} YC`,
             meta: (
@@ -503,6 +488,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           },
           {
             label: 'Tải hôm nay & Quá tải',
+            tab: 'schedule' as const,
             value: `${todaySummary?.utilizationPct ?? 0}%`,
             unit: `${todaySummary?.total ?? 0}/${todaySummary?.capacity ?? 50}`,
             meta:
@@ -515,6 +501,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           },
           {
             label: 'Hủy khung mở',
+            tab: 'disposal' as const,
             value: pendingDisposals.length,
             unit: 'phiếu',
             meta: (
@@ -553,7 +540,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       {/* Role-Specific KPI Cards - Clean Airy Minimalist Grid */}
       <section
         aria-label={`Chỉ số theo dõi - ${ROLES[currentRole].shortLabel}`}
-        className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4"
+        className={`grid grid-cols-2 gap-3 sm:gap-4 ${kpiCards.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-4'}`}
       >
         {kpiCards.map((card) => {
           const body = (
@@ -569,6 +556,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             </>
           );
           const cls = `ink-kpi-card flex min-w-0 min-h-[104px] flex-col justify-between rounded-xl border border-ink-border border-t-[3px] bg-white p-3.5 sm:p-4 shadow-2xs ${card.accentClass}`;
+          if (card.tab) {
+            const tab = card.tab;
+            return (
+              <button
+                key={card.label}
+                type="button"
+                onClick={() => onNavigate(tab)}
+                className={`${cls} text-left transition-colors hover:bg-ink-paper focus-visible:outline-2 focus-visible:outline-ink-cobalt`}
+              >
+                {body}
+              </button>
+            );
+          }
           if (!card.detailKey) return <div key={card.label} className={cls}>{body}</div>;
           const active = openKpi === card.detailKey;
           return (
@@ -970,65 +970,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       {/* ROLE-SPECIFIC LOWER PANELS                                            */}
       {/* ===================================================================== */}
 
-      {/* 1. CANH_KHUNG_LEAD: Disposal Approval & Strip Progress */}
-      {currentRole === 'CANH_KHUNG_LEAD' && (
-        <section className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
-          <div className="flex items-center justify-between gap-2 border-b border-ink-border px-4 py-3">
-            <div>
-              <h2 className="text-sm font-semibold text-ink-charcoal">
-                Tiến trình xác nhận hủy khung ({canhKhungDisposals.length} đang xử lý)
-              </h2>
-              <p className="text-xs text-ink-muted">
-                Chờ Kế hoạch duyệt: <strong>{pendingOkDisposals.length}</strong> · Đã duyệt chờ gỡ bản: <strong>{awaitingStripDisposals.length}</strong> · Đã gỡ thu hồi: <strong>{completedDisposals.length}</strong>
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('disposal')}
-              className="ink-link-arrow inline-flex shrink-0 items-center gap-1 text-xs font-medium text-ink-cobalt hover:underline"
-            >
-              Mở hủy khung <ArrowRight size={14} aria-hidden="true" />
-            </button>
-          </div>
-          <div className="divide-y divide-ink-border">
-            {canhKhungDisposals.length === 0 ? (
-              <div className="p-5 text-center text-xs text-ink-muted">
-                Chưa có phiếu hủy khung nào đang chờ xác nhận hoặc gỡ bản.
-              </div>
-            ) : (
-              canhKhungDisposals.slice(0, 5).map((d) => (
-                <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`rounded-md px-2 py-0.5 text-xs font-medium ${
-                          d.condition === 'NG' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-950'
-                        }`}
-                      >
-                        Khung {d.condition}
-                      </span>
-                      {renderStyleCode(d.styleCode)}
-                      <span className="text-xs text-ink-muted">{d.groupSize}</span>
-                    </div>
-                    <div title={d.reason} className="mt-0.5 truncate text-xs text-slate-600">
-                      {d.reason}
-                    </div>
-                  </div>
-                  <span
-                    className={`shrink-0 rounded-md px-2.5 py-0.5 text-xs font-medium ${
-                      d.status === 'DA_DUYET_CHO_HUY'
-                        ? 'bg-emerald-100 text-emerald-900'
-                        : 'bg-ink-well text-slate-700'
-                    }`}
-                  >
-                    {getDisposalStatusLabel(d)}
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
-        </section>
-      )}
 
       {/* 2. SX_LEAD: Warehouse Inspection & Final Confirm + SX Prep Progress + Strip Queue */}
       {currentRole === 'SX_LEAD' && (
@@ -1040,251 +981,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         />
       )}
 
-      {currentRole === 'SX_LEAD' && (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <div className="space-y-5">
-            <section className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
-              <div className="flex items-center justify-between gap-2 border-b border-ink-border bg-ink-paper/60 px-4 py-3">
-                <div>
-                  <h2 className="text-sm font-semibold text-ink-charcoal">
-                    Kế hoạch SX tuần này ({weeklyDemands.length} mã)
-                  </h2>
-                  <p className="text-xs text-ink-muted">
-                    T2 - T7 ({formatVnDateFull(weekStartDate)} - {formatVnDateFull(weekEndDate)}) · {weeklyUncheckedDemands.length} mã chưa kiểm khung
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('inspection')}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-ink-cobalt px-2.5 py-1.5 text-xs font-medium text-white hover:bg-ink-cobalt-hover"
-                >
-                  Đi kiểm khung <ArrowRight size={13} aria-hidden="true" />
-                </button>
-              </div>
-              <div className="divide-y divide-ink-border bg-white">
-                {weeklyDemands.length === 0 ? (
-                  <div className="p-5 text-center text-sm text-ink-muted">
-                    <EmptyFrameIllustration compact />
-                    Chưa có mã sản xuất nào trong tuần này từ Kế hoạch.
-                  </div>
-                ) : (
-                  weeklyDemands.slice(0, 10).map((d) => {
-                    const uncheckedGs = d.groupSizes.filter((g) => g.inspectionStatus === 'CHUA_KIEM').length;
-                    const needPrepGs = d.groupSizes.filter((g) => g.inspectionStatus === 'CAN_CANH').length;
-                    return (
-                      <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {renderStyleCode(d.styleCode)}
-                            <span className="truncate text-slate-600">{d.customer} · {d.machine}</span>
-                          </div>
-                          <div className="mt-0.5 text-ink-muted">
-                            Lên máy: <strong className="tabular-nums text-ink-charcoal">{formatVnDateFull(d.productionDate || d.neededDate) || 'Chưa gắn ngày'}</strong>
-                          </div>
-                        </div>
-                        <span
-                          className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-medium ${
-                            uncheckedGs > 0
-                              ? 'bg-amber-100 text-amber-900'
-                              : needPrepGs > 0
-                                ? 'bg-ink-cobalt-soft text-ink-cobalt'
-                                : 'bg-emerald-100 text-emerald-900'
-                          }`}
-                        >
-                          {uncheckedGs > 0
-                            ? `Chưa kiểm (${uncheckedGs}/${d.groupSizes.length})`
-                            : needPrepGs > 0
-                              ? `Đã báo phòng bảng`
-                              : 'Đủ khung'}
-                        </span>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </section>
 
-            <section className="rounded-lg border border-ink-border bg-white">
-              <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
-                <h2 className="text-sm font-semibold text-ink-charcoal">
-                  Chờ Tổ SX kiểm lại &amp; xác nhận đủ khung ({awaitingFinalConfirmItems.length})
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('inspection')}
-                  className="ink-link-arrow inline-flex items-center gap-1 text-xs font-medium text-ink-cobalt hover:underline"
-                >
-                  Xác nhận ngay <ArrowRight size={14} aria-hidden="true" />
-                </button>
-              </div>
-              <div className="divide-y divide-ink-border">
-                {awaitingFinalConfirmItems.length === 0 ? (
-                  <div className="p-5 text-center text-sm text-ink-muted">
-                    Chưa có bộ khung nào vừa căng xong chờ xác nhận.
-                  </div>
-                ) : (
-                  awaitingFinalConfirmItems.slice(0, 5).map(({ demand, groupSize }) => (
-                    <div key={`${demand.id}-${groupSize.id}`} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
-                      <div className="min-w-0">
-                        {renderStyleCode(demand.styleCode)}
-                        <span className="ml-2 font-medium text-slate-700">{groupSize.groupSize}</span>
-                        <div className="mt-0.5 text-ink-muted">{demand.customer} · {demand.machine}</div>
-                      </div>
-                      <span className="shrink-0 rounded-lg bg-ink-cobalt-soft px-2 py-0.5 text-xs font-medium text-ink-cobalt">
-                        Tổ căng báo xong
-                      </span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </section>
-          </div>
-
-          <div className="space-y-5">
-            <section className="rounded-lg border border-ink-border bg-white">
-              <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
-                <h2 className="text-sm font-semibold text-ink-charcoal">
-                  Tiến độ khung sản xuất &amp; đột xuất ({sxActiveRequests.length})
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('schedule')}
-                  className="ink-link-arrow inline-flex items-center gap-1 text-xs font-medium text-ink-cobalt hover:underline"
-                >
-                  Xem lịch căng <ArrowRight size={14} aria-hidden="true" />
-                </button>
-              </div>
-              <div className="divide-y divide-ink-border">
-                {sxActiveRequests.length === 0 ? (
-                  <div className="p-5 text-center text-sm text-ink-muted">
-                    Không có yêu cầu khung sản xuất nào đang chờ hoặc đang căng.
-                  </div>
-                ) : (
-                  sxActiveRequests.slice(0, 6).map((r) => {
-                    const st = getPrepStatusLabel(r);
-                    return (
-                      <div
-                        key={r.id}
-                        className={`flex items-center justify-between gap-3 border-l-2 px-4 py-2.5 ${
-                          r.urgent ? 'border-l-red-700 bg-red-50/30' : 'border-l-transparent'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            {r.urgent && (
-                              <span className="inline-flex items-center gap-1 rounded-lg bg-red-700 px-1.5 py-0.5 text-xs font-medium text-white">
-                                <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
-                              </span>
-                            )}
-                            {renderStyleCode(r.styleCode)}
-                            <span className="text-xs text-slate-700">{r.groupSize}</span>
-                            <span className="text-xs font-medium text-ink-cobalt tabular-nums">
-                              {r.framesCount} khung
-                            </span>
-                          </div>
-                          <div className="mt-0.5 text-xs text-ink-muted">
-                            {r.machine} - Cần trước <span className="tabular-nums font-semibold text-ink-charcoal">{formatVnDateFull(r.neededDate)}</span>
-                          </div>
-                        </div>
-                        <span className={`shrink-0 rounded-lg px-2 py-0.5 text-xs font-medium ${st.badgeClass}`}>
-                          {st.label}
-                        </span>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </section>
-
-            <section className="rounded-lg border border-ink-border bg-white">
-              <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
-                <h2 className="text-sm font-semibold text-ink-charcoal">
-                  Gỡ bản thu hồi khung ({sxDisposals.length})
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('disposal')}
-                  className="ink-link-arrow inline-flex items-center gap-1 text-xs font-medium text-ink-cobalt hover:underline"
-                >
-                  Mở danh sách hủy <ArrowRight size={14} aria-hidden="true" />
-                </button>
-              </div>
-              <div className="divide-y divide-ink-border">
-                {sxDisposals.length === 0 ? (
-                  <div className="p-5 text-center text-sm text-ink-muted">
-                    Chưa có khung nào chờ gỡ bản thu hồi.
-                  </div>
-                ) : (
-                  sxDisposals.slice(0, 4).map((d) => (
-                    <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
-                      <div className="min-w-0">
-                        {renderStyleCode(d.styleCode)}
-                        <span className="ml-2 text-ink-muted">{d.groupSize}</span>
-                        <div className="mt-0.5 truncate text-slate-600">{d.reason}</div>
-                      </div>
-                      <span className="shrink-0 rounded-lg bg-ink-well px-2 py-0.5 text-xs font-medium text-slate-800">
-                        {getDisposalStatusLabel(d)}
-                      </span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </section>
-          </div>
-        </div>
-      )}
-
-      {/* 3. PLANNER: OK Disposal Approval (3M) only */}
-      {currentRole === 'PLANNER' && (
-        <section className="rounded-lg border border-ink-border bg-white">
-          <div className="flex items-center justify-between gap-2 border-b border-ink-border px-4 py-3">
-            <h2 className="text-sm font-semibold text-ink-charcoal">
-              Đề nghị hủy khung OK chờ duyệt - xét reorder 3T ({pendingOkDisposals.length})
-            </h2>
-            <button
-              type="button"
-              onClick={() => onNavigate('disposal')}
-              className="ink-link-arrow inline-flex shrink-0 items-center gap-1 text-xs font-medium text-ink-cobalt hover:underline"
-            >
-              Duyệt ngay <ArrowRight size={14} aria-hidden="true" />
-            </button>
-          </div>
-          <div className="divide-y divide-ink-border">
-            {pendingOkDisposals.length === 0 ? (
-              <div className="p-5 text-center text-sm text-ink-muted">
-                Không có phiếu hủy khung OK nào đang chờ Kế hoạch duyệt.
-              </div>
-            ) : (
-              pendingOkDisposals.slice(0, 5).map((d) => (
-                <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-lg bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-950">
-                        Khung OK
-                      </span>
-                      {renderStyleCode(d.styleCode)}
-                      <span className="text-xs text-ink-muted">{d.groupSize}</span>
-                    </div>
-                    <div title={d.reason} className="mt-0.5 truncate text-xs text-slate-600">
-                      {d.reason}
-                    </div>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <span className="inline-block rounded-lg bg-ink-well px-2 py-0.5 text-xs font-medium text-slate-800">
-                      Chờ Kế hoạch
-                    </span>
-                    {(d.hoursWaiting ?? 0) >= 24 && (
-                      <div className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-red-700">
-                        <ClockCountdown size={12} aria-hidden="true" /> Quá 24h (giữ khung)
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </section>
-      )}
 
       {/* 4. SAMPLE_TEAM: Pending Sample Requests waiting for Screen Room confirmation */}
       {currentRole === 'SAMPLE_TEAM' && (() => {
@@ -1515,147 +1212,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         </div>
       )}
 
-      {/* 6. ADMIN: Full Operational Queues */}
-      {currentRole === 'ADMIN' && (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          {/* Không có phiếu chờ xếp thì ẩn khung (số 0 đã có ở ô Dữ liệu đang vận hành). */}
-          {waitingRequests.length > 0 && <section className="rounded-lg border border-ink-border bg-white">
-            <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
-              <h2 className="text-sm font-semibold text-ink-charcoal">
-                Yêu cầu chờ xếp ({waitingRequests.length})
-              </h2>
-              <button
-                type="button"
-                onClick={() => onNavigate('schedule')}
-                className="ink-link-arrow inline-flex items-center gap-1 text-xs font-medium text-ink-cobalt hover:underline"
-              >
-                Xem tất cả <ArrowRight size={14} aria-hidden="true" />
-              </button>
-            </div>
-            <div className="divide-y divide-ink-border">
-              {waitingRequests.length === 0 ? (
-                <div className="p-6 text-center text-sm text-ink-muted">
-                  <EmptyFrameIllustration compact />
-                  Tất cả yêu cầu căng khung đã được xếp lịch.
-                </div>
-              ) : (
-                waitingRequests.slice(0, 5).map((r) => (
-                  <div
-                    key={r.id}
-                    className={`flex flex-col gap-2.5 border-l-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
-                      r.urgent ? 'border-l-red-700 bg-red-50/30' : 'border-l-transparent'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {r.urgent && (
-                          <span className="inline-flex items-center gap-1 rounded-lg bg-red-700 px-1.5 py-0.5 text-xs font-medium text-white">
-                            <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
-                          </span>
-                        )}
-                        {renderStyleCode(r.styleCode)}
-                        <span className="text-xs font-medium text-slate-700">{r.groupSize}</span>
-                        <span className="text-xs font-medium text-ink-cobalt tabular-nums">
-                          {r.framesCount} khung
-                        </span>
-                      </div>
-                      <div className="mt-0.5 text-xs text-ink-muted">
-                        {r.customer}, {r.machine} - Cần trước{' '}
-                        <span className="tabular-nums font-semibold text-ink-charcoal">
-                          {formatVnDateFull(r.neededDate)} {r.neededTime ?? ''}
-                        </span>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => scheduleRequest(r.id, TODAY, 'CA_1')}
-                      className="min-h-9 shrink-0 rounded-lg bg-ink-cobalt px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-ink-cobalt-hover"
-                    >
-                      Xếp hôm nay
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          </section>}
-
-          <div className="space-y-5">
-            {pendingDisposals.length > 0 && <section className="rounded-lg border border-ink-border bg-white">
-              <div className="flex items-center justify-between border-b border-ink-border px-4 py-3">
-                <h2 className="text-sm font-semibold text-ink-charcoal">
-                  Đề nghị hủy khung mở ({pendingDisposals.length})
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('disposal')}
-                  className="ink-link-arrow inline-flex items-center gap-1 text-xs font-medium text-ink-cobalt hover:underline"
-                >
-                  Xem quy trình duyệt <ArrowRight size={14} aria-hidden="true" />
-                </button>
-              </div>
-              <div className="divide-y divide-ink-border">
-                {pendingDisposals.slice(0, 3).map((d) => (
-                    <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`rounded-lg px-1.5 py-0.5 text-xs font-medium ${
-                              d.condition === 'OK' ? 'bg-amber-100 text-amber-950' : 'bg-red-100 text-red-800'
-                            }`}
-                          >
-                            Khung {d.condition}
-                          </span>
-                          {renderStyleCode(d.styleCode)}
-                          <span className="text-xs text-ink-muted">{d.groupSize}</span>
-                        </div>
-                        <div title={d.reason} className="mt-0.5 truncate text-xs text-slate-600">
-                          {d.reason}
-                        </div>
-                      </div>
-                      <span className="shrink-0 rounded-lg bg-ink-well px-2 py-0.5 text-xs font-medium text-slate-800">
-                        {getDisposalStatusLabel(d)}
-                      </span>
-                    </div>
-                  ))}
-              </div>
-            </section>}
-
-            <section className="rounded-lg border border-amber-300 border-l-2 border-l-amber-600 bg-amber-50/60 p-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-amber-950">
-                  Mã sắp lên máy chưa kiểm kho ({countStyles(uncheckedDemands)})
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('inspection')}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-amber-950 underline-offset-2 hover:underline"
-                >
-                  Vào kiểm kho <ArrowRight size={14} aria-hidden="true" />
-                </button>
-              </div>
-              <div className="mt-2.5 divide-y divide-amber-200 rounded-lg border border-amber-200 bg-white">
-                {uncheckedDemands.length === 0 ? (
-                  <div className="p-4 text-center text-xs text-ink-muted">
-                    Không có mã nào chưa kiểm kho.
-                  </div>
-                ) : (
-                  uncheckedDemands.slice(0, 4).map((d) => (
-                    <div key={d.id} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
-                      <div className="min-w-0">
-                        {renderStyleCode(d.styleCode, 'text-xs')}
-                        <span className="ml-2 text-slate-700 break-words">{d.customer} ({d.machine})</span>
-                      </div>
-                      <div className="shrink-0 tabular-nums font-semibold text-amber-900">
-                        {formatVnDateFull(d.productionDate) || 'Chưa gắn ngày'}
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </section>
-          </div>
-        </div>
-      )}
       {inspectedStyleCode && (
         <KehoachFrameListDialog
           key={inspectedStyleCode}

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { addIsoDays, getWeekMonday, TODAY } from '../data/seedData';
 import { extractChecklistFromKhungResponse, fetchKhungByRef, getKehoachTechnology, sortSizesNaturally, type KehoachKhungResponse, type KehoachTechnology } from '../services/kehoachApi';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
+import { PlannedFramesPanels } from './PlannedFramesPanel';
+import { DayStrip, dayTitle } from './DayStrip';
 import { PageHeader } from './PageHeader';
 import { STATUS_TILE_TONE } from './StatusTile';
 import { WeekItemDialog, type WeekColorSet, type WeekGroup, type WeekItem } from './WeekItemDialog';
@@ -30,7 +32,7 @@ interface Props {
  * đã chụp hay chưa lấy từ ô tích trên phiếu chụp; màu theo file Phòng Bảng chỉ để xem chi tiết.
  */
 export function WeekWorkView({ onNavigate }: Props) {
-  const { kehoachAssignments, requests, disposals, currentRole, registerFrames } = useKhungBan();
+  const { kehoachAssignments, requests, disposals, currentRole, registerFrames, realtimeSync } = useKhungBan();
   const [reload, setReload] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState<{ error: boolean; text: string } | null>(null);
@@ -358,49 +360,33 @@ export function WeekWorkView({ onNavigate }: Props) {
         </PageHeader>
 
         <nav aria-label="Tải việc theo ngày" className="rounded-xl border border-ink-border bg-white p-3 sm:p-4">
-          <ol className="grid grid-cols-7 gap-1 sm:gap-2">
-            {dates.map((d) => {
+          <DayStrip
+            label="Các ngày trong tuần"
+            selected={null}
+            onSelect={jumpToDay}
+            items={dates.map((d) => {
               const list = rowsByDay.get(d) ?? [];
               const todo = list.filter((r) => r.status !== 'done').length;
-              const isToday = d === TODAY;
               const isPastTodo = list.some((r) => isPastMissing(d, r.status));
-              return (
-                <li key={d} className="min-w-0">
-                  <button
-                    type="button"
-                    disabled={list.length === 0}
-                    onClick={() => jumpToDay(d)}
-                    aria-current={isToday ? 'date' : undefined}
-                    aria-label={`${isToday ? 'Hôm nay, ' : isPastTodo ? 'Tồn ngày trước, ' : ''}${weekday(d)} ${ddmm(d)}: ${list.length} mã, ${todo} chưa chụp`}
-                    className={`flex h-full w-full flex-col gap-2 rounded-lg px-1 pb-2 pt-1.5 text-left transition-colors sm:px-2 ${focus} ${
-                      isToday
-                        ? 'bg-ink-cobalt-soft'
-                        : isPastTodo
-                          ? 'bg-red-50/75 ring-1 ring-inset ring-red-200 enabled:hover:bg-red-50'
-                          : 'enabled:hover:bg-ink-well'
-                    } disabled:cursor-default`}
-                  >
-                    <span className="flex flex-col leading-tight">
-                      <span className={`text-xs font-medium ${isToday ? 'text-ink-cobalt' : isPastTodo ? 'text-red-800' : 'text-ink-charcoal'}`}>{weekday(d)}</span>
-                      <span className={`text-xs tabular-nums ${isPastTodo ? 'text-red-700' : 'text-ink-muted'}`}>{ddmm(d)}</span>
-                    </span>
-                    <span aria-hidden className="flex min-h-8 flex-wrap content-start gap-[3px]">
-                      {list.slice(0, 24).map((r) => (
-                        <span
-                          key={r.key}
-                          className={`size-2 rounded-[2px] sm:size-2.5 ${isPastMissing(d, r.status) ? 'bg-red-500' : dot[r.status]}`}
-                        />
-                      ))}
-                      {list.length > 24 && <span className="text-xs leading-none text-ink-muted">+{list.length - 24}</span>}
-                    </span>
-                    <span className="text-xs tabular-nums text-ink-muted">
-                      {list.length === 0 ? 'Trống' : todo > 0 ? <><span className={`font-semibold ${isPastTodo ? 'text-red-700' : 'text-amber-900'}`}>{todo}</span>/{list.length}</> : <span className="text-emerald-800">Xong</span>}
-                    </span>
-                  </button>
-                </li>
-              );
+              return {
+                key: d,
+                ...dayTitle(d, TODAY),
+                isToday: d === TODAY,
+                disabled: list.length === 0,
+                tone: isPastTodo ? ('red' as const) : todo > 0 ? ('amber' as const) : ('neutral' as const),
+                ariaLabel: `${d === TODAY ? 'Hôm nay, ' : isPastTodo ? 'Tồn ngày trước, ' : ''}${weekday(d)} ${ddmm(d)}: ${list.length} mã, ${todo} chưa chụp`,
+                count: list.length === 0 ? 'Trống' : todo > 0 ? <><span className="font-semibold">{todo}</span>/{list.length}</> : <span className="text-emerald-800">Xong</span>,
+                extra: list.length > 0 && (
+                  <span aria-hidden className="flex min-h-5 flex-wrap content-start gap-[3px]">
+                    {list.slice(0, 24).map((r) => (
+                      <span key={r.key} className={`size-2 rounded-[2px] sm:size-2.5 ${isPastMissing(d, r.status) ? 'bg-red-500' : dot[r.status]}`} />
+                    ))}
+                    {list.length > 24 && <span className="text-xs leading-none text-ink-muted">+{list.length - 24}</span>}
+                  </span>
+                ),
+              };
             })}
-          </ol>
+          />
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-ink-border pt-3 text-xs text-ink-muted">
             <span className="tabular-nums"><span className="font-semibold text-ink-charcoal">{doneCount}/{rows.length}</span> bộ đã chụp, {total} mã hàng</span>
             <span className="flex items-center gap-1.5"><span aria-hidden className={`size-2 rounded-[2px] ${dot.done}`} />Đã chụp</span>
@@ -571,6 +557,9 @@ export function WeekWorkView({ onNavigate }: Props) {
           })
         )}
       </section>
+
+      {/* Mã khung theo lịch Kế hoạch (đã chốt / dự kiến): xem theo từng mã khung thay vì theo mã hàng. */}
+      <PlannedFramesPanels search="" tech="ALL" machine="ALL" syncing={realtimeSync.loading} onOpen={(ref) => setFullListRef(ref)} />
 
       {openKey && rows.find((r) => r.key === openKey) && (
         <WeekItemDialog

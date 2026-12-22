@@ -25,6 +25,8 @@ import { getPermissions } from '../auth/permissions';
 import { useFocusTrap } from '../motion/motionTokens';
 import { FeatureIcon } from './FeatureIcon';
 import { PageHeader } from './PageHeader';
+import { FrameWarehouseView } from './FrameWarehouseView';
+import { DayStrip, dayTitle } from './DayStrip';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { RegisterFramePicker } from './RegisterFramePicker';
@@ -141,7 +143,7 @@ function getGroupStatus(
   return { label: 'Đủ khung', cls: 'bg-emerald-100 text-emerald-900', kind: 'DONE' };
 }
 
-export const InspectionView: React.FC = () => {
+export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' }> = ({ initialTab = 'FRAMES' }) => {
   const {
     currentRole,
     demands,
@@ -153,7 +155,8 @@ export const InspectionView: React.FC = () => {
     submitInspectionNeedPrep,
   } = useKhungBan();
 
-  const [inspectionTab, setInspectionTab] = useState<'FRAMES' | 'RAP'>('FRAMES');
+  const [inspectionTab, setInspectionTab] = useState<'FRAMES' | 'RAP' | 'STORE'>(initialTab);
+  const canSeeStore = getPermissions(currentRole).allowedTabs.includes('warehouse');
   const [search, setSearch] = useState('');
   const [frameListRef, setFrameListRef] = useState<string | null>(null);
   const closeFrameList = useCallback(() => setFrameListRef(null), []);
@@ -506,6 +509,19 @@ export const InspectionView: React.FC = () => {
               </span>
             )}
           </button>
+          {canSeeStore && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={inspectionTab === 'STORE'}
+              onClick={() => setInspectionTab('STORE')}
+              className={`col-span-2 inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[6px] px-3 py-1 text-xs font-medium transition-colors sm:col-span-1 ${
+                inspectionTab === 'STORE' ? 'bg-white text-ink-cobalt shadow-xs' : 'text-slate-600 hover:text-ink-charcoal'
+              }`}
+            >
+              Kho khung
+            </button>
+          )}
         </div>
       </PageHeader>
 
@@ -530,6 +546,7 @@ export const InspectionView: React.FC = () => {
         </div>
       )}
 
+      {inspectionTab === 'STORE' ? <FrameWarehouseView /> : (<>
       {/* Search + Filters + Weekly Strip + Machine Tech Pills */}
       <div className="space-y-3 rounded-xl border border-ink-border bg-white p-3.5 shadow-2xs">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -621,46 +638,29 @@ export const InspectionView: React.FC = () => {
         </div>
 
         {(inspectionTab === 'RAP' || filterMode === 'THIS_WEEK') && (
-          <div
-            className={`chip-row border-t border-ink-border pt-3 sm:grid sm:grid-cols-3 sm:gap-2 ${
-              weekDays.length === 7 ? 'lg:grid-cols-7' : 'lg:grid-cols-6'
-            }`}
-          >
-            {weekDays.map((wd) => {
-              const isRap = inspectionTab === 'RAP';
-              const dayOrders = isRap
-                ? rapStyles.filter((s) => s.earliestDate === wd.date)
-                : weeklyDemands.filter((d) => (d.productionDate || d.neededDate) === wd.date);
-              const dayTotal = isRap ? dayOrders.length : countStyles(dayOrders as DemandOrder[]);
-              const dayPending = isRap
-                ? (dayOrders as typeof rapStyles).filter((s) => s.needRap).length
-                : countStyles((dayOrders as DemandOrder[]).filter((d) => isUnchecked(d, openShootKeys)));
-              const active = selectedWeekDay === wd.date;
-              return (
-                <button
-                  key={wd.date}
-                  type="button"
-                  onClick={() => setSelectedWeekDay((prev) => (prev === wd.date ? null : wd.date))}
-                  className={`min-h-11 rounded-lg border px-3 py-2 text-left transition-colors sm:px-2.5 ${
-                    active
-                      ? 'border-ink-cobalt bg-ink-cobalt text-white shadow-xs'
-                      : dayPending > 0
-                        ? 'border-amber-300 bg-amber-50/60 text-ink-charcoal hover:bg-amber-50'
-                        : 'border-ink-border bg-ink-paper/50 text-ink-charcoal hover:bg-ink-well'
-                  }`}
-                >
-                  <div className="truncate text-xs font-medium">{wd.shortLabel}</div>
-                  <div className={`mt-0.5 text-xs tabular-nums ${active ? 'text-white/80' : 'text-ink-muted'}`}>
-                    {dayTotal} mã
-                    {dayPending > 0 && (
-                      <span className={`ml-1 font-semibold ${active ? 'text-amber-200' : 'text-amber-800'}`}>
-                        · {dayPending} {isRap ? 'chưa rập' : 'cần kiểm'}
-                      </span>
-                    )}
-                  </div>
-                </button>
-              );
-            })}
+          <div className="border-t border-ink-border pt-3">
+            <DayStrip
+              label="Lọc theo ngày lên máy"
+              selected={selectedWeekDay}
+              onSelect={(key) => setSelectedWeekDay((prev) => (prev === key ? null : key))}
+              items={weekDays.map((wd) => {
+                const isRap = inspectionTab === 'RAP';
+                const dayOrders = isRap
+                  ? rapStyles.filter((s) => s.earliestDate === wd.date)
+                  : weeklyDemands.filter((d) => (d.productionDate || d.neededDate) === wd.date);
+                const dayTotal = isRap ? dayOrders.length : countStyles(dayOrders as DemandOrder[]);
+                const dayPending = isRap
+                  ? (dayOrders as typeof rapStyles).filter((s) => s.needRap).length
+                  : countStyles((dayOrders as DemandOrder[]).filter((d) => isUnchecked(d, openShootKeys)));
+                return {
+                  key: wd.date,
+                  ...dayTitle(wd.date, TODAY),
+                  isToday: wd.date === TODAY,
+                  tone: dayPending > 0 ? (wd.date < TODAY ? ('red' as const) : ('amber' as const)) : ('neutral' as const),
+                  count: dayPending > 0 ? <><span className="font-semibold">{dayPending}/{dayTotal}</span> {isRap ? 'chưa rập' : 'cần kiểm'}</> : `${dayTotal} mã`,
+                };
+              })}
+            />
           </div>
         )}
 
@@ -1036,6 +1036,7 @@ export const InspectionView: React.FC = () => {
         })()}
       </div>
       )}
+      </>)}
 
       {/* Checklist Popup Modal (Same clean UX as Screen Room confirmation popup) */}
       {inspectingGroup && createPortal(

@@ -1,8 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   ClockCounterClockwise,
-  Siren,
-  ShieldCheck,
   FileXls,
   CalendarBlank,
 } from '@phosphor-icons/react';
@@ -57,7 +55,7 @@ function extractIsoDate(val?: string): string {
 }
 
 export const ReportsView: React.FC = () => {
-  const { dayLoadSummaries, demands, requests, disposals, auditLogs } = useKhungBan();
+  const { demands, requests, disposals, auditLogs } = useKhungBan();
 
   const currentYm = TODAY.slice(0, 7);
   const [periodMode, setPeriodMode] = useState<ExportPeriodMode>('DAY');
@@ -150,28 +148,6 @@ export const ReportsView: React.FC = () => {
       setExporting(false);
     }
   };
-
-  const avgUtilization =
-    dayLoadSummaries.length > 0
-      ? Math.round(
-          dayLoadSummaries.reduce((s, d) => s + d.utilizationPct, 0) / dayLoadSummaries.length
-        )
-      : 0;
-
-  const adHocReqs = requests.filter((r) => r.type === 'AD_HOC');
-  const adHocByReason = adHocReqs.reduce<Record<string, number>>((acc, r) => {
-    const key = r.adHocReason || 'Phát sinh khác';
-    acc[key] = (acc[key] || 0) + 1;
-    return acc;
-  }, {});
-
-  const totalDisposals = disposals.length;
-  const okDisposalsApproved = disposals.filter(
-    (d) => d.condition === 'OK' && (d.status === 'DA_HUY' || d.status === 'DA_DUYET_CHO_HUY')
-  ).length;
-  const okDisposalsProtected = disposals.filter(
-    (d) => d.condition === 'OK' && d.status === 'TU_CHOI_GIU_KHUNG'
-  ).length;
 
   return (
     <div className="space-y-5">
@@ -340,89 +316,6 @@ export const ReportsView: React.FC = () => {
           </p>
         )}
       </section>
-      <section className="grid grid-cols-1 divide-y divide-ink-border rounded-lg border border-ink-border bg-white sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-        <div className="flex min-h-[96px] flex-col justify-between border-t-2 border-t-slate-300 p-4">
-          <div className="text-xs font-medium text-ink-muted">Tỷ lệ dùng năng lực (TB 5 ngày)</div>
-          <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="text-2xl font-semibold leading-none text-ink-cobalt tabular-nums">{avgUtilization}%</span>
-            <span className="text-xs text-ink-muted">mục tiêu 85-95%</span>
-          </div>
-        </div>
-        <div className="flex min-h-[96px] flex-col justify-between border-t-2 border-t-emerald-600 p-4">
-          <div className="text-xs font-medium text-ink-muted">Phiếu đã hoàn tất</div>
-          <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="text-2xl font-semibold leading-none text-emerald-800 tabular-nums">
-              {requests.filter((r) => r.status === 'DA_XONG').length}
-            </span>
-            <span className="text-xs text-ink-muted">trên {requests.length} phiếu</span>
-          </div>
-        </div>
-        <div className="flex min-h-[96px] flex-col justify-between border-t-2 border-t-red-600 p-4">
-          <div className="text-xs font-medium text-ink-muted">Yêu cầu đột xuất</div>
-          <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="text-2xl font-semibold leading-none text-red-700 tabular-nums">{adHocReqs.length}</span>
-            <span className="text-xs text-ink-muted">
-              ({adHocReqs.filter((r) => r.urgent).length} phiếu khẩn)
-            </span>
-          </div>
-        </div>
-      </section>
-
-      {/* Visual Breakdown Row */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <section className="rounded-lg border border-ink-border bg-white p-4 space-y-4">
-          <div>
-            <div className="flex items-center gap-2 text-sm font-semibold text-ink-charcoal mb-2">
-              <Siren size={18} weight="fill" className="text-red-700" aria-hidden="true" />
-              Yêu cầu đột xuất theo lý do
-            </div>
-            <div className="space-y-1.5">
-              {Object.keys(adHocByReason).length === 0 && (
-                <p className="text-xs text-ink-muted">Chưa có yêu cầu đột xuất.</p>
-              )}
-              {Object.entries(adHocByReason).map(([reason, count]) => (
-                <div key={reason} className="flex items-center justify-between rounded-lg bg-ink-paper px-3 py-2 text-xs">
-                  <span className="font-medium text-ink-charcoal">{reason}</span>
-                  <span className="font-semibold text-red-700 tabular-nums">{count} lần</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="rounded-lg border border-ink-border bg-white p-4">
-          <div>
-            <div className="flex items-center gap-2 text-sm font-semibold text-ink-charcoal mb-2">
-              <ShieldCheck size={18} weight="fill" className="text-emerald-700" aria-hidden="true" />
-              Hủy khung ({totalDisposals} phiếu)
-            </div>
-            <div className="grid grid-cols-3 divide-x divide-ink-border rounded-lg border border-ink-border bg-ink-paper text-center text-xs">
-              <div className="p-2.5">
-                <div className="text-lg font-semibold text-red-700 tabular-nums">
-                  {disposals.filter((d) => d.condition === 'NG').length}
-                </div>
-                <div className="text-ink-muted">Khung NG</div>
-              </div>
-              <div className="p-2.5">
-                <div className="text-lg font-semibold text-amber-900 tabular-nums">
-                  {disposals.filter((d) => d.condition === 'OK').length}
-                </div>
-                <div className="text-ink-muted">Khung OK</div>
-              </div>
-              <div className="p-2.5">
-                <div className="text-lg font-semibold text-emerald-800 tabular-nums">
-                  {disposals.filter((d) => d.status === 'DA_HUY').length}
-                </div>
-                <div className="text-ink-muted">Đã gỡ bản</div>
-              </div>
-            </div>
-            <p className="mt-2 text-xs text-ink-muted">
-              Khung OK: {okDisposalsApproved} duyệt hủy, {okDisposalsProtected} giữ lại do có reorder
-            </p>
-          </div>
-        </section>
-      </div>
-
       {/* Immutable Audit Log */}
       <section className="overflow-hidden rounded-lg border border-ink-border bg-white">
         <div className="flex items-start justify-between gap-3 border-b border-ink-border px-4 py-3">

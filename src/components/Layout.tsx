@@ -143,12 +143,6 @@ export const Layout: React.FC<LayoutProps> = ({
       badge: uncheckedCount || undefined,
     },
     {
-      id: 'warehouse',
-      label: 'Kho chứa khung',
-      mobileLabel: 'Kho khung',
-      group: 'core',
-    },
-    {
       id: 'schedule',
       label: currentRole === 'SAMPLE_TEAM' ? 'Đề nghị mẫu' : 'Kế hoạch chụp',
       mobileLabel: currentRole === 'SAMPLE_TEAM' ? 'Đề nghị mẫu' : 'Kế hoạch',
@@ -359,7 +353,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 Khung bảng
               </div>
               {coreNavItems.map((item) => {
-                const active = activeTab === item.id;
+                const active = activeTab === item.id || (activeTab === 'warehouse' && item.id === 'inspection');
                 return (
                   <a
                     key={item.id}
@@ -400,7 +394,7 @@ export const Layout: React.FC<LayoutProps> = ({
                   Hệ thống
                 </div>
                 {systemNavItems.map((item) => {
-                  const active = activeTab === item.id;
+                  const active = activeTab === item.id || (activeTab === 'warehouse' && item.id === 'inspection');
                   return (
                     <a
                       key={item.id}
@@ -462,7 +456,7 @@ export const Layout: React.FC<LayoutProps> = ({
               </div>
 
               {coreNavItems.map((item) => {
-                const active = activeTab === item.id;
+                const active = activeTab === item.id || (activeTab === 'warehouse' && item.id === 'inspection');
                 return (
                   <a
                     key={item.id}
@@ -506,7 +500,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 <div className="mt-3 border-t border-ink-border pt-3 space-y-1">
                   <div className="px-3 pb-1 text-xs font-medium text-ink-muted">Hệ thống</div>
                   {systemNavItems.map((item) => {
-                    const active = activeTab === item.id;
+                    const active = activeTab === item.id || (activeTab === 'warehouse' && item.id === 'inspection');
                     return (
                       <a
                         key={item.id}
@@ -540,7 +534,7 @@ export const Layout: React.FC<LayoutProps> = ({
         className="fixed bottom-0 inset-x-0 z-30 flex w-full max-w-full overflow-x-hidden border-t border-ink-border bg-white text-ink-muted pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         {mobileBottomTabs.map((item) => {
-          const active = activeTab === item.id;
+          const active = activeTab === item.id || (activeTab === 'warehouse' && item.id === 'inspection');
           return (
             <a
               key={item.id}

@@ -1,4 +1,5 @@
 import { StatusTile } from './StatusTile';
+import { DayStrip, dayTitle } from './DayStrip';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -30,8 +31,6 @@ import { exportScheduleToExcel } from '../utils/excelUtils';
 import { FeatureIcon } from './FeatureIcon';
 import { PageHeader } from './PageHeader';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
-import { KehoachMachineSchedule } from './KehoachMachineSchedule';
-import { PlannedFramesPanels } from './PlannedFramesPanel';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { getPermissions } from '../auth/permissions';
@@ -1025,24 +1024,6 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         />
       </div>
 
-      {!isSampleTeam && <KehoachMachineSchedule
-        assignments={searchedAssignments.length ? searchedAssignments : kehoachAssignments}
-        search={search}
-        from={realtimeSync.from}
-        to={realtimeSync.to}
-        lastSyncAt={realtimeSync.lastSyncAt}
-        stale={Boolean(realtimeSync.error)}
-        onOpen={(ref) => setFrameList({ ref })}
-      />}
-
-      {!isSampleTeam && <PlannedFramesPanels
-        search={search}
-        tech={techFilter}
-        machine={machineFilter}
-        syncing={realtimeSync.loading}
-        onOpen={(ref) => setFrameList({ ref })}
-      />}
-
       {/* VIEW 1: WAITING QUEUE (Planner & Admin only) */}
       {canManageSchedule && viewMode === 'WAITING' && (
         <section key={`waiting-${typeFilter}`} className="ink-panel-in min-w-0 max-w-full overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
@@ -1326,62 +1307,25 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       {/* VIEW 2: SCHEDULE BY DAY / FULL WEEK (1 WEEK T2-T7) */}
       {(!canManageSchedule || viewMode === 'BY_DAY') && (
         <div className="space-y-3">
-          {/* 1-Week Selector: Cả tuần + T2..T7 */}
-          <div className="chip-row sm:grid sm:grid-cols-4 sm:gap-2 lg:grid-cols-7">
-            <button
-              type="button"
-              onClick={() => setSelectedDay('WEEK')}
-              className={`flex min-h-11 items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
-                selectedDay === 'WEEK'
-                  ? 'border-ink-cobalt bg-ink-cobalt text-white shadow-xs'
-                  : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-paper'
-              }`}
-            >
-              <span className="truncate text-xs font-medium">Cả tuần</span>
-              <span
-                className={`shrink-0 rounded-md px-1.5 py-0.5 text-xs font-medium tabular-nums ${
-                  selectedDay === 'WEEK' ? 'bg-white/20 text-white' : 'bg-ink-cobalt-soft text-ink-cobalt'
-                }`}
-              >
-                {weekTotalFrames}
-              </span>
-            </button>
-            {dayLoadSummaries.map((d) => {
-              const active = d.date === selectedDay;
-              const isPastPending = d.date < TODAY && d.remaining > 0;
-              return (
-                <button
-                  key={d.date}
-                  type="button"
-                  onClick={() => setSelectedDay(d.date)}
-                  className={`flex min-h-11 items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors sm:px-2.5 ${
-                    active
-                      ? isPastPending
-                        ? 'border-red-700 bg-red-700 text-white shadow-xs'
-                        : 'border-ink-cobalt bg-ink-cobalt text-white shadow-xs'
-                      : isPastPending
-                        ? 'border-red-300 bg-red-50/75 text-red-900 hover:bg-red-50'
-                        : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-paper'
-                  }`}
-                >
-                  <span className="truncate text-xs font-medium tabular-nums">
-                    {d.date === TODAY ? 'Hôm nay' : `${['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][new Date(`${d.date}T00:00:00`).getDay()]} ${d.date.slice(8, 10)}/${d.date.slice(5, 7)}`}
-                  </span>
-                  <span
-                    className={`shrink-0 rounded-md px-1.5 py-0.5 text-xs font-medium tabular-nums ${
-                      active
-                        ? 'bg-white/20 text-white'
-                        : isPastPending
-                          ? 'bg-red-100 text-red-800'
-                          : 'bg-ink-cobalt-soft text-ink-cobalt'
-                    }`}
-                  >
-                    {d.remaining}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          {/* Một thanh ngày chung với Việc tuần này và Kiểm kho khung */}
+          <DayStrip
+            label="Chọn ngày chụp"
+            selected={selectedDay}
+            onSelect={setSelectedDay}
+            items={[
+              { key: 'WEEK', title: 'Cả tuần', count: `${weekTotalFrames} khung` },
+              ...dayLoadSummaries.map((d) => {
+                const isPastPending = d.date < TODAY && d.remaining > 0;
+                return {
+                  key: d.date,
+                  ...dayTitle(d.date, TODAY),
+                  isToday: d.date === TODAY,
+                  tone: isPastPending ? ('red' as const) : d.remaining > 0 ? ('amber' as const) : ('neutral' as const),
+                  count: d.remaining > 0 ? `${d.remaining} khung` : 'Xong',
+                };
+              }),
+            ]}
+          />
 
           {!isSampleTeam && (backlogTotal > 0 || showBacklog) && (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-ink-border bg-white px-3 py-2 text-xs">
