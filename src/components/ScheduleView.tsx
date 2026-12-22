@@ -56,20 +56,37 @@ import { extractChecklistFromKhungResponse, fetchKhungByRef, findKehoachAssignme
 function NoFrameCodeNote({ requests }: { requests: PrepRequest[] }) {
   const notes = requests.filter((r) => r.kehoachNoFrameCode);
   const machines = Array.from(new Set(notes.map((r) => r.machine.split(' (')[0]).filter(Boolean)));
-  const others = Array.from(new Set(notes.flatMap((r) => r.kehoachOtherMachineFrames ?? [])));
   return (
     <span
-      className="inline-flex flex-col items-start gap-0.5 text-xs"
+      className="inline-flex items-center gap-1 text-xs font-semibold text-red-700"
       title="API Kế hoạch chưa gắn mã khung cho công nghệ đang xếp in. Đã chụp hay chưa lấy theo file Phòng Bảng (tô xanh theo màu)."
     >
-      <span className="inline-flex items-center gap-1 font-semibold text-red-700">
-        <WarningCircle size={14} weight="fill" aria-hidden="true" />
-        {machines.length ? `Chưa có khung ${machines.join(', ')}` : 'Không có mã khung'}
-      </span>
-      {others.map((line) => (
-        <span key={line} className="text-ink-muted">Đã có khung {line}</span>
-      ))}
+      <WarningCircle size={14} weight="fill" aria-hidden="true" />
+      {machines.length ? `Chưa có khung ${machines.join(', ')}` : 'Không có mã khung'}
     </span>
+  );
+}
+
+/** Khung cùng hình in đã có ở công nghệ khác ("Bàn: 236B_G2_ND 4.3MM, …"): hiện thành chip mã khung ở cột Khung cần chụp. */
+function OtherMachineFrames({ requests }: { requests: PrepRequest[] }) {
+  const lines = Array.from(new Set(requests.filter((r) => r.kehoachNoFrameCode).flatMap((r) => r.kehoachOtherMachineFrames ?? [])));
+  if (!lines.length) return null;
+  return (
+    <div className="mt-1 space-y-1">
+      {lines.map((line) => {
+        const cut = line.indexOf(': ');
+        const machine = cut > 0 ? line.slice(0, cut) : '';
+        const codes = (cut > 0 ? line.slice(cut + 2) : line).split(', ').filter(Boolean);
+        return (
+          <div key={line} className="flex flex-wrap items-center gap-1 text-xs text-ink-muted">
+            <span>Đã có khung{machine ? ` ${machine}` : ''}:</span>
+            {codes.map((code) => (
+              <span key={code} className="rounded-md bg-ink-well px-1.5 py-0.5 font-mono text-xs text-slate-800">{code}</span>
+            ))}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -1510,6 +1527,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                         {g.requests.some((r) => r.kehoachNoFrameCode) && <NoFrameCodeNote requests={g.requests} />}
                         {g.type !== 'AD_HOC' && <RegisterFrameTag refCodes={g.styleCodes} />}
                       </div>
+                      <OtherMachineFrames requests={g.requests} />
                       <div className="flex items-center justify-end gap-2 pt-1.5">
                         {allDone ? (
                           <span className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-900">
@@ -1712,9 +1730,10 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                                 })
                               )}
                             </div>
+                            <OtherMachineFrames requests={g.requests} />
                           </td>
                           <td className="px-3 py-2.5 text-right align-middle">
-                            {g.requests.some((r) => r.kehoachNoFrameCode) && <div className="mb-1 flex justify-end text-left"><NoFrameCodeNote requests={g.requests} /></div>}
+                            {g.requests.some((r) => r.kehoachNoFrameCode) && <div className="mb-1"><NoFrameCodeNote requests={g.requests} /></div>}
                             {g.type !== 'AD_HOC' && <div className="mb-1"><RegisterFrameTag refCodes={g.styleCodes} /></div>}
                             {allDone ? (
                               <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-900">
