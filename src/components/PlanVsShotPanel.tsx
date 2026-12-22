@@ -32,6 +32,7 @@ const BADGE: Record<PlanVsShotResult, { chip: string; dot: string }> = {
   DU: { chip: 'bg-emerald-50 text-emerald-900', dot: 'bg-emerald-300' },
   KHAC_CN: { chip: 'bg-emerald-50 text-emerald-900 border border-dashed border-emerald-300', dot: 'bg-emerald-200' },
   CHUA_CHUP: { chip: 'bg-red-50 text-red-800', dot: 'border-[1.5px] border-red-700' },
+  CHUA_TOI_NGAY: { chip: 'bg-ink-paper text-ink-muted', dot: 'border-[1.5px] border-ink-muted' },
   XONG_TRUOC_KY: { chip: 'bg-ink-paper text-ink-muted', dot: 'bg-ink-border' },
   NGOAI_KH: { chip: 'bg-amber-100 text-amber-900', dot: 'bg-amber-500' },
   CHUP_THEM: { chip: 'bg-ink-well text-ink-muted', dot: 'bg-gray-400' },
@@ -78,6 +79,7 @@ function Progress({ row }: { row: PlanVsShotRow }) {
   const plan = row.plan?.frames ?? 0;
   let bar;
   if (!row.plan) bar = <div className={`h-2 flex-1 rounded-full ${row.result === 'NGOAI_KH' ? 'bg-amber-500' : 'bg-gray-400'}`} />;
+  else if (row.result === 'CHUA_TOI_NGAY') bar = <div className="h-2 flex-1 rounded-full border-[1.5px] border-dashed border-ink-border" />;
   else if (row.result === 'CHUA_CHUP') bar = <div className="h-2 flex-1 rounded-full border-[1.5px] border-dashed border-red-300" />;
   else
     bar = (
@@ -143,7 +145,7 @@ export function PlanVsShotPanel() {
 
   const ready = !rangeError && loaded?.range === `${from}|${to}`;
   const rows = ready ? loaded.rows : null;
-  const summary = useMemo(() => buildPlanVsShot(rows ?? [], requests, from, to, kehoachAssignments), [rows, requests, from, to, kehoachAssignments]);
+  const summary = useMemo(() => buildPlanVsShot(rows ?? [], requests, from, to, kehoachAssignments, TODAY), [rows, requests, from, to, kehoachAssignments]);
   const percents = planVsShotPercents(summary);
   const inPlanFrames = summary.shotFrames - summary.extraFrames;
   const framesOf = (results: PlanVsShotResult[]) => summary.rows.reduce((n, r) => n + (results.includes(r.result) ? (r.shot?.frames ?? 0) : 0), 0);
