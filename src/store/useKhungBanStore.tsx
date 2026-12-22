@@ -38,7 +38,7 @@ import {
 } from '../data/seedData';
 import { mergeStates, newRecordId, MAX_AUDIT_LOGS, MAX_NOTIFICATIONS } from '../utils/stateMerge';
 import { registerFrameKey } from '../utils/registerFrame';
-import { getOpenShootKeys, isGroupSizeWaitingShoot, pruneFrameWarehouse, styleKey, verifiedFrameKey } from '../utils/demandScope';
+import { getOpenShootKeys, isGroupSizeWaitingShoot, pruneFrameWarehouse, pruneOldRecords, styleKey, verifiedFrameKey } from '../utils/demandScope';
 import { SCREEN_ROOM_SHOT_MIN_DATE, type SampleExcelRow, type SampleParseMeta } from '../utils/excelUtils';
 import {
   fetchKhungCanChup,
@@ -863,11 +863,12 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             return r.kehoachLate && assignedFrameIds.has(r.id) ? { ...r, kehoachLate: undefined } : r;
           });
 
+          const kept = pruneOldRecords(finalReqs, [...mergedIncoming, ...preservedOther]);
           return {
             ...prev,
             days: refreshRollingDays(prev.days),
-            demands: [...mergedIncoming, ...preservedOther],
-            requests: finalReqs,
+            demands: kept.demands,
+            requests: kept.requests,
             verifiedFrames: nextVerifiedFrames,
           };
         });
