@@ -108,17 +108,30 @@ function tokensMatchStyle(tokens: string[], styleCode: string): boolean {
   return tokens.some((tok) => tok === style || tok === base || (tok.length >= 4 && style.endsWith(tok)));
 }
 
+export interface ShotNotInPlanLine {
+  color: string;
+  groupSize: string;
+  frames: number;
+  note?: string;
+  priority?: string;
+  team?: string;
+}
+
 export interface ShotNotInPlan {
   ref: string;
   customer: string;
   technology: string;
-  groupSize: string;
-  colors: string[];
+  season: string;
+  po: string;
+  /** Ngày chụp (YYYY-MM-DD): file Phòng Bảng chỉ ghi ngày, không ghi giờ. */
+  date: string;
+  frames: number;
+  lines: ShotNotInPlanLine[];
 }
 
 /**
  * Dòng tô xanh trong file Phòng Bảng chụp đúng ngày `day` mà mã không có phiếu nào (chưa hủy) trong kế hoạch tuần chứa ngày đó.
- * Gộp theo mã + công nghệ, để Phòng Bảng thấy khung đã chụp ngoài kế hoạch.
+ * Gộp theo mã + công nghệ, giữ từng dòng (màu, nhóm size, số khung, ghi chú) để Phòng Bảng thấy khung đã chụp ngoài kế hoạch.
  */
 export function shotsNotInPlan(rows: ScreenRoomPlanRow[], requests: PrepRequest[], day: string): ShotNotInPlan[] {
   const weekStart = getWeekMonday(day);
@@ -128,8 +141,12 @@ export function shotsNotInPlan(rows: ScreenRoomPlanRow[], requests: PrepRequest[
     const { row } = entry;
     if (planned.some((r) => tokensMatchStyle(entry.tokens, r.styleCode))) continue;
     const key = `${refKey(row.ref)}|${refKey(row.technology)}`;
-    const group = groups.get(key) ?? { ref: row.ref.trim(), customer: row.customer, technology: row.technology, groupSize: row.groupSize, colors: [] };
-    if (row.color && !group.colors.includes(row.color)) group.colors.push(row.color);
+    const group = groups.get(key) ?? {
+      ref: row.ref.trim(), customer: row.customer, technology: row.technology, season: row.season, po: row.po, date: row.date, frames: 0, lines: [],
+    };
+    const frames = Number.parseInt(row.frames, 10) || 0;
+    group.frames += frames;
+    group.lines.push({ color: row.color, groupSize: row.groupSize, frames, note: row.note, priority: row.priority, team: row.team });
     groups.set(key, group);
   }
   return [...groups.values()].sort((a, b) => a.ref.localeCompare(b.ref) || a.technology.localeCompare(b.technology));
