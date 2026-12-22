@@ -1,6 +1,7 @@
 import type { AuditLogEntry, DemandOrder, DisposalRequest, PrepRequest, ScreenRoomPlanRow } from '../types/khungban';
 import { normalizeHeaderKey, parseFlexibleDate, parseScreenRoomWorkbookData } from '../../server/screenRoomWorkbook.mjs';
 import { addIsoDays, TODAY } from '../data/seedData';
+import { planVsShotLabel, type PlanVsShotSummary } from './planVsShot';
 
 /** Dòng mẫu đã hoàn thành chỉ nạp nếu ngày cần trong khoảng này trở đi (tránh nạp lại hàng nghìn dòng cũ). */
 const SAMPLE_DONE_LOOKBACK_DAYS = 7;
@@ -709,4 +710,25 @@ function validateSampleRows(rawRows: Record<string, unknown>[]): SampleParseResu
   }
 
   return { valid: true, rows: parsed, errors: [] };
+}
+
+/** Bảng đối chiếu chụp theo kế hoạch và phát sinh (Tổng quan, admin): mỗi hàng một dòng, kèm cột Kết quả. */
+export async function exportPlanVsShotExcel(summary: PlanVsShotSummary, from: string, to: string) {
+  const XLSX = await import('xlsx');
+  const sheet = XLSX.utils.json_to_sheet(summary.rows.map((row) => ({
+    'Mã kế hoạch': sanitizeExcelCell(row.plan?.styleCode ?? ''),
+    'Công nghệ': sanitizeExcelCell(row.plan?.technology ?? row.shot?.technology ?? ''),
+    'Khung KH': row.plan?.frames ?? '',
+    'Ngày KH': row.plan?.days.join(', ') ?? '',
+    'Mã đã chụp': sanitizeExcelCell(row.shot?.ref ?? ''),
+    'Khung đã chụp': row.shot?.frames ?? '',
+    'Ngày chụp': row.shot?.days.join(', ') ?? '',
+    'Kết quả': planVsShotLabel(row),
+    'Ghi chú': sanitizeExcelCell(row.shot?.note ?? ''),
+  })));
+  sheet['!cols'] = [18, 12, 10, 24, 18, 13, 24, 22, 30].map((wch) => ({ wch }));
+  if (sheet['!ref']) sheet['!autofilter'] = { ref: sheet['!ref'] };
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, sheet, 'Đối chiếu');
+  XLSX.writeFile(workbook, `Doi_chieu_chup_${from}_${to}.xlsx`);
 }

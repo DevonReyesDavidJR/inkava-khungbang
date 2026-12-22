@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { assertSharePointUrl, getSharePointSourceFile, handleSharePointFile } from './sharepoint.mjs';
-import { parseScreenRoomWorkbookData, SCREEN_ROOM_SHEET } from './screenRoomWorkbook.mjs';
+import { MAX_SCREEN_ROOM_ROWS, parseScreenRoomWorkbookData, SCREEN_ROOM_SHEET } from './screenRoomWorkbook.mjs';
 import {
   getBearerToken,
   hashPassword,
@@ -1562,11 +1562,22 @@ const server = http.createServer(async (req, res) => {
         const shotDate = url.searchParams.get('shotDate');
         const refs = url.searchParams.getAll('ref').map(screenRoomRefKey).filter(Boolean).slice(0, 500);
         if (shotDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(shotDate)) return sendJson(res, 400, { ok: false, error: 'Ngày chụp không hợp lệ.' });
-        if (shotDate === null && !refs.length) return sendJson(res, 400, { ok: false, error: 'Vui lòng cung cấp mã hàng.' });
+        const from = url.searchParams.get('from');
+        const to = url.searchParams.get('to');
+        const hasRange = from !== null || to !== null;
+        if (hasRange) {
+          const iso = /^\d{4}-\d{2}-\d{2}$/;
+          const span = iso.test(from ?? '') && iso.test(to ?? '') ? (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000 : NaN;
+          if (!(span >= 0 && span <= 186)) return sendJson(res, 400, { ok: false, error: 'Khoảng ngày không hợp lệ.' });
+        }
+        if (shotDate === null && !hasRange && !refs.length) return sendJson(res, 400, { ok: false, error: 'Vui lòng cung cấp mã hàng.' });
         loadScreenRoomPlan();
         const sync = db.prepare('SELECT attempted_at, error FROM screen_room_sync WHERE id = 1').get();
         // shotDate: mọi dòng đã tô xanh của ngày đó, để thấy cả mã không có trong kế hoạch.
-        const rows = shotDate !== null
+        // from/to: mọi dòng đã tô xanh trong khoảng, cho bảng đối chiếu chụp theo kế hoạch.
+        const rows = hasRange
+          ? Object.values(cachedScreenRoomPlan.rowsByRef).flat().filter((row) => row.shotCompleted && row.date >= from && row.date <= to).slice(0, MAX_SCREEN_ROOM_ROWS) // = cả sheet: không bao giờ cắt bớt
+          : shotDate !== null
           ? Object.values(cachedScreenRoomPlan.rowsByRef).flat().filter((row) => row.shotCompleted && row.date === shotDate).slice(0, 2000)
           : refs.flatMap((ref) => (Object.hasOwn(cachedScreenRoomPlan.rowsByRef, ref) ? cachedScreenRoomPlan.rowsByRef[ref] : []));
         return sendJson(res, 200, {
