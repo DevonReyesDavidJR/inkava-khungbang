@@ -19,7 +19,7 @@ export type WorkOrderType = 'SAN_XUAT' | 'MAU' | 'AD_HOC';
 
 export type ImportSource = 'ke-hoach' | 'phong-bang' | 'phat-trien-mau';
 
-export type ScreenRoomSheet = 'NANG-LUC-CHUP-BANG';
+type ScreenRoomSheet = 'NANG-LUC-CHUP-BANG';
 
 /** Mã khung chụp ngoài danh sách kế hoạch của phiếu. */
 export interface ExtraShotFrame { code: string; note: string; by: string; at: string }
@@ -43,9 +43,9 @@ export interface ScreenRoomPlanRow {
   shotCompleted?: boolean;
 }
 
-export type InspectionStatus = 'CHUA_KIEM' | 'DU_KHUNG' | 'CAN_CANH';
+type InspectionStatus = 'CHUA_KIEM' | 'DU_KHUNG' | 'CAN_CANH';
 
-export type PrepStatus = 'CHO_XEP' | 'DA_XEP' | 'DA_XONG';
+type PrepStatus = 'CHO_XEP' | 'DA_XEP' | 'DA_XONG';
 
 export type ShiftType = 'CA_1' | 'CA_2';
 
@@ -154,9 +154,9 @@ export interface DayCapacityConfig {
   note?: string;
 }
 
-export type FrameCondition = 'NG' | 'OK';
+type FrameCondition = 'NG' | 'OK';
 
-export type DisposalStatus =
+type DisposalStatus =
   | 'CHO_DUYET_NG'        // Chờ Tổ trưởng canh khung duyệt
   | 'CHO_DUYET_OK'        // Chờ Kế hoạch xác nhận reorder 3 tháng
   | 'DA_DUYET_CHO_HUY'    // Đã duyệt, chờ gỡ bản thu hồi khung nhôm
@@ -217,7 +217,7 @@ export interface FrameShortageAlert {
   resolvedBy?: string;
 }
 
-export type NotificationSeverity = 'INFO' | 'WARNING' | 'CRITICAL' | 'SUCCESS';
+type NotificationSeverity = 'INFO' | 'WARNING' | 'CRITICAL' | 'SUCCESS';
 
 export interface AppNotification {
   id: string;

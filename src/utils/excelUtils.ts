@@ -25,7 +25,7 @@ export interface SampleExcelRow {
   note?: string;
 }
 
-export interface SampleValidationError {
+interface SampleValidationError {
   row: number;
   column: string;
   message: string;
@@ -45,7 +45,7 @@ export interface SampleParseResult {
   meta?: SampleParseMeta;
 }
 
-export const REQUIRED_SAMPLE_COLUMNS = [
+const REQUIRED_SAMPLE_COLUMNS = [
   'Mã mẫu',
   'Khách hàng',
   'Hình in',
@@ -57,7 +57,7 @@ export const REQUIRED_SAMPLE_COLUMNS = [
 ] as const;
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
-export const MAX_SAMPLE_ROWS = 15000;
+const MAX_SAMPLE_ROWS = 15000;
 
 /**
  * Neutralize Excel/CSV formula injection (=, +, -, @, tab, CR) on exported text cells.
@@ -632,7 +632,7 @@ export async function parseSampleExcelFile(file: File): Promise<SampleParseResul
   };
 }
 
-export function validateSampleRows(rawRows: Record<string, unknown>[]): SampleParseResult {
+function validateSampleRows(rawRows: Record<string, unknown>[]): SampleParseResult {
   const errors: SampleValidationError[] = [];
   const parsed: SampleExcelRow[] = [];
 

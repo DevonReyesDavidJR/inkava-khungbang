@@ -6,8 +6,8 @@ import React, { useRef, useState } from 'react';
  * - Crisp vertical 100% milestone divider locked between segment 10 and 11 on EVERY row
  * - Segments 10..13 = 101% -> 140% overload zone
  */
-export const LOAD_BAR_NORMAL_SEGMENTS = 10;
-export const LOAD_BAR_OVER_SEGMENTS = 4;
+const LOAD_BAR_NORMAL_SEGMENTS = 10;
+const LOAD_BAR_OVER_SEGMENTS = 4;
 export const LOAD_BAR_THRESHOLD_LABEL = '100%';
 
 interface TechLoadBarProps {

@@ -879,6 +879,32 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     return <span className="text-xs font-medium text-red-800 whitespace-nowrap">Đột xuất</span>;
   };
 
+  const ALERT_TAG = 'rounded-md bg-red-50 px-1.5 py-0.5 text-xs font-medium text-red-800 ring-1 ring-inset ring-red-200 whitespace-nowrap';
+  // Nhãn đầu dòng dùng chung cho hàng chờ và lịch theo ngày, cả điện thoại lẫn máy tính.
+  const renderRowTags = (g: StyleRequestGroup, isOverdue: boolean) => {
+    const techs = Array.from(styleTechMap.get(g.styleCode) ?? []);
+    return (
+      <>
+        {isOverdue && <span className={ALERT_TAG}>Tồn ngày trước</span>}
+        {g.urgent && (
+          <span className={`inline-flex items-center gap-1 ${ALERT_TAG}`}>
+            <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
+          </span>
+        )}
+        {typeBadge(g.type)}
+        {renderStyleCode(g)}
+        {renderEditedBadge(g)}
+        <span className="text-xs text-ink-muted">{g.machineTech}</span>
+        {renderSeasonBadge(g)}
+        {techs.length > 1 && (
+          <span title={`Mã ${g.styleCode} có ${techs.length} công nghệ in: ${techs.join(', ')}`} className="text-xs text-ink-muted">
+            Đa công nghệ: {techs.join(' + ')}
+          </span>
+        )}
+      </>
+    );
+  };
+
   return (
     <div className="w-full min-w-0 max-w-full space-y-4 overflow-x-hidden">
       <PageHeader icon="schedule" title={isSampleTeam ? 'Đề nghị mẫu' : 'Kế hoạch chụp'}>
@@ -1053,22 +1079,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                        {g.urgent && (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-red-50 px-1.5 py-0.5 text-xs font-medium text-red-800 ring-1 ring-inset ring-red-200">
-                            <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
-                          </span>
-                        )}
-                        {typeBadge(g.type)}
-                        {renderStyleCode(g)}
-{renderEditedBadge(g)}
-                        <span className="text-xs text-ink-muted">
-                          {g.machineTech}
-                        </span>
-                        {(styleTechMap.get(g.styleCode)?.size ?? 0) > 1 && (
-                          <span className="text-xs text-ink-muted">
-                            Đa công nghệ: {Array.from(styleTechMap.get(g.styleCode) ?? []).join(' + ')}
-                          </span>
-                        )}
+                        {renderRowTags(g, false)}
                       </div>
                       <span className="text-sm font-semibold text-ink-accent tabular-nums shrink-0">
                         {g.totalFrames} khung
@@ -1175,12 +1186,6 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                     const defaultDate = days.some((d) => d.date === g.earliestNeededDate)
                       ? g.earliestNeededDate
                       : days[0].date;
-                    const shortType =
-                      g.type === 'SAN_XUAT'
-                        ? { label: "SX", cls: "text-ink-muted" }
-                        : g.type === 'MAU'
-                          ? { label: "Mẫu", cls: "text-amber-900" }
-                          : { label: "Đột xuất", cls: "text-red-800" };
                     const isExpanded = Boolean(expandedReqIds[g.key]);
                     const allLabels = g.requests.flatMap((req) =>
                       g.requests.length > 1 ? [`${req.groupSize}${req.framesCount > 1 ? ` (${req.framesCount})` : ''}`] : getItemizedFrames(req)
@@ -1190,27 +1195,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                       <tr key={g.key} className={'hover:bg-ink-paper/50'}>
                         <td className="px-3 py-2.5 align-middle">
                           <div className="flex flex-wrap items-center gap-1">
-                            {g.urgent && (
-                              <span className="inline-flex items-center gap-0.5 rounded-md bg-red-50 px-1.5 py-0.5 text-xs font-medium text-red-800 ring-1 ring-inset ring-red-200">
-                                <Lightning size={10} weight="fill" aria-hidden="true" /> Khẩn
-                              </span>
-                            )}
-                            <span className={`text-xs font-medium ${shortType.cls}`}>
-                              {shortType.label}
-                            </span>
-                            {renderStyleCode(g)}
-{renderEditedBadge(g)}
-                            <span className="text-xs text-ink-muted">
-                              {g.machineTech}
-                            </span>
-                            {(styleTechMap.get(g.styleCode)?.size ?? 0) > 1 && (
-                              <span
-                                title={`Mã ${g.styleCode} có ${styleTechMap.get(g.styleCode)?.size} công nghệ in: ${Array.from(styleTechMap.get(g.styleCode) ?? []).join(', ')}`}
-                                className="text-xs text-ink-muted"
-                              >
-                                Đa công nghệ: {Array.from(styleTechMap.get(g.styleCode) ?? []).join(' + ')}
-                              </span>
-                            )}
+                            {renderRowTags(g, false)}
                           </div>
                           <div
                             title={`${g.customer} · ${g.poNumber} · ${g.machines.join(', ')}`}
@@ -1394,23 +1379,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                          {isOverdue && (
-                            <span className="rounded-md bg-red-50 px-1.5 py-0.5 text-xs font-medium text-red-800 ring-1 ring-inset ring-red-200 whitespace-nowrap">
-                              Tồn ngày trước
-                            </span>
-                          )}
-                          {typeBadge(g.type)}
-                          {renderStyleCode(g)}
-{renderEditedBadge(g)}
-                          <span className="text-xs text-ink-muted">
-                            {g.machineTech}
-                          </span>
-                          {renderSeasonBadge(g)}
-                          {(styleTechMap.get(g.styleCode)?.size ?? 0) > 1 && (
-                            <span className="text-xs text-ink-muted">
-                              Đa công nghệ: {Array.from(styleTechMap.get(g.styleCode) ?? []).join(' + ')}
-                            </span>
-                          )}
+                          {renderRowTags(g, isOverdue)}
                         </div>
                         <span className={`shrink-0 text-sm font-semibold tabular-nums text-ink-charcoal`}>
                           {g.doneFrames}/{g.totalFrames} khung
@@ -1597,12 +1566,6 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                         ? [getRepresentativeSharedRequest(g.requests)]
                         : g.requests;
                       const visibleReqs = isExpanded ? uniqueFrameReqs : uniqueFrameReqs.slice(0, 5);
-                      const shortType =
-                        g.type === 'SAN_XUAT'
-                          ? { label: "SX", cls: "text-ink-muted" }
-                          : g.type === 'MAU'
-                            ? { label: "Mẫu", cls: "text-amber-900" }
-                            : { label: "Đột xuất", cls: "text-red-800" };
                       return (
                         <tr
                           key={g.key}
@@ -1618,31 +1581,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                         >
                           <td className={`px-3 py-2.5 align-middle ${isOverdue ? 'border-l-2 border-l-red-600' : ''}`}>
                             <div className="flex flex-wrap items-center gap-1">
-                              {isOverdue && (
-                                <span className="rounded-md bg-red-50 px-1.5 py-0.5 text-xs font-medium text-red-800 ring-1 ring-inset ring-red-200 whitespace-nowrap">
-                                  Tồn ngày trước
-                                </span>
-                              )}
-                              {g.urgent && (
-                                <span className="rounded-md bg-red-50 px-1.5 py-0.5 text-xs font-medium text-red-800 ring-1 ring-inset ring-red-200">Khẩn</span>
-                              )}
-                              <span className={`text-xs font-medium ${shortType.cls}`}>
-                                {shortType.label}
-                              </span>
-                              {renderStyleCode(g)}
-{renderEditedBadge(g)}
-                              <span className="text-xs text-ink-muted">
-                                {g.machineTech}
-                              </span>
-                              {renderSeasonBadge(g)}
-                              {(styleTechMap.get(g.styleCode)?.size ?? 0) > 1 && (
-                                <span
-                                  title={`Mã ${g.styleCode} có ${styleTechMap.get(g.styleCode)?.size} công nghệ in: ${Array.from(styleTechMap.get(g.styleCode) ?? []).join(', ')}`}
-                                  className="text-xs text-ink-muted"
-                                >
-                                  Đa công nghệ: {Array.from(styleTechMap.get(g.styleCode) ?? []).join(' + ')}
-                                </span>
-                              )}
+                              {renderRowTags(g, isOverdue)}
                             </div>
                             <div
                               title={`${g.customer} · ${g.poNumber} · ${g.machines.join(', ')}`}

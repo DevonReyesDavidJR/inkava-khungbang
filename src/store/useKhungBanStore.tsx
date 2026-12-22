@@ -5,7 +5,6 @@ import {
   DayCapacityConfig,
   DemandOrder,
   DisposalRequest,
-  FrameCondition,
   FrameShortageAlert,
   GroupSizeDemand,
   ImportSource,
@@ -46,7 +45,6 @@ import {
   remapCompletedFrames,
   resolveNoFrameCodeLabels,
   extractChecklistFromKhungResponse,
-  getNewKehoachDemandOrders,
   mapKhungCanChupToDemandOrders,
   mapKhungCanChupToPrepRequests,
   mergeKehoachRequestProgress,
@@ -57,7 +55,6 @@ import {
   getKehoachScheduledAssignments,
   getKehoachTechnology,
   syncDemandMachineWithKehoach,
-  type KehoachDemandImport,
   type KehoachScheduledAssignment,
   kehoachPendingDate,
   kehoachRequestDays,
@@ -94,7 +91,7 @@ function placeByPendingColor(r: PrepRequest, live: KehoachScheduledAssignment[] 
   return { ...r, status: 'DA_XEP', plannedDate: apiDate, plannedShift: r.plannedShift ?? 'CA_1', urgent, machine };
 }
 
-export function isNoFrameCodeRequest(r: Pick<PrepRequest, 'kehoachNoFrameCode' | 'groupSize'>): boolean {
+function isNoFrameCodeRequest(r: Pick<PrepRequest, 'kehoachNoFrameCode' | 'groupSize'>): boolean {
   return Boolean(r.kehoachNoFrameCode) || r.groupSize.trim().toUpperCase() === 'KHÔNG CÓ MÃ KHUNG';
 }
 
@@ -119,7 +116,7 @@ function sharesFrameSet(a: PrepRequest, b: PrepRequest): boolean {
   return false;
 }
 
-export interface KhungBanState {
+interface KhungBanState {
   currentRole: UserRole;
   settings: SystemSettings;
   days: DayCapacityConfig[];
@@ -196,7 +193,6 @@ interface DayLoadSummary {
 
 interface KhungBanContextValue extends KhungBanState {
   setCurrentRole: (role: UserRole) => void;
-  resetDemoData: () => void;
   syncError: string | null;
   dayLoadSummaries: DayLoadSummary[];
   // F-KB-02: Warehouse inspection
@@ -268,21 +264,11 @@ interface KhungBanContextValue extends KhungBanState {
     }>
   ) => void;
   resolveShortageAlert: (alertId: string) => void;
-  createDisposalRequest: (params: {
-    styleCode: string;
-    customer: string;
-    artworkCode: string;
-    groupSize: string;
-    colorLayer: string;
-    condition: FrameCondition;
-    reason: string;
-  }) => void;
   approveNgDisposal: (disposalId: string, approve: boolean, note?: string) => void;
   decideOkDisposal: (disposalId: string, decision: OkReorderDecision, keepUntilDate?: string, note?: string) => void;
   executeDisposalByWarehouse: (disposalId: string, note?: string) => void;
   // F-KB-01 Sample upload & live API sync
   importSampleRows: (rows: SampleExcelRow[], format: SampleParseMeta['format'], viaApi: boolean, auto?: boolean) => { count: number; frames: number };
-  importDemandOrdersFromApi: (imports: KehoachDemandImport[], sourceLabel?: string) => number;
   saveImportSourceUrl: (source: ImportSource, url: string) => void;
   reconcileScreenRoomShotRows: (rows: ScreenRoomPlanRow[]) => number;
   enrichRequestChecklist: (
@@ -1185,21 +1171,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setState((prev) => ({ ...prev, currentRole: role }));
   };
 
-  const resetDemoData = () => {
-    localStorage.removeItem(STORAGE_KEY);
-    setState({
-      currentRole: 'CANH_KHUNG_LEAD',
-      settings: INITIAL_SETTINGS,
-      days: INITIAL_DAYS,
-      demands: INITIAL_DEMANDS,
-      requests: INITIAL_REQUESTS,
-      disposals: INITIAL_DISPOSALS,
-      shortageAlerts: [],
-      notifications: INITIAL_NOTIFICATIONS,
-      auditLogs: INITIAL_AUDIT_LOGS,
-    });
-  };
-
   const markGroupSizeReady = (demandId: string, gsId: string, note?: string) => {
     setState((prev) => {
       const targetDemand = prev.demands.find((d) => d.id === demandId);
@@ -1898,47 +1869,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
-  const createDisposalRequest: KhungBanContextValue['createDisposalRequest'] = (params) => {
-    setState((prev) => {
-      const id = newRecordId('HUY');
-      const isOk = params.condition === 'OK';
-      const newDisp: DisposalRequest = {
-        id,
-        ...params,
-        requestedBy: actorLabel(prev.currentRole),
-        requestedRole: prev.currentRole,
-        requestedAt: nowFullStr(),
-        status: isOk ? 'CHO_DUYET_OK' : 'CHO_DUYET_NG',
-        lastRunDate: 'Chưa có dữ liệu KHSX',
-        openPOs: [],
-        reorderForecast3M: 'Chưa có dữ liệu dự báo reorder từ KHSX',
-        hoursWaiting: 0,
-      };
-
-      const extra = pushLogAndNotif(
-        prev,
-        {
-          action: `Đề nghị hủy khung ${params.condition}`,
-          entity: `${id} / ${params.styleCode}`,
-          detail: `${params.groupSize} - ${params.colorLayer}. Lý do: ${params.reason}`,
-        },
-        {
-          title: isOk
-            ? `Cần Kế hoạch duyệt hủy khung OK: ${params.styleCode}`
-            : `Cần Tổ trưởng căng khung duyệt hủy NG: ${params.styleCode}`,
-          message: `${ROLES[prev.currentRole].userName} đề nghị hủy ${params.styleCode} (${params.groupSize}).`,
-          severity: isOk ? 'WARNING' : 'INFO',
-          targetRoles: isOk ? ['PLANNER'] : ['CANH_KHUNG_LEAD'],
-          category: 'DISPOSAL',
-        }
-      );
-
-      const verifiedFrames = removeVerifiedForStyleFrame(prev.verifiedFrames, params.styleCode, params.groupSize);
-
-      return { ...prev, disposals: [newDisp, ...prev.disposals], verifiedFrames, ...extra };
-    });
-  };
-
   const approveNgDisposal = (disposalId: string, approve: boolean, note?: string) => {
     setState((prev) => {
       const target = prev.disposals.find((d) => d.id === disposalId);
@@ -2130,42 +2060,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return { ...prev, requests, ...extra };
     });
     return { count: preview.added.length, frames: preview.added.reduce((sum, r) => sum + r.framesCount, 0) };
-  };
-
-  const importDemandOrdersFromApi: KhungBanContextValue['importDemandOrdersFromApi'] = (
-    imports,
-    sourceLabel = 'API kehoach.inkava.com.vn'
-  ) => {
-    const addedCount = getNewKehoachDemandOrders(state.demands, imports).length;
-    if (addedCount === 0) return 0;
-    setState((prev) => {
-      const orders = getNewKehoachDemandOrders(prev.demands, imports);
-      if (orders.length === 0) return prev;
-      const styles = Array.from(new Set(orders.map((o) => o.styleCode))).join(', ');
-
-      const extra = pushLogAndNotif(
-        prev,
-        {
-          action: 'Đồng bộ mã khung từ API KHSX',
-          entity: `${styles} (${orders.length} mã/màu)`,
-          detail: `Nạp ${orders.length} đơn khung thực tế từ ${sourceLabel} vào danh sách Kiểm kho.`,
-        },
-        {
-          title: `Đã nạp từ API KHSX: ${styles} (${orders.length} mã/màu)`,
-          message: `${ROLES[prev.currentRole].userName} vừa đồng bộ bộ khung thực tế từ ${sourceLabel}. Tổ sản xuất có thể kiểm kho & gửi yêu cầu căng ngay.`,
-          severity: 'SUCCESS',
-          targetRoles: ['SX_LEAD', 'CANH_KHUNG_LEAD', 'PLANNER'],
-          category: 'KHSX_CHANGE',
-        }
-      );
-
-      return {
-        ...prev,
-        demands: [...orders, ...prev.demands],
-        ...extra,
-      };
-    });
-    return addedCount;
   };
 
   const saveImportSourceUrl: KhungBanContextValue['saveImportSourceUrl'] = (source, url) => {
@@ -2572,7 +2466,6 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     ...state,
     shortageAlerts: state.shortageAlerts ?? [],
     setCurrentRole,
-    resetDemoData,
     syncError,
     dayLoadSummaries,
     markGroupSizeReady,
@@ -2590,12 +2483,10 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     reportFrameShortageToPlanner,
     approveShortageProposal,
     resolveShortageAlert,
-    createDisposalRequest,
     approveNgDisposal,
     decideOkDisposal,
     executeDisposalByWarehouse,
     importSampleRows,
-    importDemandOrdersFromApi,
     saveImportSourceUrl,
     reconcileScreenRoomShotRows,
     enrichRequestChecklist,

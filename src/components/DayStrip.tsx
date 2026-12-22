@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-export interface DayStripItem {
+interface DayStripItem {
   /** Ngày ISO, hoặc 'WEEK' cho ô "Cả tuần". */
   key: string;
   /** Dòng trên: "T2", "Hôm nay", "Cả tuần". */

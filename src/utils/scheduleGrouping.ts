@@ -2,18 +2,18 @@ import { getMachineTechnology } from '../data/seedData';
 import { formatKehoachSizeSummary, sortSizesNaturally } from '../services/kehoachApi';
 import type { PrepRequest, ShiftType, WorkOrderType } from '../types/khungban';
 
-export interface ItemizedFrame {
+interface ItemizedFrame {
   globalIndex: number;
   label: string;
 }
 
-export interface FrameGroup {
+interface FrameGroup {
   key: string;
   label: string;
   items: ItemizedFrame[];
 }
 
-export interface SizeVariantBucket {
+interface SizeVariantBucket {
   sizeTag: string;
   frameCode: string;
   requests: PrepRequest[];
@@ -129,7 +129,7 @@ export function getFramesByGroupSize(req: PrepRequest): FrameGroup[] {
   ];
 }
 
-export function parseFrameSizeFamily(groupSize: string): { baseCode: string; sizeTag: string } | null {
+function parseFrameSizeFamily(groupSize: string): { baseCode: string; sizeTag: string } | null {
   const trimmed = groupSize.trim();
   const sizeMatch = trimmed.match(/^(.+?)[\s_]+(SIZE\s*[\w+\-/]+)$/i);
   if (sizeMatch && sizeMatch[1].trim().length >= 3) {
@@ -142,7 +142,7 @@ export function parseFrameSizeFamily(groupSize: string): { baseCode: string; siz
   return null;
 }
 
-export function isSharedCodeKhung(r: PrepRequest): boolean {
+function isSharedCodeKhung(r: PrepRequest): boolean {
   if (r.type === 'AD_HOC' || r.kehoachNoFrameCode) return false;
   const gs = r.groupSize.trim();
   if (!gs || gs.toUpperCase() === 'KHÔNG CÓ MÃ KHUNG') return false;

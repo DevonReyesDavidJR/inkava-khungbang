@@ -5,13 +5,12 @@ import { useFocusTrap } from '../motion/motionTokens';
 import { fetchKhungByRef, findKehoachAssignmentsForStyle, type KehoachFrameDetail, formatKehoachSizeSummary, getKehoachAssignedTechnologies, getPlannedKehoachFrameLists, KEHOACH_FRAME_COLUMNS, type KehoachKhungResponse } from '../services/kehoachApi';
 import { lookupScreenRoomPlan, type ScreenRoomPlanLookup, type ScreenRoomSampleContext } from '../services/screenRoomPlan';
 import { exportKehoachFrameApproval } from '../utils/excelUtils';
-import { formatVnDateFull } from '../data/seedData';
+import { formatVnDateFull, formatVnDateShort } from '../data/seedData';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { ScreenRoomPlanByRef } from './ScreenRoomPlanByRef';
 import { pickScreenRowsForRef, refKey } from '../utils/screenRoomStatus';
 import { isServerApiMode, serverApiRequest } from '../services/serverSync';
 
-const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 interface ColorBlock {
   printId: number;
@@ -306,7 +305,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
                           <span className="font-semibold">Hình in {b.print} #{b.printId}</span>
                           <span>{perCode ? `${perCode} khung/mã khung theo API` : 'API chưa có số khung'}{detailTotal ? ` · chi tiết ${detailTotal} khung` : ''}{b.soKhungXeo ? ` · ${b.soKhungXeo} khung xéo` : ''}</span>
                         </p>
-                        <p className="mt-0.5">Lên máy {b.days.map(ddmm).join(', ')}{b.machines.length ? ` · ${b.machines.join(', ')}` : ''}</p>
+                        <p className="mt-0.5">Lên máy {b.days.map((d) => formatVnDateShort(d)).join(', ')}{b.machines.length ? ` · ${b.machines.join(', ')}` : ''}</p>
                         <p className="mt-0.5 break-words">
                           {b.codes.map((c) => `${c.code} (${c.nhom}${c.soKhung ? ` · ${c.soKhung} khung` : ''})`).join(' · ')}
                         </p>

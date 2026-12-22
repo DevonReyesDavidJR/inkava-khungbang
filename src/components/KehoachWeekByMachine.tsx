@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { addIsoDays, getWeekMonday, TODAY } from '../data/seedData';
+import { addIsoDays, formatVnDateShort, getWeekMonday, TODAY } from '../data/seedData';
 import type { KehoachScheduledAssignment } from '../services/kehoachApi';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { refKey, type ShotStatus } from '../utils/screenRoomStatus';
@@ -28,7 +28,6 @@ interface RefCell {
   need: string | null;
 }
 
-const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 interface MachineRow {
   machine: string;
   tech: string;
@@ -222,7 +221,7 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
                                 const detail = [
                                   shared ? 'dùng chung khung' : cell.frames > 0 ? `${cell.frames} khung` : 'chưa rõ số khung',
                                   cell.groupSizes.size > 0 ? `${cell.groupSizes.size} nhóm size` : null,
-                                  cell.need ? `cần ${ddmm(cell.need)}` : null,
+                                  cell.need ? `cần ${formatVnDateShort(cell.need)}` : null,
                                 ].filter(Boolean).join(' · ');
                                 const statusText =
                                   status === 'done' ? 'Phòng Bảng: đã chụp'
@@ -233,7 +232,7 @@ export function KehoachWeekByMachine({ assignments, lastSyncAt, stale, onOpen }:
                                     key={ref}
                                     type="button"
                                     onClick={() => onOpen(ref)}
-                                    title={[customer, detail, shared && first ? `bộ khung chụp một lần cho ${cell.tech}, tính ở ${first.machine} ngày ${ddmm(first.day)}` : null, statusText].filter(Boolean).join(' · ')}
+                                    title={[customer, detail, shared && first ? `bộ khung chụp một lần cho ${cell.tech}, tính ở ${first.machine} ngày ${formatVnDateShort(first.day)}` : null, statusText].filter(Boolean).join(' · ')}
                                     className={`flex min-h-6 flex-col items-start rounded px-2 py-0.5 text-left hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink-accent ${tone} ${
                                       q && `${ref} ${customer}`.toLocaleLowerCase('vi-VN').includes(q) ? 'ring-2 ring-ink-accent' : ''
                                     }`}

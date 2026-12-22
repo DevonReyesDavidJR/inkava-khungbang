@@ -26,7 +26,7 @@ export const shortRefKey = (ref: string): string | null => {
 };
 
 /** Mã màu so khớp: viết hoa, bỏ khoảng trắng, chữ O coi như số 0 (file ghi "GHO", API ghi "GH0"). */
-export const colorKey = (color: string) => refKey(color).replace(/\s+/g, '').replace(/O/g, '0');
+const colorKey = (color: string) => refKey(color).replace(/\s+/g, '').replace(/O/g, '0');
 
 /**
  * Dòng Phòng Bảng của một mã API: ưu tiên dòng ghi đúng mã; không có thì lấy dòng ghi mã rút gọn

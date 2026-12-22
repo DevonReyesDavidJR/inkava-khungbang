@@ -18,7 +18,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * Dữ liệu cũ có thể có hai bản ghi cùng id (id ngẫu nhiên kiểu cũ). Bản gặp sau được đổi id theo thứ tự xuất hiện,
  * nên mọi trình duyệt đổi giống nhau và gộp theo id không làm mất hay nhân đôi bản ghi.
  */
-export function dedupeRecordIds<S extends object>(state: S): S {
+function dedupeRecordIds<S extends object>(state: S): S {
   let out: Loose | null = null;
   for (const key of KEYED) {
     const list = (state as unknown as Loose)[key];
