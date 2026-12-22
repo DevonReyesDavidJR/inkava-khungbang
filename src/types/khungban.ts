@@ -103,6 +103,8 @@ export interface PrepRequest {
   kehoachTechnologyCount?: number;
   /** Phiếu dựng từ lệnh API chưa có mã khung: hiện cảnh báo đỏ, mỗi màu một dòng thay cho khung. */
   kehoachNoFrameCode?: boolean;
+  /** Phiếu chưa có mã khung: khung của cùng hình in đã có ở công nghệ khác, vd. ["Bàn: 236B_G2_OL_SIZE XS-M"]. */
+  kehoachOtherMachineFrames?: string[];
   type: WorkOrderType;
   groupSize: string;
   nhomSize?: string[];
