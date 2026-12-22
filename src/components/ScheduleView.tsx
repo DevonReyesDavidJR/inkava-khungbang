@@ -1848,7 +1848,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               </ul>
             </section>
           )}
-          {!isSampleTeam && <ShotsNotInPlan day={historyDay} requests={requests} />}
+          {!isSampleTeam && <ShotsNotInPlan day={historyDay} requests={requests} schedule={kehoachAssignments} />}
         </div>
       )}
         </>

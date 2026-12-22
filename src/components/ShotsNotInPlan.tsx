@@ -8,7 +8,7 @@ import { shotsNotInPlan } from '../utils/screenRoomTick';
 const POLL_MS = 60_000;
 
 /** Mã đã tô xanh (đã chụp) trong file Phòng Bảng ngày `day` mà kế hoạch tuần này không có. */
-export function ShotsNotInPlan({ day, requests }: { day: string; requests: PrepRequest[] }) {
+export function ShotsNotInPlan({ day, requests, schedule }: { day: string; requests: PrepRequest[]; schedule: { ref: string; day: string }[] }) {
   const [rows, setRows] = useState<ScreenRoomPlanRow[]>([]);
 
   useEffect(() => {
@@ -23,7 +23,7 @@ export function ShotsNotInPlan({ day, requests }: { day: string; requests: PrepR
     };
   }, [day]);
 
-  const items = shotsNotInPlan(rows, requests, day);
+  const items = shotsNotInPlan(rows, requests, day, schedule);
   if (items.length === 0) return null;
 
   return (
