@@ -216,6 +216,9 @@ interface KhungBanContextValue extends KhungBanState {
   scheduleRequest: (requestId: string, plannedDate: string, plannedShift: ShiftType) => { ok: boolean; error?: string; warning?: string };
   unscheduleRequest: (requestId: string) => void;
   savePartialProgress: (requestId: string, completedFrameIndices: number[], partialNote: string, expectedVersion: string) => void;
+  /** Ghi mã khung Phòng Bảng chụp ngoài danh sách kế hoạch của phiếu. */
+  addExtraShotFrame: (requestId: string, code: string, note: string) => void;
+  removeExtraShotFrame: (requestId: string, code: string) => void;
   markRequestDone: (
     requestId: string,
     expectedVersion: string,
@@ -1538,6 +1541,39 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
+  const addExtraShotFrame: KhungBanContextValue['addExtraShotFrame'] = (requestId, code, note) => {
+    setState((prev) => {
+      const req = prev.requests.find((r) => r.id === requestId);
+      const clean = code.trim();
+      if (!req || req.orderCancelled || !clean || !getPermissions(prev.currentRole).canConfirmPrep) return prev;
+      if ((req.extraShotFrames ?? []).some((f) => screenRefKey(f.code) === screenRefKey(clean))) return prev;
+      const frame = { code: clean, note: note.trim(), by: actorLabel(prev.currentRole), at: nowFullStr() };
+      const requests = prev.requests.map((r) => (r.id === requestId ? { ...r, extraShotFrames: [...(r.extraShotFrames ?? []), frame] } : r));
+      const extra = pushLogAndNotif(prev, {
+        action: 'Chụp ngoài kế hoạch',
+        entity: `${req.id} / ${req.styleCode} (${req.groupSize})`,
+        detail: `Thêm mã khung ${clean}${frame.note ? ` · ${frame.note}` : ''}`,
+      });
+      return { ...prev, requests, ...extra };
+    });
+  };
+
+  const removeExtraShotFrame: KhungBanContextValue['removeExtraShotFrame'] = (requestId, code) => {
+    setState((prev) => {
+      const req = prev.requests.find((r) => r.id === requestId);
+      if (!req?.extraShotFrames?.length || !getPermissions(prev.currentRole).canConfirmPrep) return prev;
+      const rest = req.extraShotFrames.filter((f) => screenRefKey(f.code) !== screenRefKey(code));
+      if (rest.length === req.extraShotFrames.length) return prev;
+      const requests = prev.requests.map((r) => (r.id === requestId ? { ...r, extraShotFrames: rest.length > 0 ? rest : undefined } : r));
+      const extra = pushLogAndNotif(prev, {
+        action: 'Bỏ mã chụp ngoài kế hoạch',
+        entity: `${req.id} / ${req.styleCode} (${req.groupSize})`,
+        detail: `Bỏ mã khung ${code}`,
+      });
+      return { ...prev, requests, ...extra };
+    });
+  };
+
   const reopenRequest: KhungBanContextValue['reopenRequest'] = (requestId, keepIndices) => {
     setState((prev) => {
       const req = prev.requests.find((r) => r.id === requestId);
@@ -2556,6 +2592,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     scheduleRequest,
     unscheduleRequest,
     savePartialProgress,
+    addExtraShotFrame,
+    removeExtraShotFrame,
     markRequestDone,
     reopenRequest,
     toggleDayOvertime,
