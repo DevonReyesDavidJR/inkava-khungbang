@@ -11,7 +11,8 @@ import { useKhungBan } from '../store/useKhungBanStore';
 import { isOpenUrgentRequest } from '../utils/demandScope';
 import { getRegisterFrame, registerFrameLabel } from '../utils/registerFrame';
 import type { ScreenRoomPlanRow } from '../types/khungban';
-import { colorShotFromPlan, refKey, screenRowsForRef, shortRefKey, shotStatusFromPlan, type ShotStatus } from '../utils/screenRoomStatus';
+import { colorShotFromPlan, refKey, screenRowsForRef, shortRefKey, type ShotStatus } from '../utils/screenRoomStatus';
+import { frameShotSummary } from '../utils/shotStatus';
 
 const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const WEEKDAYS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -26,7 +27,7 @@ interface Props {
 
 /**
  * Chỉ đọc. Mã, công nghệ, số khung, ngày cần lấy từ lịch API Kế hoạch;
- * đã chụp hay chưa lấy từ file Phòng Bảng (tô xanh lá = đã chụp, màu khác = chưa).
+ * đã chụp hay chưa lấy từ ô tích trên phiếu chụp; màu theo file Phòng Bảng chỉ để xem chi tiết.
  */
 export function WeekWorkView({ onNavigate }: Props) {
   const { kehoachAssignments, requests, disposals, currentRole, registerFrames } = useKhungBan();
@@ -266,19 +267,15 @@ export function WeekWorkView({ onNavigate }: Props) {
     () =>
       filledItems
         .map((i) => {
-          if (!planReady) return { ...i, status: 'unknown' as ShotStatus };
+          // Trạng thái lấy từ ô tích trên phiếu (nguồn chung). Màu theo file Phòng Bảng chỉ để xem chi tiết.
+          const status = frameShotSummary(requests, i.ref, i.tech).status;
+          if (!planReady) return { ...i, status };
           const refRows = screenRowsForRef(plan, i.ref, i.customer) ?? [];
-          // Trạng thái theo từng màu (dòng file Phòng Bảng có cột Màu). Màu nào chưa xanh là mã còn việc.
           const colorSets = i.colorSets.map((s) => ({ ...s, shots: s.colors.map((color) => ({ color, ...colorShotFromPlan(refRows, i.tech, color, s.codes.map((c) => c.nhom)) })) }));
-          const shots = colorSets.flatMap((s) => s.shots);
-          const known = shots.filter((x) => x.status !== 'unknown');
-          const status: ShotStatus = known.some((x) => x.status === 'missing') ? 'missing'
-            : known.length > 0 && known.length === shots.length ? 'done'
-            : shotStatusFromPlan(refRows, i);
           return { ...i, colorSets, status };
         })
         .sort((a, b) => (a.need ?? a.firstDay).localeCompare(b.need ?? b.firstDay) || a.ref.localeCompare(b.ref)),
-    [filledItems, plan, planReady]
+    [filledItems, plan, planReady, requests]
   );
   const shown = rows.filter((r) => filter === 'ALL' || r.status !== 'done');
   const total = new Set(rows.map((r) => refKey(r.ref))).size;
@@ -316,7 +313,7 @@ export function WeekWorkView({ onNavigate }: Props) {
   const planNote = planInfo.syncError || planInfo.error
     ? { warn: true, text: planReady ? `Lần đọc file Phòng Bảng gần nhất bị lỗi, đang hiện bản cũ (${planInfo.syncError ?? planInfo.error})` : `Chưa đọc được file Phòng Bảng (${planInfo.syncError ?? planInfo.error})` }
     : planReady
-      ? { warn: false, text: `Phòng Bảng cập nhật ${syncedLabel} · ô xanh là đã chụp` }
+      ? { warn: false, text: `Phòng Bảng cập nhật ${syncedLabel} · ô xanh là đã tích chụp` }
       : refs.length > 0 ? { warn: false, text: 'Đang đọc file Phòng Bảng…' } : null;
 
   const rowsByDay = new Map<string, typeof rows>();
@@ -325,7 +322,7 @@ export function WeekWorkView({ onNavigate }: Props) {
     rowsByDay.set(d, [...(rowsByDay.get(d) ?? []), r]);
   }
   const rapNeeded = new Set(rows.filter((r) => { const x = getRegisterFrame(registerFrames, r.ref); return !x || x.status === 'CHUA_CO'; }).map((r) => refKey(r.ref))).size;
-  const isPastMissing = (day: string, status: ShotStatus) => planReady && day < TODAY && status === 'missing';
+  const isPastMissing = (day: string, status: ShotStatus) => day < TODAY && status === 'missing';
   const overdue = rows.filter((r) => isPastMissing(r.need ?? r.firstDay, r.status)).length;
   const later = rows.filter((r) => (r.need ?? r.firstDay) > dates[dates.length - 1]).length;
   const jumpToDay = (d: string) => {
