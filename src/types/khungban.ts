@@ -41,6 +41,9 @@ export interface ScreenRoomPlanRow {
   shotDate: string;
   status: string;
   shotCompleted?: boolean;
+  note?: string;     // cột NOTE
+  team?: string;     // cột TỔ SX
+  priority?: string; // cột TT ƯU TIÊN
 }
 
 type InspectionStatus = 'CHUA_KIEM' | 'DU_KHUNG' | 'CAN_CANH';

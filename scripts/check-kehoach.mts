@@ -449,21 +449,22 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(incidentMoreAction(block('disposal', 3), false), null);
 }
 
-// 20. Mã tô xanh trong file Phòng Bảng mà không có trong kế hoạch tuần này: liệt kê riêng, gộp theo mã + công nghệ.
+// 20. Mã tô xanh trong file Phòng Bảng mà không có trong kế hoạch tuần này: liệt kê riêng, gộp theo mã + công nghệ,
+// kê từng dòng (màu, nhóm size, số khung, ghi chú) và tổng số khung như mã bình thường.
 {
   const { shotsNotInPlan } = await import('../src/utils/screenRoomTick');
   const g = (o: Record<string, unknown>) => ({
-    sheet: 'NANG-LUC-CHUP-BANG', row: 2, ref: 'X', customer: 'ARENA', technology: 'K3', season: '', color: 'Đỏ', po: '',
-    groupSize: 'S-M', frames: '', detail: '', date: '2026-12-22', neededDate: '', shotDate: '', status: '', shotCompleted: true, ...o,
+    sheet: 'NANG-LUC-CHUP-BANG', row: 2, ref: 'X', customer: 'ARENA', technology: 'K3', season: 'SS27', color: 'Đỏ', po: 'PO1',
+    groupSize: 'S-M', frames: '2', detail: '', date: '2026-12-22', neededDate: '', shotDate: '', status: '', shotCompleted: true, ...o,
   }) as any;
   const req = (styleCode: string, plannedDate: string, extra: Record<string, unknown> = {}) => ({ styleCode, plannedDate, neededDate: plannedDate, ...extra }) as any;
   const rows = [
     g({ ref: '125452', color: 'Đỏ' }),                 // có trong kế hoạch tuần
     g({ ref: 'LCB-TE8105' }),                          // kế hoạch ghi mã đầy đủ, file ghi rút gọn ở dòng sau
     g({ ref: '8105' }),
-    g({ ref: '999001', color: 'Đỏ', row: 5 }),         // không có: gộp 2 màu thành 1 dòng
-    g({ ref: '999001', color: 'Xanh', row: 6 }),
-    g({ ref: '999001', technology: 'Bàn', color: 'Đen', row: 7 }), // khác công nghệ: dòng riêng
+    g({ ref: '999001', color: 'Đỏ', row: 5, frames: '3', note: 'Chụp lại', team: 'THU', priority: 'ƯU TIÊN 5' }),
+    g({ ref: '999001', color: 'Xanh', row: 6, frames: '19', groupSize: '8-10A RIÊNG' }),
+    g({ ref: '999001', technology: 'Bàn', color: 'Đen', row: 7, frames: '' }), // khác công nghệ: dòng riêng; không ghi số khung
     g({ ref: '777777', date: '2026-12-21' }),          // khác ngày: bỏ
     g({ ref: '555555', shotCompleted: false }),        // chưa tô xanh: bỏ
     g({ ref: '333333' }),                              // chỉ có ở tuần trước: vẫn báo
@@ -474,8 +475,15 @@ const item = (o: Record<string, unknown>) => ({
     req('333333', '2026-12-15'), req('444444', '2026-12-23', { orderCancelled: true }),
   ];
   const out = shotsNotInPlan(rows, requests, '2026-12-22');
-  assert.deepEqual(out.map((o) => `${o.ref}|${o.technology}|${o.colors.join('+')}`), ['333333|K3|Đỏ', '444444|K3|Đỏ', '999001|Bàn|Đen', '999001|K3|Đỏ+Xanh']);
+  assert.deepEqual(out.map((o) => `${o.ref}|${o.technology}|${o.frames}`), ['333333|K3|2', '444444|K3|2', '999001|Bàn|0', '999001|K3|22']);
+  const k3 = out[3];
+  assert.equal(k3.date, '2026-12-22');
+  assert.deepEqual(k3.lines.map((l) => [l.color, l.groupSize, l.frames, l.note ?? '', l.priority ?? '', l.team ?? '']), [
+    ['Đỏ', 'S-M', 3, 'Chụp lại', 'ƯU TIÊN 5', 'THU'],
+    ['Xanh', '8-10A RIÊNG', 19, '', '', ''],
+  ]);
   assert.equal(out[0].customer, 'ARENA');
+  assert.equal(out[0].season, 'SS27');
 }
 
 console.log('check-kehoach: OK');

@@ -132,6 +132,9 @@ export function parseScreenRoomWorkbookData(XLSX, data, type = 'array') {
       shotDate: isGreenShot ? rowDate : '',
       status: text('FILE MEM') || (isGreenShot ? 'Đã chụp (tích xanh)' : ''),
       shotCompleted: isGreenShot || undefined,
+      note: text('NOTE') || undefined,
+      team: text('TO SX') || undefined,
+      priority: text('TT UU TIEN') || undefined,
     });
   }
   if (rows.length === 0) throw new Error('Workbook Phòng Bảng không có dòng mã hàng để đối chiếu.');
