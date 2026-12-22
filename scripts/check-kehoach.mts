@@ -280,7 +280,7 @@ const item = (o: Record<string, unknown>) => ({
 }
 
 
-// 13. Dữ liệu chung: phiếu xong/hủy và lệnh cũ hơn 6 tháng bị bỏ; phiếu mở và lệnh gốc của nó vẫn giữ.
+// 13. Dữ liệu chung: phiếu xong/hủy và lệnh cũ hơn 6 tháng bị bỏ; giữ phiếu mở, lệnh gốc của nó và lệnh còn khung đủ trong kho.
 {
   const ds = await import('../src/utils/demandScope');
   const reqs = [
@@ -290,10 +290,10 @@ const item = (o: Record<string, unknown>) => ({
     { id: 'new-done', status: 'DA_XONG', neededDate: '2026-12-01' },
     { id: 'no-date', status: 'DA_XONG', neededDate: '' },
   ];
-  const dems = [{ id: 'D-old', neededDate: '2026-06-01' }, { id: 'D-open', productionDate: '2026-05-01' }, { id: 'D-new', neededDate: '2026-12-20' }, { id: 'D-none' }];
+  const dems = [{ id: 'D-old', neededDate: '2026-06-01', groupSizes: [{ inspectionStatus: 'CHUA_KIEM' }] }, { id: 'D-open', productionDate: '2026-05-01' }, { id: 'D-stock', productionDate: '2026-05-01', groupSizes: [{ inspectionStatus: 'DU_KHUNG' }] }, { id: 'D-new', neededDate: '2026-12-20' }, { id: 'D-none' }];
   const kept = ds.pruneOldRecords(reqs, dems, '2026-12-22');
   assert.deepEqual(kept.requests.map((r) => r.id), ['old-open', 'new-done', 'no-date']);
-  assert.deepEqual(kept.demands.map((d) => d.id), ['D-open', 'D-new', 'D-none']);
+  assert.deepEqual(kept.demands.map((d) => d.id), ['D-open', 'D-stock', 'D-new', 'D-none']);
 }
 
 console.log('check-kehoach: OK');
