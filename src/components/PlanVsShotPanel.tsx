@@ -15,7 +15,7 @@ const FILE_MIN_DATE = '2026-04-01';
 // Phiếu đã xong chỉ giữ 6 tháng: xem xa hơn thì mã đúng kế hoạch sẽ bị tính nhầm là phát sinh.
 const MIN_DATE = [FILE_MIN_DATE, addIsoDays(TODAY, -MAX_SPAN_DAYS)].sort()[1];
 
-type Period = 'WEEK' | 'MONTH' | 'CUSTOM';
+type Period = 'DAY' | 'WEEK' | 'MONTH' | 'CUSTOM';
 type Filter = 'ALL' | 'OK' | 'MISSING' | 'EXTRA';
 
 const FILTERS: { id: Filter; label: string; results: PlanVsShotResult[] }[] = [
@@ -25,15 +25,32 @@ const FILTERS: { id: Filter; label: string; results: PlanVsShotResult[] }[] = [
   { id: 'EXTRA', label: 'Phát sinh', results: ['NGOAI_KH', 'CHUP_THEM'] },
 ];
 
-const TONE: Record<PlanVsShotResult, string> = {
-  DUNG: 'bg-emerald-50 text-emerald-900 ring-emerald-200',
-  THIEU: 'bg-amber-50 text-amber-900 ring-amber-200',
-  DU: 'bg-amber-50 text-amber-900 ring-amber-200',
-  KHAC_CN: 'bg-amber-50 text-amber-900 ring-amber-200',
-  CHUA_CHUP: 'bg-red-50 text-red-800 ring-red-200',
-  XONG_TRUOC_KY: 'bg-ink-paper text-ink-muted ring-ink-border',
-  NGOAI_KH: 'bg-amber-100 text-amber-900 ring-amber-300',
-  CHUP_THEM: 'bg-ink-well text-ink-muted ring-ink-border',
+// Nhãn kết quả: chấm màu + nền nhạt. Đúng (kể cả thiếu/dư/khác CN) xanh, chưa chụp đỏ, phát sinh vàng/xám.
+const BADGE: Record<PlanVsShotResult, { chip: string; dot: string }> = {
+  DUNG: { chip: 'bg-emerald-50 text-emerald-900', dot: 'bg-emerald-600' },
+  THIEU: { chip: 'bg-emerald-50 text-emerald-900', dot: 'bg-emerald-300' },
+  DU: { chip: 'bg-emerald-50 text-emerald-900', dot: 'bg-emerald-300' },
+  KHAC_CN: { chip: 'bg-emerald-50 text-emerald-900 border border-dashed border-emerald-300', dot: 'bg-emerald-200' },
+  CHUA_CHUP: { chip: 'bg-red-50 text-red-800', dot: 'border-[1.5px] border-red-700' },
+  XONG_TRUOC_KY: { chip: 'bg-ink-paper text-ink-muted', dot: 'bg-ink-border' },
+  NGOAI_KH: { chip: 'bg-amber-100 text-amber-900', dot: 'bg-amber-500' },
+  CHUP_THEM: { chip: 'bg-ink-well text-ink-muted', dot: 'bg-gray-400' },
+};
+
+// Thanh tỷ lệ khung đã chụp, theo thứ tự: đúng → thiếu/dư → khác CN → ngoài KH → chụp thêm.
+const SEGMENTS: { label: string; results: PlanVsShotResult[]; color: string }[] = [
+  { label: 'Đúng', results: ['DUNG'], color: 'bg-emerald-600' },
+  { label: 'Thiếu / dư', results: ['THIEU', 'DU'], color: 'bg-emerald-300' },
+  { label: 'Đúng mã · khác công nghệ', results: ['KHAC_CN'], color: 'bg-emerald-200' },
+  { label: 'Ngoài kế hoạch', results: ['NGOAI_KH'], color: 'bg-amber-500' },
+  { label: 'Chụp thêm', results: ['CHUP_THEM'], color: 'bg-gray-400' },
+];
+
+const CHIP_TONE: Record<Filter, string> = {
+  ALL: 'bg-white text-ink-charcoal ring-ink-border',
+  OK: 'bg-emerald-50 text-emerald-900 ring-emerald-200',
+  MISSING: 'bg-red-50 text-red-800 ring-red-200',
+  EXTRA: 'bg-amber-50 text-amber-900 ring-amber-200',
 };
 
 function monthRange(day: string): [string, string] {
@@ -44,15 +61,36 @@ function monthRange(day: string): [string, string] {
 
 const shortDays = (days: string[]) => days.map((d) => formatVnDateFull(d).slice(0, 5)).join(', ');
 
-function Side({ name, technology, frames, days, onOpen }: { name: string; technology: string; frames: number; days: string[]; onOpen: () => void }) {
+function Cell({ frames, days, note }: { frames: number; days: string[]; note?: string }) {
   return (
-    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-      <button type="button" onClick={onOpen} className="font-mono text-sm font-semibold text-ink-charcoal underline-offset-2 hover:underline focus-visible:underline">
-        {name}
-      </button>
-      <span className="text-xs text-ink-muted">{technology}</span>
-      <span className="text-xs font-semibold tabular-nums text-ink-charcoal">{frames} khung</span>
-      <span className="text-xs tabular-nums text-ink-muted">{shortDays(days)}</span>
+    <div className="flex flex-col gap-0.5">
+      <span className="font-semibold tabular-nums">{frames} khung</span>
+      <span className="text-xs tabular-nums text-ink-muted">
+        {shortDays(days)}
+        {note ? ` · Ghi chú: ${note}` : ''}
+      </span>
+    </div>
+  );
+}
+
+function Progress({ row }: { row: PlanVsShotRow }) {
+  const shot = row.shot?.frames ?? 0;
+  const plan = row.plan?.frames ?? 0;
+  let bar;
+  if (!row.plan) bar = <div className={`h-2 flex-1 rounded-full ${row.result === 'NGOAI_KH' ? 'bg-amber-500' : 'bg-gray-400'}`} />;
+  else if (row.result === 'CHUA_CHUP') bar = <div className="h-2 flex-1 rounded-full border-[1.5px] border-dashed border-red-300" />;
+  else
+    bar = (
+      <div className="h-2 flex-1 overflow-hidden rounded-full bg-ink-well">
+        <div className={`h-full rounded-full ${row.result === 'KHAC_CN' ? 'bg-emerald-300' : 'bg-emerald-600'}`} style={{ width: `${plan ? Math.min(100, (shot / plan) * 100) : 0}%` }} />
+      </div>
+    );
+  return (
+    <div className="flex items-center gap-2" aria-label={`Chụp ${shot} trên ${row.plan ? plan : 'không có'} khung kế hoạch`}>
+      {bar}
+      <span className="w-12 text-right text-xs tabular-nums text-ink-muted">
+        {row.shot ? shot : 0} / {row.plan ? plan : '–'}
+      </span>
     </div>
   );
 }
@@ -61,6 +99,7 @@ function Side({ name, technology, frames, days, onOpen }: { name: string; techno
 export function PlanVsShotPanel() {
   const { requests, kehoachAssignments } = useKhungBan();
   const [period, setPeriod] = useState<Period>('WEEK');
+  const [day, setDay] = useState(TODAY);
   const [custom, setCustom] = useState<[string, string]>([getWeekMonday(TODAY), TODAY]);
   const [filter, setFilter] = useState<Filter>('ALL');
   const [query, setQuery] = useState('');
@@ -70,13 +109,14 @@ export function PlanVsShotPanel() {
   const [openRef, setOpenRef] = useState<string | null>(null);
 
   const [from, to] = useMemo<[string, string]>(() => {
+    if (period === 'DAY') return [day, day];
     if (period === 'WEEK') {
       const monday = getWeekMonday(TODAY);
       return [monday, addIsoDays(monday, 6)];
     }
     if (period === 'MONTH') return monthRange(TODAY);
     return custom;
-  }, [period, custom]);
+  }, [period, day, custom]);
   const rangeError = from > to ? 'Ngày bắt đầu phải trước ngày kết thúc.' : from < MIN_DATE ? `Chỉ xem được từ ${formatVnDateFull(MIN_DATE)}.` : null;
 
   useEffect(() => {
@@ -106,6 +146,10 @@ export function PlanVsShotPanel() {
   const summary = useMemo(() => buildPlanVsShot(rows ?? [], requests, from, to, kehoachAssignments), [rows, requests, from, to, kehoachAssignments]);
   const percents = planVsShotPercents(summary);
   const inPlanFrames = summary.shotFrames - summary.extraFrames;
+  const framesOf = (results: PlanVsShotResult[]) => summary.rows.reduce((n, r) => n + (results.includes(r.result) ? (r.shot?.frames ?? 0) : 0), 0);
+  const inPlanCodes = summary.rows.filter((r) => r.plan && r.shot).length;
+  const missingCodes = summary.rows.filter((r) => r.result === 'CHUA_CHUP').length;
+  const shotCodes = summary.rows.filter((r) => r.shot).length;
   const countOf = (f: (typeof FILTERS)[number]) => (f.id === 'ALL' ? summary.rows.length : summary.rows.filter((r) => f.results.includes(r.result)).length);
   const active = FILTERS.find((f) => f.id === filter)!;
   const needle = query.trim().toUpperCase();
@@ -127,24 +171,6 @@ export function PlanVsShotPanel() {
     });
   };
 
-  const renderSide = (row: PlanVsShotRow, side: 'plan' | 'shot') => {
-    if (side === 'plan') {
-      return row.plan ? (
-        <Side name={row.plan.styleCode} technology={row.plan.technology} frames={row.plan.frames} days={row.plan.days} onOpen={() => setOpenRef(row.plan!.styleCode)} />
-      ) : (
-        <span className="text-sm text-ink-muted">—</span>
-      );
-    }
-    return row.shot ? (
-      <div className="min-w-0">
-        <Side name={row.shot.ref} technology={row.shot.technology} frames={row.shot.frames} days={row.shot.days} onOpen={() => setOpenRef(row.shot!.ref)} />
-        {row.shot.note && <p className="mt-0.5 text-xs text-ink-muted">Ghi chú: {row.shot.note}</p>}
-      </div>
-    ) : (
-      <span className="text-sm text-ink-muted">—</span>
-    );
-  };
-
   return (
     <section aria-labelledby="plan-vs-shot-title" className="min-w-0 overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
       <header className="flex flex-col gap-3 border-b border-ink-border px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
@@ -154,13 +180,14 @@ export function PlanVsShotPanel() {
             Chụp theo kế hoạch và phát sinh
           </h2>
           <p className="mt-0.5 text-xs text-ink-muted tabular-nums">
-            {formatVnDateFull(from)} – {formatVnDateFull(to)} · theo ô tô xanh trong file Phòng Bảng
+            {from === to ? formatVnDateFull(from) : `${formatVnDateFull(from)} – ${formatVnDateFull(to)}`} · theo ô tô xanh trong file Phòng Bảng
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div role="group" aria-label="Chọn kỳ" className="inline-flex rounded-lg border border-ink-border bg-ink-paper p-0.5 text-xs font-medium">
             {(
               [
+                { id: 'DAY', label: 'Ngày' },
                 { id: 'WEEK', label: 'Tuần' },
                 { id: 'MONTH', label: 'Tháng' },
                 { id: 'CUSTOM', label: 'Tùy chọn' },
@@ -188,6 +215,18 @@ export function PlanVsShotPanel() {
         </div>
       </header>
 
+      {period === 'DAY' && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-ink-border px-4 py-2 text-xs text-ink-muted">
+          <label className="inline-flex items-center gap-1.5">
+            Ngày
+            <input type="date" value={day} min={MIN_DATE} max={addIsoDays(TODAY, 30)} onChange={(e) => e.target.value && setDay(e.target.value)} className="rounded-md border border-ink-border px-2 py-1 text-ink-charcoal" />
+          </label>
+          <button type="button" onClick={() => setDay(addIsoDays(day, -1))} disabled={day <= MIN_DATE} className="rounded-md border border-ink-border px-2 py-1 text-ink-charcoal hover:bg-ink-paper disabled:opacity-50">Hôm trước</button>
+          <button type="button" onClick={() => setDay(TODAY)} disabled={day === TODAY} className="rounded-md border border-ink-border px-2 py-1 text-ink-charcoal hover:bg-ink-paper disabled:opacity-50">Hôm nay</button>
+          <button type="button" onClick={() => setDay(addIsoDays(day, 1))} className="rounded-md border border-ink-border px-2 py-1 text-ink-charcoal hover:bg-ink-paper">Hôm sau</button>
+        </div>
+      )}
+
       {period === 'CUSTOM' && (
         <div className="flex flex-wrap items-center gap-2 border-b border-ink-border px-4 py-2 text-xs text-ink-muted">
           <label className="inline-flex items-center gap-1.5">
@@ -212,32 +251,55 @@ export function PlanVsShotPanel() {
         <p role="status" className="px-4 py-6 text-center text-sm text-ink-muted">{rangeError ? 'Chọn lại khoảng ngày.' : 'Đang tải dữ liệu Phòng Bảng…'}</p>
       ) : (
         <>
-      <div className="space-y-2 px-4 py-3">
-        <p className="text-sm text-ink-charcoal">
-          <span className="text-2xl font-semibold tabular-nums">{summary.shotFrames}</span> khung đã chụp
-        </p>
-        <div className="flex h-2.5 overflow-hidden rounded-full bg-ink-well" aria-hidden="true">
-          {summary.shotFrames > 0 && (
-            <>
-              <div className="bg-emerald-600" style={{ width: `${(inPlanFrames / summary.shotFrames) * 100}%` }} />
-              <div className="bg-amber-400" style={{ width: `${(summary.extraFrames / summary.shotFrames) * 100}%` }} />
-            </>
-          )}
+      <dl className="grid grid-cols-2 border-b border-ink-border lg:grid-cols-4">
+        <div className="flex flex-col gap-1 border-b border-r border-ink-well px-4 py-3 lg:border-b-0">
+          <dt className="text-xs text-ink-muted">Đã chụp</dt>
+          <dd className="text-2xl font-semibold leading-tight tabular-nums">
+            {summary.shotFrames} <span className="text-sm font-medium text-ink-muted">khung</span>
+          </dd>
+          <dd className="text-xs text-ink-muted tabular-nums">{shotCodes} mã</dd>
         </div>
-        <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm tabular-nums">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="size-2.5 rounded-sm bg-emerald-600" aria-hidden="true" />
-            Theo kế hoạch <strong className="font-semibold">{inPlanFrames} khung · {percents.inPlan}</strong>
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="size-2.5 rounded-sm bg-amber-400" aria-hidden="true" />
-            Phát sinh <strong className="font-semibold">{summary.extraFrames} khung · {percents.extra}</strong>
-            <span className="text-xs text-ink-muted">(ngoài kế hoạch {summary.notInPlanFrames} · chụp thêm {summary.extraShotFrames})</span>
-          </span>
+        <div className="flex flex-col gap-1 border-b border-ink-well px-4 py-3 lg:border-b-0 lg:border-r">
+          <dt className="inline-flex items-center gap-1.5 text-xs text-ink-muted"><span className="size-2 rounded-sm bg-emerald-600" aria-hidden="true" />Theo kế hoạch</dt>
+          <dd className="text-2xl font-semibold leading-tight text-emerald-800 tabular-nums">{percents.inPlan}</dd>
+          <dd className="text-xs text-ink-muted tabular-nums">{inPlanFrames} khung · {inPlanCodes} mã</dd>
         </div>
-      </div>
+        <div className="flex flex-col gap-1 border-r border-ink-well px-4 py-3">
+          <dt className="inline-flex items-center gap-1.5 text-xs text-ink-muted"><span className="size-2 rounded-sm bg-amber-500" aria-hidden="true" />Phát sinh</dt>
+          <dd className="text-2xl font-semibold leading-tight text-amber-800 tabular-nums">{percents.extra}</dd>
+          <dd className="text-xs text-ink-muted tabular-nums">
+            {summary.extraFrames} khung · ngoài KH {summary.notInPlanFrames} · chụp thêm {summary.extraShotFrames}
+          </dd>
+        </div>
+        <div className="flex flex-col gap-1 px-4 py-3">
+          <dt className="inline-flex items-center gap-1.5 text-xs text-ink-muted"><span className="size-2 rounded-sm border-[1.5px] border-red-700" aria-hidden="true" />Kế hoạch chưa chụp</dt>
+          <dd className="text-2xl font-semibold leading-tight text-red-800 tabular-nums">
+            {missingCodes} <span className="text-sm font-medium text-ink-muted">mã</span>
+          </dd>
+          <dd className="text-xs text-ink-muted">không tính vào %</dd>
+        </div>
+      </dl>
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-ink-border px-4 py-2">
+      {summary.shotFrames > 0 && (
+        <div className="space-y-2 border-b border-ink-border px-4 py-3">
+          <div className="flex h-3.5 overflow-hidden rounded-full bg-ink-well" role="img" aria-label={SEGMENTS.map((g) => `${g.label} ${framesOf(g.results)} khung`).join(', ')}>
+            {SEGMENTS.map((g) => {
+              const n = framesOf(g.results);
+              return n > 0 ? <div key={g.label} className={g.color} style={{ width: `${(n / summary.shotFrames) * 100}%` }} /> : null;
+            })}
+          </div>
+          <ul className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-ink-muted tabular-nums">
+            {SEGMENTS.filter((g) => framesOf(g.results) > 0).map((g) => (
+              <li key={g.label} className="inline-flex items-center gap-1.5">
+                <span className={`size-2.5 rounded-sm ${g.color}`} aria-hidden="true" />
+                {g.label} {framesOf(g.results)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2 px-4 py-2.5">
         <div role="group" aria-label="Lọc kết quả" className="flex flex-wrap gap-1.5">
           {FILTERS.map((f) => (
             <button
@@ -245,9 +307,9 @@ export function PlanVsShotPanel() {
               type="button"
               aria-pressed={filter === f.id}
               onClick={() => setFilter(f.id)}
-              className={`rounded-lg px-2.5 py-1 text-xs font-medium ring-1 transition-colors ${filter === f.id ? 'bg-ink-charcoal text-white ring-ink-charcoal' : 'bg-white text-ink-charcoal ring-ink-border hover:bg-ink-paper'}`}
+              className={`rounded-full px-3 py-1 text-xs font-medium ring-1 transition-colors ${filter === f.id ? 'bg-ink-charcoal text-white ring-ink-charcoal' : `${CHIP_TONE[f.id]} hover:brightness-95`}`}
             >
-              {f.label} <span className="tabular-nums opacity-70">{countOf(f)}</span>
+              {f.label} · <span className="tabular-nums">{countOf(f)}</span>
             </button>
           ))}
         </div>
@@ -264,32 +326,50 @@ export function PlanVsShotPanel() {
         </label>
       </div>
 
-      <div className="max-h-[28rem] overflow-y-auto border-t border-ink-border">
-        <div className="sticky top-0 z-10 hidden grid-cols-[1fr_1fr_11rem] gap-3 border-b border-ink-border bg-ink-paper px-4 py-1.5 text-xs font-medium text-ink-muted sm:grid">
-          <span>Kế hoạch</span>
-          <span>Đã chụp (file Phòng Bảng)</span>
-          <span>Kết quả</span>
-        </div>
+      <div className="max-h-[28rem] overflow-auto border-t border-ink-border">
         {visible.length === 0 ? (
           <p className="px-4 py-6 text-center text-sm text-ink-muted">{summary.rows.length ? 'Không có mã khớp bộ lọc.' : 'Chưa có dữ liệu trong kỳ này.'}</p>
         ) : (
-          <ul className="divide-y divide-ink-border">
-            {visible.map((row) => (
-              <li key={row.key} className="grid gap-1.5 px-4 py-2.5 sm:grid-cols-[1fr_1fr_11rem] sm:items-start sm:gap-3">
-                <div className="min-w-0">
-                  <span className="text-xs text-ink-muted sm:hidden">Kế hoạch: </span>
-                  {renderSide(row, 'plan')}
-                </div>
-                <div className="min-w-0">
-                  <span className="text-xs text-ink-muted sm:hidden">Đã chụp: </span>
-                  {renderSide(row, 'shot')}
-                </div>
-                <div>
-                  <span className={`inline-flex rounded-lg px-1.5 py-0.5 text-xs font-medium ring-1 ${TONE[row.result]}`}>{planVsShotLabel(row)}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <table className="w-full min-w-[44rem] border-separate border-spacing-0 text-sm">
+            <thead className="sticky top-0 z-10 bg-ink-paper text-left text-xs font-medium text-ink-muted">
+              <tr>
+                <th scope="col" className="w-[17%] border-b border-ink-border px-4 py-2 font-medium">Mã hàng</th>
+                <th scope="col" className="w-[19%] border-b border-ink-border px-3 py-2 font-medium">Kế hoạch</th>
+                <th scope="col" className="w-[21%] border-b border-ink-border px-3 py-2 font-medium">Đã chụp</th>
+                <th scope="col" className="w-[20%] border-b border-ink-border px-3 py-2 font-medium">Chụp / kế hoạch</th>
+                <th scope="col" className="w-[23%] border-b border-ink-border px-3 py-2 font-medium">Kết quả</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((row) => {
+                const code = row.plan?.styleCode ?? row.shot!.ref;
+                const tech =
+                  row.plan && row.shot && row.plan.technology !== row.shot.technology
+                    ? `KH ${row.plan.technology} · chụp ${row.shot.technology}`
+                    : (row.plan?.technology ?? row.shot!.technology);
+                return (
+                  <tr key={row.key} className="align-middle hover:bg-ink-paper/60">
+                    <th scope="row" className="border-b border-ink-well px-4 py-2.5 text-left font-normal">
+                      <button type="button" onClick={() => setOpenRef(code)} className="rounded font-mono text-sm font-semibold text-ink-charcoal underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-charcoal">
+                        {code}
+                      </button>
+                      <span className="block text-xs text-ink-muted">{tech}</span>
+                      {row.shot && row.plan && row.shot.ref !== row.plan.styleCode && <span className="block text-xs text-ink-muted">file: {row.shot.ref}</span>}
+                    </th>
+                    <td className="border-b border-ink-well px-3 py-2.5">{row.plan ? <Cell frames={row.plan.frames} days={row.plan.days} /> : <span className="text-ink-muted">—</span>}</td>
+                    <td className="border-b border-ink-well px-3 py-2.5">{row.shot ? <Cell frames={row.shot.frames} days={row.shot.days} note={row.shot.note} /> : <span className="text-ink-muted">—</span>}</td>
+                    <td className="border-b border-ink-well px-3 py-2.5"><Progress row={row} /></td>
+                    <td className="border-b border-ink-well px-3 py-2.5">
+                      <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${BADGE[row.result].chip}`}>
+                        <span className={`size-1.5 shrink-0 rounded-full ${BADGE[row.result].dot}`} aria-hidden="true" />
+                        {planVsShotLabel(row)}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         )}
       </div>
         </>
