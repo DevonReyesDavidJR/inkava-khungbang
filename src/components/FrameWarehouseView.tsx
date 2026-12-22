@@ -69,7 +69,7 @@ export const FrameWarehouseView: React.FC = () => {
 
   return (
     <div className="w-full min-w-0 max-w-full space-y-3 overflow-x-hidden">
-      <p className="text-xs text-ink-muted">
+      <p className="px-1 text-xs text-ink-muted">
         {`${styleTotal} mã · ${shot.length} bộ khung đã chụp · từ ${formatVnDateFull(frameWarehouseCutoff())}, lưu ${FRAME_WAREHOUSE_MONTHS} tháng`}
       </p>
 
