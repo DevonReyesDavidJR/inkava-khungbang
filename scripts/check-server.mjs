@@ -396,3 +396,20 @@ test('GET /sharepoint/screen-room-plan?shotDate= trả mọi dòng tô xanh đú
   assert.equal((await api('/sharepoint/screen-room-plan?shotDate=22-12-2026', { token: adminToken })).status, 400);
   assert.equal((await api('/sharepoint/screen-room-plan?shotDate=2026-12-22')).status, 401);
 });
+
+test('GET /sharepoint/screen-room-plan?from=&to= trả dòng tô xanh trong khoảng ngày', async () => {
+  const row = (o) => ({ sheet: 'NANG-LUC-CHUP-BANG', row: 2, ref: 'A1', customer: 'C', technology: 'K3', season: '', color: 'Đỏ', po: '',
+    groupSize: '', frames: '', detail: '', date: '2026-12-22', neededDate: '', shotDate: '', status: '', shotCompleted: true, ...o });
+  const put = await api('/sharepoint/screen-room-plan', { method: 'PUT', token: adminToken, body: { sourceName: 'pb.xlsx', rows: [
+    row({ ref: 'A1', row: 2, date: '2026-12-21' }), row({ ref: 'B2', row: 3 }), row({ ref: 'C3', row: 4, date: '2026-12-23' }), row({ ref: 'D4', row: 5, shotCompleted: false }),
+  ] } });
+  assert.equal(put.status, 200);
+  const got = await api('/sharepoint/screen-room-plan?from=2026-12-21&to=2026-12-22', { token: adminToken });
+  assert.equal(got.status, 200);
+  assert.deepEqual(got.json.rows.map((r) => r.ref).sort(), ['A1', 'B2']);
+  assert.equal((await api('/sharepoint/screen-room-plan?from=2026-12-22&to=2026-12-21', { token: adminToken })).status, 400);
+  assert.equal((await api('/sharepoint/screen-room-plan?from=2026-01-01&to=2026-12-31', { token: adminToken })).status, 400);
+  assert.equal((await api('/sharepoint/screen-room-plan?from=21-12-2026&to=2026-12-22', { token: adminToken })).status, 400);
+  assert.equal((await api('/sharepoint/screen-room-plan?from=2026-12-21', { token: adminToken })).status, 400);
+  assert.equal((await api('/sharepoint/screen-room-plan?from=2026-12-21&to=2026-12-22')).status, 401);
+});

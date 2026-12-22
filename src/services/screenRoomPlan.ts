@@ -120,6 +120,18 @@ export async function lookupScreenRoomPlans(refs: string[], signal?: AbortSignal
 }
 
 /** Mọi dòng đã tô xanh trong file Phòng Bảng chụp đúng ngày `day` (YYYY-MM-DD), kể cả mã không có trong kế hoạch. */
+/** Mọi dòng đã tô xanh có ngày chụp trong [from, to] (YYYY-MM-DD, tối đa 186 ngày). */
+export async function lookupScreenRoomShotsBetween(from: string, to: string, signal?: AbortSignal): Promise<ScreenRoomPlanLookup> {
+  if (isServerApiMode()) {
+    const result = await serverApiRequest<ScreenRoomPlanLookup>(`${PLAN_ENDPOINT}?${new URLSearchParams({ from, to })}`, { signal });
+    if (!result.ok || !result.data) throw new Error(result.error || 'Không đọc được kế hoạch Phòng Bảng.');
+    return result.data;
+  }
+  const plan = await readLocalPlan();
+  if (!plan) return { sourceName: null, syncedAt: null, rows: [] };
+  return { ...plan, rows: plan.rows.filter((row) => row.shotCompleted && row.date >= from && row.date <= to) };
+}
+
 export async function lookupScreenRoomShotsOn(day: string, signal?: AbortSignal): Promise<ScreenRoomPlanLookup> {
   if (isServerApiMode()) {
     const result = await serverApiRequest<ScreenRoomPlanLookup>(`${PLAN_ENDPOINT}?${new URLSearchParams({ shotDate: day })}`, { signal });
