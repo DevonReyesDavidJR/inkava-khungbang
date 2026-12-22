@@ -1,6 +1,6 @@
 import { addIsoDays, formatVnDateFull, getMachineTechnology, getWeekMonday, TODAY } from '../data/seedData';
 import { kehoachFrameColors, mapKhungCanChupToPrepRequests, mergeKehoachRequestProgress, type KhungCanChupResponse, type PlannedFrame } from '../services/kehoachApi';
-import type { PrepRequest, ScreenRoomPlanRow } from '../types/khungban';
+import type { ExtraShotConfirm, PrepRequest, ScreenRoomPlanRow } from '../types/khungban';
 import { colorShotFromPlan, refKey, screenRowsForRef } from './screenRoomStatus';
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -117,7 +117,13 @@ export interface ShotNotInPlanLine {
   team?: string;
 }
 
+export type ShotNotInPlanKind = 'NOT_IN_PLAN' | 'EXTRA';
+
 export interface ShotNotInPlan {
+  /** Khóa ngày + mã + công nghệ, dùng cho xác nhận đã chụp. */
+  id: string;
+  /** NOT_IN_PLAN: không có trên kế hoạch tuần; EXTRA: có lịch in nhưng API đã báo đủ khung (chụp thêm / hỗ trợ / chụp lại). */
+  kind: ShotNotInPlanKind;
   ref: string;
   customer: string;
   technology: string;
@@ -130,8 +136,9 @@ export interface ShotNotInPlan {
 }
 
 /**
- * Dòng tô xanh trong file Phòng Bảng chụp đúng ngày `day` mà mã không có phiếu nào (chưa hủy) trong kế hoạch tuần chứa ngày đó.
- * Gộp theo mã + công nghệ, giữ từng dòng (màu, nhóm size, số khung, ghi chú) để Phòng Bảng thấy khung đã chụp ngoài kế hoạch.
+ * Dòng tô xanh trong file Phòng Bảng chụp đúng ngày `day` mà không có phiếu (chưa hủy) nào trong tuần chứa ngày đó.
+ * Mã có trên lịch API tuần đó nhưng không có phiếu (API đã báo đủ khung) là "chụp thêm"; còn lại là ngoài kế hoạch.
+ * Gộp theo mã + công nghệ, giữ từng dòng (màu, nhóm size, số khung, ghi chú).
  */
 export function shotsNotInPlan(
   rows: ScreenRoomPlanRow[],
@@ -140,25 +147,43 @@ export function shotsNotInPlan(
   schedule: { ref: string; day: string }[] = []
 ): ShotNotInPlan[] {
   const weekStart = getWeekMonday(day);
-  // Lịch API cũng tính: mã API báo đã chụp xong thì không có phiếu chờ trong app nhưng vẫn nằm trong kế hoạch.
-  const planned = [
-    ...requests.filter((r) => !r.orderCancelled && ((r.plannedDate ?? '') >= weekStart || (r.neededDate ?? '') >= weekStart)),
-    ...schedule.filter((a) => a.day >= weekStart).map((a) => ({ styleCode: a.ref })),
-  ];
+  const withRequest = requests.filter((r) => !r.orderCancelled && ((r.plannedDate ?? '') >= weekStart || (r.neededDate ?? '') >= weekStart));
+  const scheduled = schedule.filter((a) => a.day >= weekStart);
   const groups = new Map<string, ShotNotInPlan>();
   for (const entry of getShotEntries(rows.filter((row) => row.date === day), day)) {
     const { row } = entry;
-    if (planned.some((r) => tokensMatchStyle(entry.tokens, r.styleCode))) continue;
-    const key = `${refKey(row.ref)}|${refKey(row.technology)}`;
-    const group = groups.get(key) ?? {
-      ref: row.ref.trim(), customer: row.customer, technology: row.technology, season: row.season, po: row.po, date: row.date, frames: 0, lines: [],
+    if (withRequest.some((r) => tokensMatchStyle(entry.tokens, r.styleCode))) continue;
+    const kind: ShotNotInPlanKind = scheduled.some((a) => tokensMatchStyle(entry.tokens, a.ref)) ? 'EXTRA' : 'NOT_IN_PLAN';
+    const id = `${row.date}|${refKey(row.ref)}|${refKey(row.technology)}`;
+    const group = groups.get(id) ?? {
+      id, kind, ref: row.ref.trim(), customer: row.customer, technology: row.technology, season: row.season, po: row.po, date: row.date, frames: 0, lines: [],
     };
     const frames = Number.parseInt(row.frames, 10) || 0;
     group.frames += frames;
     group.lines.push({ color: row.color, groupSize: row.groupSize, frames, note: row.note, priority: row.priority, team: row.team });
-    groups.set(key, group);
+    groups.set(id, group);
   }
   return [...groups.values()].sort((a, b) => a.ref.localeCompare(b.ref) || a.technology.localeCompare(b.technology));
+}
+
+const EXTRA_SHOT_KEEP_DAYS = 180;
+export const EXTRA_SHOT_CONFIRMER = 'Phòng Bảng (tô xanh)';
+
+/** Ghi xác nhận đã chụp (nguồn + giờ) cho một mục; đã có thì giữ nguyên lần đầu. Bỏ bản ghi cũ hơn 180 ngày. */
+export function confirmExtraShot(
+  list: ExtraShotConfirm[] | undefined,
+  item: Pick<ShotNotInPlan, 'id' | 'ref' | 'technology' | 'frames' | 'kind' | 'date'>,
+  by: string,
+  at: string,
+  today: string
+): ExtraShotConfirm[] {
+  const current = list ?? [];
+  if (current.some((c) => c.id === item.id)) return current;
+  const keepFrom = addIsoDays(today, -EXTRA_SHOT_KEEP_DAYS);
+  return [
+    ...current.filter((c) => c.day >= keepFrom),
+    { id: item.id, day: item.date, ref: item.ref, technology: item.technology, frames: item.frames, kind: item.kind, confirmedAt: at, confirmedBy: by },
+  ];
 }
 
 /** Phiếu không có khung ghi màu: có dòng xanh cùng mã hàng, cùng công nghệ, trong 30 ngày trước ngày cần thì coi là chụp xong. */
