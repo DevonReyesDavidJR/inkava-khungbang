@@ -71,6 +71,36 @@ export function Dialog({ title, subtitle, onClose, width = 'md', alert = false, 
   );
 }
 
+/** Nhóm nút chọn một. Không có `labels` thì hiện chính giá trị. */
+export function DialogChoices<T extends string>({ legend, options, labels, value, onChange }: {
+  legend: string;
+  options: T[];
+  labels?: Record<T, string>;
+  value: T | undefined;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <fieldset>
+      <legend className="mb-1.5 text-sm font-medium text-ink-charcoal">{legend}</legend>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {options.map((o) => (
+          <button
+            key={o}
+            type="button"
+            aria-pressed={value === o}
+            onClick={() => onChange(o)}
+            className={`min-h-11 rounded-lg border px-3 text-sm font-medium transition-colors ${
+              value === o ? 'border-ink-accent bg-ink-accent text-white' : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
+            }`}
+          >
+            {labels ? labels[o] : o}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 const SPEC_COLUMNS: Array<{ key: Exclude<keyof FrameSpec, 'head' | 'ink'>; label: string }> = [
   { key: 'film', label: 'Bảng film' },
   { key: 'mesh', label: 'Lụa' },

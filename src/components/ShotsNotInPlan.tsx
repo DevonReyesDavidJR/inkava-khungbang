@@ -4,6 +4,7 @@ import { formatVnDateFull, TODAY } from '../data/seedData';
 import { lookupScreenRoomShotsOn } from '../services/screenRoomPlan';
 import { useKhungBan } from '../store/useKhungBanStore';
 import type { PrepRequest, ScreenRoomPlanRow } from '../types/khungban';
+import { OffPlanNoteControl } from './OffPlanNoteControl';
 import { shotsNotInPlan } from '../utils/screenRoomTick';
 
 const POLL_MS = 60_000;
@@ -14,7 +15,7 @@ const POLL_MS = 60_000;
  * Ô tô xanh là xác nhận đã chụp: tự ghi lại (nguồn + giờ), không tin riêng trạng thái API.
  */
 export function ShotsNotInPlan({ day, requests, schedule }: { day: string; requests: PrepRequest[]; schedule: { ref: string; day: string }[] }) {
-  const { extraShotConfirms, confirmExtraShots } = useKhungBan();
+  const { extraShotConfirms, confirmExtraShots, offPlanNotes } = useKhungBan();
   const [rows, setRows] = useState<ScreenRoomPlanRow[]>([]);
 
   useEffect(() => {
@@ -42,6 +43,7 @@ export function ShotsNotInPlan({ day, requests, schedule }: { day: string; reque
     if (unconfirmedKey) confirmRef.current(pendingRef.current);
   }, [unconfirmedKey]);
   if (items.length === 0) return null;
+  const missingNotes = items.filter((item) => !offPlanNotes?.some((n) => n.id === item.id)).length;
 
   return (
     <section aria-labelledby="not-in-plan-title" className="min-w-0 max-w-full overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
@@ -51,6 +53,7 @@ export function ShotsNotInPlan({ day, requests, schedule }: { day: string; reque
           <span className="ml-2 text-xs font-normal text-ink-muted tabular-nums">
             {items.length} mã · {items.reduce((sum, item) => sum + item.frames, 0)} khung
           </span>
+          {missingNotes > 0 && <span className="ml-2 text-xs font-medium text-amber-900">{missingNotes} mã chưa ghi chú</span>}
         </h3>
         <span className="text-xs text-ink-muted">Ô tô xanh trong file Phòng Bảng = đã xác nhận chụp</span>
       </header>
@@ -95,6 +98,12 @@ export function ShotsNotInPlan({ day, requests, schedule }: { day: string; reque
                     );
                   })}
                 </ul>
+                <OffPlanNoteControl
+                  ids={[item.id]}
+                  code={item.ref}
+                  summary={`${item.frames} khung, chụp ngày ${formatVnDateFull(item.date)}`}
+                  why={item.kind === 'EXTRA' ? 'Kế hoạch đã báo đủ khung, đây là chụp thêm' : 'Không có trong kế hoạch tuần này'}
+                />
               </div>
               <div className="shrink-0 sm:w-56 sm:text-right">
                 <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-1.5 py-0.5 text-xs font-medium text-emerald-900">

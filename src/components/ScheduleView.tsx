@@ -30,6 +30,8 @@ import { exportScheduleToExcel } from '../utils/excelUtils';
 import { PageHeader } from './PageHeader';
 import { WorkIncidentStrip } from './WorkIncidentStrip';
 import { ErrorReportDialog, type ErrorReportTarget } from './ErrorReportDialog';
+import { OffPlanNoteControl } from './OffPlanNoteControl';
+import { offPlanInfo } from '../utils/offPlanNotes';
 import { ErrorReportList } from './ErrorReportList';
 import { errorReportText, errorReportsForCodes, openErrorReports, SIDE_LABEL } from '../utils/errorReports';
 import { registerFrameKey } from '../utils/registerFrame';
@@ -2010,14 +2012,20 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               <ul className="divide-y divide-ink-border">
                 {historyGroups.map((g) => {
                   const by = Array.from(new Set(g.requests.map((r) => r.completedBy).filter(Boolean)));
+                  const offPlan = g.requests.flatMap((r) => { const info = offPlanInfo(r); return info ? [{ id: r.id, frameCode: r.groupSize, ...info }] : []; });
                   const at = g.requests.map((r) => r.completedAt).filter(Boolean).sort().reverse()[0];
                   return (
                     <li key={`hist-${g.key}`} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5">
-                      <div className="min-w-0 flex-1">
+                      <div className="min-w-0 flex-1 basis-full sm:basis-0">
                         <div className="flex flex-wrap items-center gap-1">
                           <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-1.5 py-0.5 text-xs font-medium text-emerald-900">
                             <CheckCircle size={11} weight="fill" aria-hidden="true" /> Đã xong
                           </span>
+                          {offPlan.length > 0 && (
+                            <span className="rounded-lg bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-900 ring-1 ring-amber-200">
+                              {offPlan.length < g.requests.length || offPlan.some((o) => o.partial) ? 'Có phần ngoài kế hoạch' : 'Ngoài kế hoạch'}
+                            </span>
+                          )}
                           {renderStyleCode(g)}
                           {renderEditedBadge(g)}
                           {renderErrorTags(g)}
@@ -2030,6 +2038,16 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                           {at ? `${at} · ` : ''}{by.join(' · ') || 'Đã xác nhận'}
                         </p>
                         {renderColors(g)}
+                        {offPlan.length > 0 && (
+                          <OffPlanNoteControl
+                            ids={offPlan.map((o) => o.id)}
+                            code={g.styleCode}
+                            summary={`${g.totalFrames} khung, chụp ngày ${formatVnDateFull(historyDay)}`}
+                            why={[...new Set(offPlan.map((o) => o.why))].join('. ') + (offPlan.length < g.requests.length ? ` (${[...new Set(offPlan.map((o) => o.frameCode))].join(', ')})` : '')}
+                            showWhy
+                            presetNote={offPlan.every((o) => o.note) ? [...new Set(offPlan.map((o) => o.note))].join('. ') : ''}
+                          />
+                        )}
                       </div>
                       <button
                         type="button"

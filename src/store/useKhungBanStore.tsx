@@ -19,6 +19,7 @@ import {
   VerifiedFrameRecord,
   ErrorReport,
   ExtraShotConfirm,
+  OffPlanNote,
 } from '../types/khungban';
 import {
   buildRollingDays,
@@ -68,6 +69,7 @@ import { shotRecordsFromRequests } from '../utils/shotStatus';
 import { isNoFrameCodeRequest, sameStyleAndTech, sharesFrameSet } from '../utils/frameSet';
 import { completeRequestByShot, confirmExtraShot as confirmExtraShotRecord, EXTRA_SHOT_CONFIRMER, type ShotNotInPlan, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, multiFrameKeys, normalizeStyleKey, tickRequestByScreenColors } from '../utils/screenRoomTick';
 import { getPermissions } from '../auth/permissions';
+import { offPlanNoteProblem, saveOffPlanNotes } from '../utils/offPlanNotes';
 import { errorReportProblem, errorReportText, pruneErrorReports, setErrorReportResolved, type ErrorReportDraft } from '../utils/errorReports';
 import { useAuth } from '../auth/authStore';
 import { getDataSourceInfo, withDefaultImportSourceUrls } from '../services/dataAdapter';
@@ -106,6 +108,8 @@ interface KhungBanState {
   verifiedFrames?: VerifiedFrameRecord[];
   /** Phòng Bảng xác nhận đã chụp cho khung tô xanh ngoài kế hoạch / chụp thêm. */
   extraShotConfirms?: ExtraShotConfirm[];
+  /** Lý do chụp của các mã ngoài kế hoạch. */
+  offPlanNotes?: OffPlanNote[];
   /** Lỗi Phòng Bảng báo cho mã hàng hoặc kế hoạch trong ngày. */
   errorReports?: ErrorReport[];
 }
@@ -198,6 +202,7 @@ interface KhungBanContextValue extends KhungBanState {
   removeExtraShotFrame: (requestId: string, code: string) => void;
   /** Tự ghi xác nhận đã chụp cho các mục tô xanh chưa ghi. */
   confirmExtraShots: (items: ShotNotInPlan[]) => void;
+  saveOffPlanNote: (ids: string[], code: string, reason: string, note: string) => void;
   markRequestDone: (
     requestId: string,
     expectedVersion: string,
@@ -1559,6 +1564,20 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
+  const saveOffPlanNote: KhungBanContextValue['saveOffPlanNote'] = (ids, code, reason, note) => {
+    if (ids.length === 0 || offPlanNoteProblem(reason, note)) return;
+    setState((prev) => {
+      if (!getPermissions(prev.currentRole).canConfirmPrep) return prev;
+      const entry = { day: TODAY, reason, note: note.trim() || undefined, by: actorLabel(prev.currentRole), at: nowFullStr() };
+      const extra = pushLogAndNotif(prev, {
+        action: 'Ghi chú mã ngoài kế hoạch',
+        entity: code,
+        detail: `${reason}${entry.note ? `: ${entry.note}` : ''}`,
+      });
+      return { ...prev, offPlanNotes: saveOffPlanNotes(prev.offPlanNotes, ids.map((id) => ({ id, ...entry })), TODAY), ...extra };
+    });
+  };
+
   const removeExtraShotFrame: KhungBanContextValue['removeExtraShotFrame'] = (requestId, code) => {
     setState((prev) => {
       const req = prev.requests.find((r) => r.id === requestId);
@@ -2543,6 +2562,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     addExtraShotFrame,
     removeExtraShotFrame,
     confirmExtraShots,
+    saveOffPlanNote,
     markRequestDone,
     reopenRequest,
     toggleDayOvertime,

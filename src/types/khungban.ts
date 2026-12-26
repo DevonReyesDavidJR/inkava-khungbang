@@ -298,6 +298,16 @@ export interface ExtraShotConfirm {
   confirmedBy: string;
 }
 
+/** Lý do Phòng Bảng ghi cho mã đã chụp ngoài kế hoạch. */
+export interface OffPlanNote {
+  id: string;          // id phiếu chụp, hoặc ngày|mã|công nghệ của dòng tô xanh
+  day: string;         // ngày ghi YYYY-MM-DD
+  reason: string;
+  note?: string;
+  by: string;
+  at: string;
+}
+
 export interface VerifiedFrameRecord {
   /** Khóa duy nhất theo Mã hàng + Công nghệ + Mã khung để tự báo đủ khung khi reorder. */
   id: string;

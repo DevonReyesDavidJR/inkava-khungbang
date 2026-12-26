@@ -528,6 +528,26 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(confirmExtraShot(once, item, 'Khác', 'sau', '2026-12-22'), once); // đã xác nhận: giữ nguyên người và giờ đầu
 }
 
+// Ghi chú mã đã chụp ngoài kế hoạch: nhận đúng phiếu ngoài kế hoạch, sửa thì thay bản cũ, hai máy ghi cùng lúc giữ cả hai.
+{
+  const { offPlanInfo, offPlanNoteProblem, saveOffPlanNotes } = await import('../src/utils/offPlanNotes');
+  const { mergeStates } = await import('../src/utils/stateMerge');
+  const r = (o: Record<string, unknown>) => ({ id: 'R', type: 'SAN_XUAT', ...o }) as any;
+  assert.equal(offPlanInfo(r({})), null);
+  assert.equal(offPlanInfo(r({ type: 'AD_HOC', adHocReason: 'Rách lưới', note: 'máy 2' }))?.note, 'Rách lưới. máy 2');
+  assert.ok(offPlanInfo(r({ kehoachGone: true })));
+  assert.equal(offPlanInfo(r({ extraShotFrames: [{ code: 'K1', note: 'thay khung' }, { code: 'K2', note: '' }] }))?.note, '', 'còn khung chưa ghi chú');
+
+  const n = (id: string, day: string, reason = 'Làm gấp') => ({ id, day, reason, by: 'A', at: '' });
+  const list = saveOffPlanNotes([n('cu', '2026-01-01'), n('a', '2026-12-25')], [n('a', '2026-12-26', 'Hỗ trợ')], '2026-12-26');
+  assert.deepEqual(list.map((x) => [x.id, x.reason]), [['a', 'Hỗ trợ']]);
+  const merged = mergeStates({ offPlanNotes: [] as typeof list }, { offPlanNotes: [n('a', '2026-12-26')] }, { offPlanNotes: [n('b', '2026-12-26')] });
+  assert.equal(merged.offPlanNotes.length, 2);
+  assert.ok(offPlanNoteProblem('', 'x'));
+  assert.ok(offPlanNoteProblem('Khác', ' '));
+  assert.equal(offPlanNoteProblem('Làm gấp', ''), null);
+}
+
 // 22. Đối chiếu chụp theo kế hoạch và phát sinh: mã trùng kế hoạch nằm cùng hàng; % tính trên tổng khung đã tô xanh.
 {
   const { buildPlanVsShot, planVsShotLabel } = await import('../src/utils/planVsShot');
