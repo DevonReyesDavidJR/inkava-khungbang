@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-26-ton-khung-theo-size-design.md`
 
+> **Đã làm khác kế hoạch (26/12):** Task 3 lưu ngày cần gốc theo từng màu (`kehoachDueDays`) và giữ phiếu tối đa 1 tháng. Task 5 là menu thả xuống `BacklogMenu`, gom theo mã hàng, thay cho `BacklogList` hiện sẵn; `removeFromBacklog` nhận nhiều id. Ô đánh dấu ở Task 3, 5, 6 không cập nhật.
+
 ## Global Constraints
 
 - Nhánh `feat/ton-theo-size`. Không commit lên `main`, chỉ merge khi người dùng bảo.

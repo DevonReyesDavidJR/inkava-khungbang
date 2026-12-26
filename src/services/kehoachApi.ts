@@ -1,5 +1,5 @@
 import { DemandOrder, GroupSizeDemand, PrepRequest } from '../types/khungban';
-import { FACTORY_MACHINE_GROUPS, getMachineTechnologies } from '../data/seedData';
+import { FACTORY_MACHINE_GROUPS, getMachineTechnologies, TODAY } from '../data/seedData';
 import { getDataSourceInfo } from './dataAdapter';
 import { getAuthToken, isServerApiMode } from './serverSync';
 
@@ -118,6 +118,37 @@ export function kehoachPendingDate(req: { neededDate: string; selectedLayers: st
   Object.keys(days).forEach((c) => { if (!labelled.has(c)) pending.add(c); });
   const dates = Array.from(pending).map((c) => days[c]).filter(Boolean).sort();
   return dates[0] ?? req.neededDate;
+}
+
+/** Ngày bắt đầu tồn: ngày cần gốc sớm nhất trong các màu còn khung chưa chụp. */
+export function kehoachDueSince(req: PrepRequest): string {
+  if (!req.kehoachDueDays) return kehoachPendingDate(req);
+  const { '': base, ...colorDays } = req.kehoachDueDays;
+  return kehoachPendingDate({ ...req, neededDate: base || req.neededDate, kehoachColorDays: colorDays });
+}
+
+/** Ngày cần gốc của các lệnh: API dồn lệnh trễ sang hôm nay (day), ngày thật nằm ở xDay. */
+function kehoachJobDueDays(jobs: Array<{ day?: string | null; xDay?: string | null; model?: string | null }>): Record<string, string> | undefined {
+  const due: Record<string, string> = {};
+  for (const job of jobs) {
+    const day = [kehoachPlanDay(job.xDay ?? ''), kehoachPlanDay(job.day ?? '')].filter(Boolean).sort()[0];
+    if (!day) continue;
+    for (const key of ['', kehoachModelCode(job.model)]) if (!due[key] || day < due[key]) due[key] = day;
+  }
+  return Object.keys(due).length ? due : undefined;
+}
+
+/** Ngày cần đã qua mà chưa chụp thì giữ nguyên, dù API dời sang ngày sau. Đơn cũ đã xong thì tính lại từ đơn mới. */
+function carryDueDays(previous: PrepRequest, incoming: PrepRequest, today: string): Record<string, string> | undefined {
+  const due = { ...incoming.kehoachDueDays };
+  if (previous.status !== 'DA_XONG') {
+    const old = previous.kehoachDueDays ?? (previous.plannedDate ? { '': previous.neededDate, ...previous.kehoachColorDays } : {});
+    const labelled = new Set(incoming.selectedLayers.flatMap((label) => kehoachFrameColors(label) ?? []));
+    for (const [color, day] of Object.entries(old)) {
+      if (day < today && (!color || due[color] || labelled.has(color)) && (!due[color] || day < due[color])) due[color] = day;
+    }
+  }
+  return Object.keys(due).length ? due : undefined;
 }
 
 /** Mã màu từ trường model: phần trước " · " (vd. "F9W · 8A-16A" -> "F9W"). */
@@ -773,17 +804,15 @@ export function kehoachRequestDays(
 
 /**
  * Phiếu đã xếp có nằm trong danh sách chụp của ngày `day` không: ngày xếp đúng ngày đó, hoặc kế hoạch còn cho chạy ngày đó
- * (mã xếp từ ngày trước, kể cả tồn). Dùng chung cho danh sách ngày, số trên thanh ngày và số ở menu.
+ * (mã xếp từ ngày trước). Phiếu tồn không nằm ở đây, chỉ nằm trong menu Tồn chưa chụp. Dùng chung cho danh sách ngày, số trên thanh ngày và số ở menu.
  */
 export function isRequestListedOnDay(
   req: { status: string; orderCancelled?: boolean; kehoachLate?: boolean; plannedDate?: string; neededDate: string },
   day: string,
-  runDays: readonly string[],
-  backlog = false
+  runDays: readonly string[]
 ): boolean {
-  if (req.status !== 'DA_XEP' || req.orderCancelled) return false;
-  if (!backlog && runDays.includes(day)) return true;
-  return Boolean(req.kehoachLate) === backlog && (req.plannedDate || req.neededDate) === day;
+  if (req.status !== 'DA_XEP' || req.orderCancelled || req.kehoachLate) return false;
+  return runDays.includes(day) || (req.plannedDate || req.neededDate) === day;
 }
 
 export function getKehoachPlannedMachineLabel(assignments: KehoachScheduledAssignment[]) {
@@ -1282,7 +1311,7 @@ export function remapCompletedFrames(
   });
 }
 
-export function mergeKehoachRequestProgress(incoming: PrepRequest, previous: PrepRequest): PrepRequest {
+export function mergeKehoachRequestProgress(incoming: PrepRequest, previous: PrepRequest, today: string = TODAY): PrepRequest {
   const retainChecklist = !incoming.frameApprovalKeys && previous.frameApprovalKeys &&
     incoming.styleCode === previous.styleCode && incoming.demandOrderId === previous.demandOrderId &&
     (incoming.kehoachTechnologyCount === undefined || incoming.kehoachTechnologyCount === previous.framesCount);
@@ -1361,7 +1390,9 @@ export function mergeKehoachRequestProgress(incoming: PrepRequest, previous: Pre
     partialUpdatedAt: previous.partialUpdatedAt,
     completedAt: reopened ? undefined : previous.completedAt,
     completedBy: reopened ? undefined : previous.completedBy,
-    orderCancelled: previous.orderCancelled,
+    kehoachDueDays: carryDueDays(previous, request, today),
+    // Phiếu tồn đã bấm bỏ mà Kế hoạch trả lại thì mở lại.
+    orderCancelled: previous.kehoachGone ? undefined : previous.orderCancelled,
     screenTickManual: previous.screenTickManual,
     extraShotFrames: previous.extraShotFrames,
     droppedShotKeys: droppedShotKeys.length > 0 ? droppedShotKeys : undefined,
@@ -1639,6 +1670,7 @@ export function mapKhungCanChupToPrepRequests(resp: KhungCanChupResponse): {
         productionDate: planDate,
         neededDate: planDate,
         urgent,
+        kehoachDueDays: kehoachJobDueDays(machineJobs),
         kehoachLate: isBacklog || undefined,
         note: `${sourceTag} · ${refJobs.length || item.jobCount} lệnh in${unknownButScheduled ? ` · API: ${item.chupKhung?.label || 'Không rõ trạng thái chụp'}` : ''}${sharedRefs.length ? ` · Chung khung: ${sharedRefs.join(', ')}` : ''}${item.note ? ` · ${item.note}` : ''}`,
         status: 'CHO_XEP',
@@ -1819,6 +1851,7 @@ function mapNoFrameCodeJobsToPrepRequests(resp: KhungCanChupResponse): PrepReque
       productionDate: planDate,
       neededDate: planDate,
       urgent: planDate <= todayIso && (isChot || late),
+      kehoachDueDays: kehoachJobDueDays(jobs),
       kehoachLate: late || undefined,
       note: `${isChot ? 'Bản Chốt' : 'Lịch'} · ${jobs.length} lệnh in · API: lệnh chưa có mã khung, cần Kế hoạch bổ sung`,
       status: 'CHO_XEP',

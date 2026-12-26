@@ -1,6 +1,6 @@
 # Tích theo từng size và giữ hàng tồn liên tục
 
-Ngày: 2026-12-26 · Trạng thái: chờ duyệt lại (sửa sau khi đọc file Phòng Bảng thật ngày 26/12)
+Ngày: 2026-12-26 · Trạng thái: đã làm (người dùng đổi hạn giữ và chỗ hiện tồn chiều 26/12)
 
 ## Vì sao
 
@@ -18,7 +18,7 @@ App đang trái quy tắc này ở bốn chỗ:
 - Chụp đủ các size nằm trong group size, không phải mọi size của mã.
 - Xếp hết lên cùng lúc, tích theo từng size, chưa chụp thì tồn.
 - Dòng Phòng Bảng ghi "S + L" nghĩa là đã chụp size S và size L. Các size còn lại trong group size vẫn chưa chụp.
-- Phiếu chưa chụp mà Kế hoạch không trả về nữa: giữ lại, ghi "Kế hoạch không còn", đến khi có người bấm bỏ.
+- Phiếu chưa chụp mà Kế hoạch không trả về nữa: giữ lại, ghi "Kế hoạch không còn", đến khi có người bấm bỏ hoặc quá 1 tháng kể từ ngày cần gốc trên Kế hoạch.
 
 ## Cách hoạt động
 
@@ -37,7 +37,7 @@ App đang trái quy tắc này ở bốn chỗ:
 
 **Danh sách tồn trên trang Kế hoạch chụp**
 - Gồm mọi phiếu chưa xong có ngày cần trước hôm nay, lệnh API đánh dấu trễ, và phiếu "Kế hoạch không còn".
-- Hiện sẵn dưới danh sách trong ngày, không phải bấm nút.
+- Nằm trong menu thả xuống riêng, đóng sẵn, cuộn bên trong để không kéo dài trang. Mã tồn không hiện lại trong danh sách ngày.
 - Tồn lâu nhất lên đầu. Mỗi dòng: `VTS001 · size M · tồn từ 26/12 · còn 6/6 khung`.
 - Khung tồn vẫn tách khỏi tải trong ngày như hiện nay.
 - Ngày bắt đầu tồn ghi một lần và không đổi khi API dời ngày.
@@ -56,14 +56,14 @@ App đang trái quy tắc này ở bốn chỗ:
 
 ## Phản mục tiêu
 
-- Phiếu tồn biến mất mà không ai bấm bỏ.
+- Phiếu tồn biến mất trong vòng 1 tháng mà không ai bấm bỏ.
 - Phiếu hiện "Đã xong" trong khi size đó chưa chụp.
 
 ## Các cách đã cân nhắc
 
 | Cách | Được | Mất |
 |---|---|---|
-| **Giữ đến khi có người bỏ (đã chọn)** | Không mất phiếu nào | Phải dọn tay khi Kế hoạch đổi máy hoặc hủy lệnh |
+| **Giữ 1 tháng, bỏ sớm bằng tay (đã chọn)** | Không mất phiếu nào | Phải dọn tay khi Kế hoạch đổi máy hoặc hủy lệnh |
 | Giữ 7 ngày rồi tự bỏ | Ít phải dọn | Có thể mất khung chưa chụp |
 
 ## Kiểm tra

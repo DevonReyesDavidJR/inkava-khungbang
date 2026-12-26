@@ -33,6 +33,9 @@ import { FeatureIcon } from './FeatureIcon';
 import { PageHeader } from './PageHeader';
 import { WorkIncidentStrip } from './WorkIncidentStrip';
 import { ShotsNotInPlan } from './ShotsNotInPlan';
+import { BacklogMenu } from './BacklogMenu';
+import { ConfirmDialog } from './ConfirmDialog';
+import { backlogRequests } from '../utils/backlog';
 import { workIncidents } from '../utils/workIncidents';
 import { initialScheduleDay } from '../utils/scheduleDay';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
@@ -111,6 +114,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     dayLoadSummaries,
     scheduleRequest,
     unscheduleRequest,
+    removeFromBacklog,
     savePartialProgress,
     addExtraShotFrame,
     removeExtraShotFrame,
@@ -123,7 +127,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     const tab = new URLSearchParams(window.location.search).get('tab');
     return tab === 'waiting' ? 'WAITING' : 'BY_DAY';
   });
-  const [showBacklog, setShowBacklog] = useState(false);
+  const [backlogOpen, setBacklogOpen] = useState(false);
+  const [removingGroup, setRemovingGroup] = useState<StyleRequestGroup | null>(null);
   const [selectedDay, setSelectedDay] = useState<string>(() => {
     const paramDay = new URLSearchParams(window.location.search).get('day');
     return initialScheduleDay(paramDay, days.map((d) => d.date), TODAY);
@@ -734,6 +739,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
           !realtimeSync.error &&
           request.id.startsWith('KCC-REQ:') &&
           request.status !== 'DA_XONG' &&
+          !(request.kehoachLate && request.kehoachDueDays) && // hàng tồn vẫn hiện khi Kế hoạch thôi xếp máy
           !kehoachAssignments.some((entry) => entry.requestId === request.id)
         ) {
           return false;
@@ -789,12 +795,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     }];
   }) : syncedRequests;
 
-  const matchesFilters = (r: (typeof requests)[number]) => {
+  const matchesFilters = (r: (typeof requests)[number], byAssignment = true) => {
     if (!isSampleTeam && typeFilter !== 'ALL' && r.type !== typeFilter) return false;
     if (!matchesMachineSelection(r.machine, techFilter, machineFilter)) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
-    if (searchedAssignments.length && r.type === 'SAN_XUAT') return true;
+    if (byAssignment && searchedAssignments.length && r.type === 'SAN_XUAT') return true;
     return (
       r.styleCode.toLowerCase().includes(q) ||
       r.customer.toLowerCase().includes(q) ||
@@ -817,7 +823,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     }, new Map<string, Set<string>>()), [scopedRequests, assignmentsIndex]);
 
   const activeTechCountMap = scopedRequests
-    .filter((r) => !r.orderCancelled && (isSampleTeam || Boolean(r.kehoachLate) === showBacklog))
+    .filter((r) => !r.orderCancelled && (isSampleTeam || !r.kehoachLate))
     .reduce((map, r) => {
       const tech = getMachineTechnology(r.machine);
       map.set(tech, (map.get(tech) ?? 0) + 1);
@@ -825,34 +831,35 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     }, new Map<string, number>());
 
   const waitingList = scopedRequests
-    .filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled && matchesFilters(r))
+    .filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled && !r.kehoachLate && matchesFilters(r))
     .sort((a, b) => getPrepPriority(a) - getPrepPriority(b) || a.neededDate.localeCompare(b.neededDate));
 
   const waitingGroups = groupRequestsByStyle(waitingList, false);
-  const waitingCount = scopedRequests.filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled).length;
+  const waitingCount = scopedRequests.filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled && !r.kehoachLate).length;
 
   const weekDateSet = new Set(dayLoadSummaries.map((d) => d.date));
   const weekTotalFrames = isSampleTeam
     ? scopedRequests.filter((r) => !r.orderCancelled).reduce((s, r) => s + r.framesCount, 0)
     : dayLoadSummaries.reduce((s, d) => s + d.plannedRemaining, 0); // mỗi khung tính một lần, không cộng dồn qua các ngày chạy
 
-  const backlogTotal = dayLoadSummaries.reduce((s, d) => s + d.backlog, 0);
+  // Tìm mã trong hàng tồn theo chữ trên phiếu, vì phiếu Kế hoạch không còn thì không có trong lịch API.
+  const backlogGroups = isSampleTeam ? [] : groupRequestsByStyle(backlogRequests(syncedRequests, TODAY).filter((r) => matchesFilters(r, false)), false);
   const weekPlanned = dayLoadSummaries.reduce((s, d) => s + d.total, 0);
 
-  const inDay = (r: (typeof scopedRequests)[number], day: string, backlog: boolean) => {
+  const inDay = (r: (typeof scopedRequests)[number], day: string) => {
     if (day !== 'WEEK') {
       // Cùng quy tắc với số ở menu và thanh ngày (isRequestListedOnDay); đội mẫu xem cả phiếu đã xong.
       if (isSampleTeam) return !r.orderCancelled && (r.plannedDate || r.neededDate) === day;
-      return isRequestListedOnDay(r, day, kehoachRequestDays(kehoachAssignments, r), backlog);
+      return isRequestListedOnDay(r, day, kehoachRequestDays(kehoachAssignments, r));
     }
     if (isSampleTeam) return !r.orderCancelled;
-    if (r.status !== 'DA_XEP' || r.orderCancelled || Boolean(r.kehoachLate) !== backlog) return false;
+    if (r.status !== 'DA_XEP' || r.orderCancelled || r.kehoachLate) return false;
     if (!r.plannedDate || weekDateSet.has(r.plannedDate)) return true;
     return Boolean(realtimeSync.from && realtimeSync.to && r.plannedDate >= realtimeSync.from && r.plannedDate <= realtimeSync.to);
   };
 
   const dayList = scopedRequests
-    .filter((r) => matchesFilters(r) && inDay(r, selectedDay, showBacklog))
+    .filter((r) => matchesFilters(r) && inDay(r, selectedDay))
     .sort(
       (a, b) =>
         (a.plannedDate || '9999-99-99').localeCompare(b.plannedDate || '9999-99-99') ||
@@ -994,11 +1001,11 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
           // Lọc danh sách về đúng mã, ở chỗ mã đó đang nằm (chờ xếp, cả tuần, hoặc mã tồn).
           // Bỏ lọc để chắc chắn mã đang hiện; chuyển tới chỗ mã nằm (chờ xếp, cả tuần, hoặc mã tồn).
           clearAllFilters();
-          if (item.waiting && canManageSchedule) setViewMode('WAITING');
+          if (item.waiting && !item.backlog && canManageSchedule) setViewMode('WAITING');
           else {
             setViewMode('BY_DAY');
             setSelectedDay('WEEK');
-            setShowBacklog(item.backlog);
+            if (item.backlog) setBacklogOpen(true);
           }
           setFocusCode(null);
           window.setTimeout(() => setFocusCode(item.code), 0);
@@ -1399,24 +1406,18 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
             ]}
           />
 
-          {!isSampleTeam && (backlogTotal > 0 || showBacklog) && (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-ink-border bg-white px-3 py-2 text-xs">
-              <button
-                type="button"
-                aria-pressed={showBacklog}
-                onClick={() => setShowBacklog((v) => !v)}
-                className={`min-h-9 rounded-lg border px-3 font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-accent ${
-                  showBacklog ? 'border-amber-600 bg-amber-100 text-amber-950' : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
-                }`}
-              >
-                Tồn từ trước · {backlogTotal} khung
-              </button>
-              <span className="text-ink-muted">
-                {showBacklog
-                  ? 'Đang xem lệnh API đánh dấu trễ. Các khung này không tính vào tải trong ngày.'
-                  : 'Lệnh API đánh dấu trễ và dồn sang hôm nay, đã tách khỏi số trong ngày.'}
-              </span>
-            </div>
+          {!isSampleTeam && (
+            <BacklogMenu
+              groups={backlogGroups}
+              filtered={hasActiveFilters}
+              today={TODAY}
+              open={backlogOpen}
+              onToggle={() => setBacklogOpen((v) => !v)}
+              canConfirm={canConfirmFrames}
+              onConfirm={openConfirmGroupModal}
+              onRemove={setRemovingGroup}
+              rowClass={(g) => (focusCode && g.styleCodes.includes(focusCode) ? FOCUS_ROW : '')}
+            />
           )}
 
           <section key={`day-${selectedDay}-${typeFilter}`} className="ink-panel-in min-w-0 max-w-full overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
@@ -1876,6 +1877,18 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       )}
         </>
       )}
+
+      <ConfirmDialog
+        open={Boolean(removingGroup)}
+        title="Bỏ khỏi danh sách tồn?"
+        description={removingGroup ? `${removingGroup.styleCodes.join(', ')}: bỏ ${removingGroup.requests.filter((r) => r.kehoachGone).map((r) => r.groupSize).join(', ')} chưa chụp xong. Kế hoạch trả lại mã này thì phiếu tự mở lại.` : ''}
+        confirmLabel="Bỏ khỏi tồn"
+        onConfirm={() => {
+          removeFromBacklog(removingGroup?.requests.filter((r) => r.kehoachGone).map((r) => r.id) ?? []);
+          setRemovingGroup(null);
+        }}
+        onCancel={() => setRemovingGroup(null)}
+      />
 
       {frameList && (
         <KehoachFrameListDialog

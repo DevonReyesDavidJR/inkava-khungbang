@@ -38,6 +38,7 @@ import {
 } from '../data/seedData';
 import { mergeStates, newRecordId, MAX_AUDIT_LOGS, MAX_NOTIFICATIONS } from '../utils/stateMerge';
 import { registerFrameKey } from '../utils/registerFrame';
+import { retainMissingRequests, withBacklogFlag, backlogSince } from '../utils/backlog';
 import { getOpenShootKeys, isGroupSizeWaitingShoot, pruneFrameWarehouse, pruneOldRecords, styleKey, verifiedFrameKey } from '../utils/demandScope';
 import { SCREEN_ROOM_SHOT_MIN_DATE, type SampleExcelRow, type SampleParseMeta } from '../utils/excelUtils';
 import {
@@ -167,7 +168,6 @@ interface DayLoadSummary {
   overtimeApproved: boolean;
   remaining: number; // khung còn phải chụp của các phiếu liệt kê trong ngày (isRequestListedOnDay), số ở menu và thanh ngày
   plannedRemaining: number; // như remaining nhưng chỉ phiếu xếp đúng ngày này: mỗi khung tính một lần, dùng cộng cả tuần
-  backlog: number; // khung tồn từ trước (API đánh dấu trễ), không tính vào total
 }
 
 interface KhungBanContextValue extends KhungBanState {
@@ -191,6 +191,8 @@ interface KhungBanContextValue extends KhungBanState {
   // F-KB-03 & F-KB-04: Scheduling & Capacity
   scheduleRequest: (requestId: string, plannedDate: string, plannedShift: ShiftType) => { ok: boolean; error?: string; warning?: string };
   unscheduleRequest: (requestId: string) => void;
+  /** Bỏ khỏi danh sách tồn các phiếu Kế hoạch không còn trả về. Kế hoạch trả lại thì phiếu tự mở lại. */
+  removeFromBacklog: (requestIds: string[]) => void;
   savePartialProgress: (requestId: string, completedFrameIndices: number[], partialNote: string, expectedVersion: string) => void;
   /** Ghi mã khung Phòng Bảng chụp ngoài danh sách kế hoạch của phiếu. */
   addExtraShotFrame: (requestId: string, code: string, note: string) => void;
@@ -373,13 +375,6 @@ function getDayLoadSummaries(
     );
     // Lệnh trễ do API dồn sang hôm nay là tồn từ trước: tách riêng, không tính vào tải trong ngày.
     const scheduled = scheduledAll.filter((r) => !r.kehoachLate);
-    const backlogReqs = scheduledAll.filter((r) => r.kehoachLate && r.status !== 'DA_XONG');
-    const backlogFrames = new Map<string, number>();
-    for (const r of backlogReqs) {
-      const k = !isNoFrameCodeRequest(r) && r.groupSize.trim() ? r.groupSize.trim().toUpperCase() : r.id;
-      backlogFrames.set(k, Math.max(backlogFrames.get(k) ?? 0, r.framesCount));
-    }
-    const backlog = Array.from(backlogFrames.values()).reduce((s, n) => s + n, 0);
     // Deduplicate physical frame count for non-AD_HOC KCC-REQ items sharing the same code khung on the same day
     // (including OV frame codes that appear under both MTĐ and Oval).
     const seenSharedFrames = new Map<string, number>();
@@ -425,7 +420,6 @@ function getDayLoadSummaries(
       overtimeApproved: day.overtimeApproved,
       remaining,
       plannedRemaining,
-      backlog,
     };
   });
 }
@@ -746,17 +740,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             })
             .map((d) => syncDemandMachineWithKehoach(d, assignments));
 
-          const incomingReqIds = new Set(mergedKccReqs.map((r) => r.id));
-          const preservedReqs: PrepRequest[] = prev.requests
-            .filter((r) => {
-              if (incomingReqIds.has(r.id)) return false;
-              // Remove obsolete uncompleted KCC-REQ items no longer in live Planning API
-              // (e.g. old "Bàn" frame request after Planning moved the style to "Oval")
-              if (isFullSync && r.id.startsWith('KCC-REQ:') && !completedIds.has(r.id) && r.status !== 'DA_XONG') {
-                return false;
-              }
-              return true;
-            })
+          const preservedReqs: PrepRequest[] = retainMissingRequests(prev.requests, mergedKccReqs, completedIds, isFullSync, TODAY)
             .map((r) => {
               let updated = r;
               if (completedIds.has(r.id) && r.status !== 'DA_XONG') {
@@ -771,7 +755,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               if (liveForStyle.length > 0) {
                 const currentTech = getKehoachTechnology(updated.machine);
                 const sameTech = currentTech ? liveForStyle.filter((a) => a.technology === currentTech) : [];
-                const chosen = sameTech.length ? sameTech : liveForStyle;
+                // Phiếu tồn Kế hoạch không còn: giữ đúng công nghệ cũ, không mượn máy của công nghệ khác.
+                const chosen = sameTech.length ? sameTech : updated.kehoachGone ? [] : liveForStyle;
                 const liveMachine = getKehoachPlannedMachineLabel(chosen);
                 if (liveMachine && liveMachine !== updated.machine) {
                   updated = {
@@ -826,13 +811,9 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             return r;
           });
 
-          // Gắn/bỏ dấu "tồn từ trước" theo lịch API cho cả phiếu đã xong (phiếu đã xong không còn được dựng lại từ API).
+          // Gắn/bỏ dấu tồn theo lịch API và ngày cần, cho cả phiếu đã xong (phiếu đã xong không còn được dựng lại từ API).
           const lateIds = new Set(assignments.flatMap((a) => (a.requestId && a.late ? [a.requestId] : [])));
-          const finalReqs = apiPlacedReqs.map((r) => {
-            if (!r.id.startsWith('KCC-REQ:')) return r;
-            if (lateIds.has(r.id)) return r.kehoachLate ? r : { ...r, kehoachLate: true };
-            return r.kehoachLate && assignedFrameIds.has(r.id) ? { ...r, kehoachLate: undefined } : r;
-          });
+          const finalReqs = apiPlacedReqs.map((r) => withBacklogFlag(r, lateIds, assignedFrameIds, TODAY));
 
           const kept = pruneOldRecords(finalReqs, [...mergedIncoming, ...preservedOther]);
           return {
@@ -1438,6 +1419,21 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         detail: `Gỡ khỏi lịch ngày ${req.plannedDate} để sắp xếp lại.`,
       });
       return { ...prev, requests, ...extra };
+    });
+  };
+
+  const removeFromBacklog: KhungBanContextValue['removeFromBacklog'] = (requestIds) => {
+    setState((prev) => {
+      if (!getPermissions(prev.currentRole).canConfirmPrep) return prev;
+      const removed = prev.requests.filter((r) => requestIds.includes(r.id) && r.kehoachGone && r.status !== 'DA_XONG' && !r.orderCancelled);
+      if (removed.length === 0) return prev;
+      const ids = new Set(removed.map((r) => r.id));
+      const extra = pushLogAndNotif(prev, {
+        action: 'Bỏ khỏi tồn',
+        entity: [...new Set(removed.map((r) => r.styleCode))].join(', '),
+        detail: removed.map((r) => `${r.groupSize}, tồn từ ${formatVnDateFull(backlogSince(r))}, còn ${r.framesCount - (r.completedFrameIndices?.length ?? 0)} khung`).join('; '),
+      });
+      return { ...prev, requests: prev.requests.map((r) => (ids.has(r.id) ? { ...r, orderCancelled: true } : r)), ...extra };
     });
   };
 
@@ -2469,6 +2465,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     submitInspectionNeedPrep,
     scheduleRequest,
     unscheduleRequest,
+    removeFromBacklog,
     savePartialProgress,
     addExtraShotFrame,
     removeExtraShotFrame,
