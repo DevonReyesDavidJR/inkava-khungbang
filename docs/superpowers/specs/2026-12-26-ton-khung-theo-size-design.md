@@ -26,6 +26,8 @@ App đang trái quy tắc này ở bốn chỗ:
 - Chỉ tự đóng phiếu khác khi trùng đúng mã khung và cùng công nghệ. Ghi chú "CHUNG KHUNG:" chỉ còn dùng khi ít nhất một phiếu không có mã khung, để size S của mã này không đóng size M của mã kia.
 - Hai phiếu không có mã khung của cùng mã hàng vẫn coi là chung bộ như hiện nay. Phiếu không có mã khung và phiếu có mã khung thì không đóng thay nhau.
 - File Phòng Bảng sẽ bị bỏ, về sau xác nhận hoàn toàn trên app (người dùng chốt 26/12). Vì vậy không đọc size từ file: mã hàng có nhiều mã khung thì dòng tô xanh không tự tích, người tích trên app. Mã hàng có một mã khung thì giữ như cũ đến ngày bỏ file.
+- Hộp xác nhận có ô tích theo size: tích một size là tích hết khung của size đó, tích được nhiều size cùng lúc. Danh sách size theo mã khung Kế hoạch trả về cho group size, không theo file Phòng Bảng.
+- File Phòng Bảng hiện chỉ để xác nhận tạm thời trong lúc chuyển sang app.
 
 **Giữ tồn**
 - Phiếu chưa chụp xong không bị xóa khi đồng bộ. Số khung đã tích giữ nguyên.

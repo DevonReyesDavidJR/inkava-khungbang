@@ -25,7 +25,7 @@
 2. Mã đặt lại sau khi đã chụp xong: ngày tồn tính từ đơn mới, không lấy ngày của đơn cũ (Task 3).
 3. SX báo hỏng khung một size: các phiếu cùng mã không được tự đóng (Task 1).
 4. Đã xong một size, chỉ còn một phiếu mở: mã đó vẫn tính là nhiều mã khung, file không được tự đóng phiếu cuối (Task 2).
-5. Hai mã hàng chung một mã khung: số khung tồn chỉ đếm một lần (Task 4).
+5. Hai mã hàng chung một mã khung: số khung tồn chỉ đếm một lần (Task 5).
 
 ---
 
@@ -161,7 +161,41 @@ File Phòng Bảng sẽ bị bỏ, nên không viết phần đọc size từ fi
 
 ---
 
-### Task 4: Danh sách tồn và nút bỏ
+### Task 4: Tích theo size trong hộp xác nhận
+
+Hàng nút size hiện chỉ để xem từng size. Đổi thành ô tích: tích một size là tích hết khung của size đó, tích được nhiều size cùng lúc. Danh sách size lấy từ mã khung Kế hoạch trả về.
+
+```
+Tích size đã chụp:  [x] S 6/6   [ ] M 0/6   [x] L 6/6   [ ] XL 0/6   [ ] 2XL 0/6     Chọn tất cả
+[x] S · 6/6 khung
+    [x] #01 ...
+[-] M · 2/6 khung
+    ...
+                                   [Hủy]  [Xác nhận size S, L (12 khung)]
+```
+
+**Files:**
+- Modify: `src/components/ScheduleView.tsx`, `src/utils/scheduleGrouping.ts`
+- Test: `scripts/check-kehoach.mts`
+
+**Interfaces:**
+- Produces: `sizeTickState(keys: string[], checked: Record<string, boolean>): 'all' | 'some' | 'none'` trong `scheduleGrouping.ts`. Danh sách rỗng là `'none'`.
+
+- [ ] **Step 1: Viết kiểm tra `sizeTickState`:** đủ 6/6 ra `all`, 2/6 ra `some`, 0/6 ra `none`, rỗng ra `none`.
+- [ ] **Step 2: Chạy `npm run check`.** Expected: FAIL, `sizeTickState is not a function`.
+- [ ] **Step 3: Viết hàm và chạy lại.** Expected: `check-kehoach: OK`.
+- [ ] **Step 4: Đổi hàng nút size thành ô tích.**
+  - Mỗi ô là `button role="checkbox"`, `aria-checked` là `true`, `false` hoặc `mixed`. Biểu tượng `CheckSquare`, `Square`, `MinusSquare` của bộ đang dùng. Cao tối thiểu 44 px trên điện thoại.
+  - Bấm khi đang `all` thì bỏ tích cả size; còn lại thì tích cả size. Khung của phiếu `DA_XONG` không đổi khi bấm, sửa phiếu đã xong vẫn làm từng khung như cũ.
+  - Hộp luôn hiện khung của mọi size, bỏ `selectedConfirmSize`. Mở từ nút của một size thì cuộn tới phần size đó.
+- [ ] **Step 5: Nút xác nhận.** Khi có size đủ khung và không size nào tích dở: nút chính là `Xác nhận size S, L (12 khung)`, gọi `markRequestDone` cho đúng các phiếu đủ khung, phiếu khác để nguyên. Có size tích dở thì dùng `Xác nhận tạm` như hiện nay, vốn đã đóng size đủ và lưu dở size còn lại. Đủ mọi size thì giữ nhãn cũ.
+- [ ] **Step 6: Sửa dòng "Cùng mã/bộ khung chỉ cần xác nhận 1 lần".** Đếm `sharedOthers` bằng `sharesFrameSet` (Task 1). Không còn phiếu nào chung mã khung thì ẩn dòng.
+- [ ] **Step 7: Chạy lệnh ở Task 1 Step 5, thêm `npx vite build`.** Expected: không lỗi.
+- [ ] **Step 8: Commit** "Hộp xác nhận: ô tích theo size".
+
+---
+
+### Task 5: Danh sách tồn và nút bỏ
 
 ```
 Tồn chưa chụp · 3 phiếu · 16 khung
@@ -198,7 +232,8 @@ TS201  · size S    MTĐ   tồn từ 27/12   còn 6/6 khung  Kế hoạch khôn
   - Dưới `md` mỗi phiếu là một khối hai dòng, không cuộn ngang. Danh sách trống thì không hiện gì.
 - [ ] **Step 6: Gắn vào `ScheduleView`.**
   - Đặt dưới danh sách trong ngày, ẩn với đội mẫu, áp `matchesFilters`.
-  - `onConfirm` mở hộp tích khung hiện có bằng `groupRequestsByStyle([r], false)[0]`.
+  - `onConfirm` mở hộp xác nhận với mọi phiếu tồn cùng nhóm của phiếu đó (nhóm lấy từ `groupRequestsByStyle(backlogRequests(...), false)`), để tích nhiều size một lần.
+  - `syncedRequests` đang ẩn phiếu `KCC-REQ:` không có trong lịch API: chừa phiếu `kehoachGone`, nếu không phiếu "Kế hoạch không còn" sẽ không hiện.
   - `onRemove` hỏi qua `ConfirmDialog`: tiêu đề `Bỏ khỏi danh sách tồn?`, nội dung `VTS001 · 710M_G2_SIZE M còn 6 khung chưa chụp. Kế hoạch trả lại mã này thì phiếu tự mở lại.`, nút `Bỏ khỏi tồn`.
   - Gỡ `showBacklog`, nút "Tồn từ trước" và nhánh `backlog` trong `inDay`.
   - Danh sách chờ xếp bỏ phiếu `kehoachGone`, vì không xếp ngày được nữa.
@@ -208,11 +243,11 @@ TS201  · size S    MTĐ   tồn từ 27/12   còn 6/6 khung  Kế hoạch khôn
 
 ---
 
-### Task 5: Kiểm tra toàn bộ
+### Task 6: Kiểm tra toàn bộ
 
 - [ ] **Step 1: Chạy trên dữ liệu thật, chỉ đọc.** Lấy `/khung-can-chup` và file Phòng Bảng 30 ngày, so số phiếu tự tích trước và sau. Mốc trước khi sửa (26/12): 51 phiếu tự xong, 30 phiếu thuộc mã có nhiều mã khung. Expected: 21 phiếu của mã một mã khung không đổi. Nhóm 30 về 0. Liệt kê các phiếu đó để báo người dùng tích trên app.
 - [ ] **Step 2: Xem trên trình duyệt,** chế độ local, cổng 5179, bản sao API có VTS001 đủ 5 size. Kiểm tra `location.origin === 'http://localhost:5179'` trước mọi lệnh JS.
-  - Tích xong S, đồng bộ lại: 4 phiếu còn mở.
+  - Tích size S và L bằng ô tích, xác nhận, đồng bộ lại: S và L xong, M, XL, 2XL còn mở và nằm trong tồn.
   - Tích 2/6 ở M, bỏ M khỏi dữ liệu, đồng bộ: M hiện `còn 4/6 khung` và `Kế hoạch không còn`.
   - Bấm Bỏ, rồi trả M lại: phiếu mở lại, còn 2 khung đã tích.
   - Tài khoản không có quyền xác nhận: không thấy nút nào.
