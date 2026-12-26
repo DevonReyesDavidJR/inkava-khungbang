@@ -4,7 +4,7 @@
 
 **Goal:** Chụp size nào chỉ xong size đó, và phiếu chưa chụp luôn nằm trong danh sách tồn đến khi được chụp hoặc có người bỏ.
 
-**Architecture:** Luật "chung bộ khung", đọc size và giữ tồn nằm trong ba file hàm thuần ở `src/utils/` để `npm run check` kiểm được. `useKhungBanStore.tsx` chỉ gọi các hàm đó. Danh sách tồn dùng lại cờ `kehoachLate` sẵn có, nên tải trong ngày và Báo gấp tự đúng theo.
+**Architecture:** Luật "chung bộ khung" và giữ tồn nằm trong các hàm thuần ở `src/utils/` để `npm run check` kiểm được. `useKhungBanStore.tsx` chỉ gọi các hàm đó. Danh sách tồn dùng lại cờ `kehoachLate` sẵn có, nên tải trong ngày và Báo gấp tự đúng theo.
 
 **Tech Stack:** React 19, TypeScript, Tailwind v4, `node:assert` chạy bằng vite-node.
 
@@ -24,7 +24,7 @@
 1. API trả danh sách rỗng một lần: phiếu phải còn và trở lại bình thường ở lần đồng bộ sau (Task 3).
 2. Mã đặt lại sau khi đã chụp xong: ngày tồn tính từ đơn mới, không lấy ngày của đơn cũ (Task 3).
 3. SX báo hỏng khung một size: các phiếu cùng mã không được tự đóng (Task 1).
-4. Mã khung không ghi size (`39OV_L_S1`, `296OV_G2_TAY`): "S1" không bị đọc thành size S (Task 2).
+4. Đã xong một size, chỉ còn một phiếu mở: mã đó vẫn tính là nhiều mã khung, file không được tự đóng phiếu cuối (Task 2).
 5. Hai mã hàng chung một mã khung: số khung tồn chỉ đếm một lần (Task 4).
 
 ---
@@ -72,59 +72,24 @@
 
 ---
 
-### Task 2: File Phòng Bảng tô xanh theo đúng size
+### Task 2: Mã có nhiều mã khung thì chỉ tích trên app
+
+File Phòng Bảng sẽ bị bỏ, nên không viết phần đọc size từ file. Mã hàng có hơn một mã khung ở cùng công nghệ: dòng tô xanh không tự tích. Mã hàng có một mã khung: giữ như cũ đến ngày bỏ file.
 
 **Files:**
-- Create: `src/utils/frameSize.ts`
-- Modify: `src/utils/scheduleGrouping.ts` (export `parseFrameSizeFamily`), `src/utils/screenRoomTick.ts`, `src/store/useKhungBanStore.tsx` (`applyMatches`, `applyDemandChecks`)
+- Modify: `src/utils/screenRoomTick.ts`, `src/store/useKhungBanStore.tsx` (`applyMatches`, `applyDemandChecks`)
 - Test: `scripts/check-kehoach.mts`
 
 **Interfaces:**
-- Consumes: `parseFrameSizeFamily(groupSize): { baseCode: string; sizeTag: string } | null`
-- Produces:
-  - `frameSizes(frameCode: string): string[] | null`: size của mã khung. Dấu gạch trong mã khung là khoảng.
-  - `shotRowSizes(text: string): string[] | null`: size một dòng Phòng Bảng ghi. `null` là không rõ.
-  - `shotRowCoversFrame(text: string, frameCode: string): boolean`: `true` khi đọc được cả hai và mọi size của mã khung nằm trong dòng.
-  - `multiFrameKeys(requests: PrepRequest[]): (r: PrepRequest) => boolean`: mã hàng + công nghệ của phiếu có hơn một mã khung.
-  - `tickRequestByScreenColors(..., stamp, needsSize = false)` và `completeRequestByShot(..., stamp, needsSize = false)`
+- Produces: `multiFrameKeys(requests: PrepRequest[]): (r: PrepRequest) => boolean` trong `screenRoomTick.ts`: mã hàng + công nghệ của phiếu có hơn một mã khung, tính trên các phiếu chưa hủy, kể cả phiếu đã xong.
 
-- [ ] **Step 1: Viết kiểm tra**
-
-```ts
-// Size trong file Phòng Bảng: cách ghi lấy từ file thật tháng 12/2026.
-{
-  const { frameSizes, shotRowSizes, shotRowCoversFrame } = await import('../src/utils/frameSize');
-  assert.deepEqual(frameSizes('710M_G2_SIZE S'), ['S']);
-  assert.deepEqual(frameSizes('72M_G2_SIZE3XL'), ['3XL']);
-  assert.deepEqual(frameSizes('236B_G2_OL_SIZE XS-M'), ['XS', 'S', 'M']);
-  assert.equal(frameSizes('39OV_L_S1'), null);
-  assert.equal(frameSizes('296OV_G2_TAY'), null);
-  assert.deepEqual(shotRowSizes('S + L'), ['S', 'L']);
-  assert.deepEqual(shotRowSizes('RẬP + BẢNG SIZE L + XL'), ['L', 'XL']);
-  assert.deepEqual(shotRowSizes('S-M-L-XL-2XL'), ['S', 'M', 'L', 'XL', '2XL']);
-  assert.deepEqual(shotRowSizes('L-XL ( TẬN DỤNG BẢNG PILOT )'), ['L', 'XL']);
-  assert.equal(shotRowSizes('M - 2XL'), null);
-  assert.equal(shotRowSizes('RẬP + BẢNG'), null);
-  assert.equal(shotRowSizes('2XL ( CHỤP CHUNG SIZE S CỦA VT001 )')?.includes('S'), false);
-  assert.ok(shotRowCoversFrame('SIZE - 8-16A', '313OV_G2_SIZE 12-16A'));
-  assert.ok(!shotRowCoversFrame('4-7A', '313OV_G2_SIZE 12-16A'));
-  assert.ok(!shotRowCoversFrame('XL', '710M_G2_SIZE 2XL'));
-}
-```
-
-  Thêm một khối nữa dùng `getPlannedRequestProgress` với một mã hàng có 5 mã khung `710M_G2_SIZE S…2XL` và một dòng xanh. Số phiếu `DA_XONG` mong đợi theo `groupSize` của dòng: `S` ra 1, `S + L` ra 2 (đúng hai phiếu S và L; M, XL, 2XL vẫn mở và nằm trong tồn), `S-M-L-XL-2XL` ra 5, `M - 2XL` ra 0, trống ra 0. Chạy hai lần: dòng có ghi màu và dòng không ghi màu.
-
-- [ ] **Step 2: Chạy `npm run check`.** Expected: FAIL, không tìm thấy `../src/utils/frameSize`.
-- [ ] **Step 3: Viết `src/utils/frameSize.ts`.**
-  - Thứ tự size chữ: `XXS XS S M L XL 2XL 3XL 4XL 5XL`. `XXL` đọc là `2XL`.
-  - Size chữ chỉ nhận khi đứng riêng, không dính chữ hay số khác.
-  - Trong dòng Phòng Bảng: bỏ phần trong ngoặc trước khi đọc. Nối bằng `+`, `,` hoặc từ ba size trở lên nối bằng gạch là danh sách. Đúng hai size nối bằng gạch mà không liền nhau thì trả `null` cho cả dòng.
-  - Size số: chỉ nhận dạng khoảng `<số>A?-<số>A?`, trải thành từng số. Hai bên so bằng số.
-  - Mã khung: đọc từ `parseFrameSizeFamily(code)?.sizeTag`, bỏ chữ `SIZE` ở đầu (hàm này trả cả chữ đó, ví dụ `SIZE S`).
-- [ ] **Step 4: Nối vào hai hàm tích.** Khi `needsSize`, chỉ xét dòng có `shotRowCoversFrame(row.groupSize + ' ' + row.detail, req.groupSize)`. Không còn dòng nào thì phiếu giữ nguyên, không lùi về cách xét cả màu.
-- [ ] **Step 5: Nối nơi gọi.** `getPlannedRequestProgress` và `applyMatches` tính `multiFrameKeys` một lần trên toàn bộ phiếu chưa hủy rồi truyền vào. Trong `applyDemandChecks`, khi lệnh có hơn một `groupSizes`, thay `covers` bằng `matches.some((m) => shotRowCoversFrame(m.groupText, g.groupSize))`.
-- [ ] **Step 6: Chạy lại lệnh ở Task 1 Step 5.** Expected: như Task 1. Các khối kiểm tra cũ về tô xanh vẫn qua.
-- [ ] **Step 7: Commit** "Đối chiếu Phòng Bảng: tô xanh size nào chỉ tích size đó".
+- [ ] **Step 1: Viết kiểm tra** dùng `getPlannedRequestProgress`, mỗi ca chạy với dòng xanh có ghi màu và không ghi màu:
+  - Một mã hàng có 5 mã khung `710M_G2_SIZE S…2XL`, dòng xanh ghi `S + L`, `S-2XL` hoặc trống: 0 phiếu `DA_XONG`, không khung nào được tích.
+  - Một mã hàng có một mã khung, dòng xanh trống size: 1 phiếu `DA_XONG`.
+- [ ] **Step 2: Chạy `npm run check`.** Expected: FAIL ở ca 5 mã khung, vì hiện cả 5 phiếu tự xong.
+- [ ] **Step 3: Viết `multiFrameKeys`** và bỏ qua các phiếu đó trong `getPlannedRequestProgress` và `applyMatches`. Trong `applyDemandChecks`, bỏ qua lệnh có hơn một `groupSizes`.
+- [ ] **Step 4: Chạy lại lệnh ở Task 1 Step 5.** Expected: như Task 1. Các khối kiểm tra cũ về tô xanh vẫn qua.
+- [ ] **Step 5: Commit** "Mã nhiều mã khung: chỉ xác nhận trên app, không tự tích theo file".
 
 ---
 
@@ -227,7 +192,7 @@ TS201  · size S    MTĐ   tồn từ 27/12   còn 6/6 khung  Kế hoạch khôn
 - [ ] **Step 3: Viết hai hàm và chạy lại.** Expected: `check-kehoach: OK`.
 - [ ] **Step 4: Viết `removeFromBacklog`.** Chỉ chạy khi `getPermissions(prev.currentRole).canConfirmPrep`, phiếu có `kehoachGone` và chưa `DA_XONG`. Đặt `orderCancelled: true`. Ghi nhật ký bằng `pushLogAndNotif` với action `Bỏ khỏi tồn`, entity là mã hàng, detail gồm mã khung, ngày tồn và số khung còn lại.
 - [ ] **Step 5: Viết `BacklogList`.**
-  - Size lấy từ `parseFrameSizeFamily(groupSize)?.sizeTag`, bỏ chữ `SIZE` ở đầu; không có thì hiện nguyên mã khung.
+  - Size lấy từ `parseFrameSizeFamily(groupSize)?.sizeTag` (export thêm từ `scheduleGrouping.ts`), bỏ chữ `SIZE` ở đầu; không có thì hiện nguyên mã khung.
   - Mỗi dòng có `data-style-code`, để bấm mã ở "Báo gấp" vẫn nhảy tới đúng chỗ.
   - `Xác nhận` chỉ hiện khi `canConfirm`. `Bỏ` chỉ hiện khi `canConfirm` và phiếu có `kehoachGone`.
   - Dưới `md` mỗi phiếu là một khối hai dòng, không cuộn ngang. Danh sách trống thì không hiện gì.
@@ -245,7 +210,7 @@ TS201  · size S    MTĐ   tồn từ 27/12   còn 6/6 khung  Kế hoạch khôn
 
 ### Task 5: Kiểm tra toàn bộ
 
-- [ ] **Step 1: Chạy trên dữ liệu thật, chỉ đọc.** Lấy `/khung-can-chup` và file Phòng Bảng 30 ngày, so số phiếu tự tích trước và sau. Mốc trước khi sửa (26/12): 51 phiếu tự xong, 30 phiếu thuộc mã có nhiều mã khung. Expected: 21 phiếu của mã một mã khung không đổi. Liệt kê từng phiếu trong nhóm 30 không còn tự tích để báo người dùng.
+- [ ] **Step 1: Chạy trên dữ liệu thật, chỉ đọc.** Lấy `/khung-can-chup` và file Phòng Bảng 30 ngày, so số phiếu tự tích trước và sau. Mốc trước khi sửa (26/12): 51 phiếu tự xong, 30 phiếu thuộc mã có nhiều mã khung. Expected: 21 phiếu của mã một mã khung không đổi. Nhóm 30 về 0. Liệt kê các phiếu đó để báo người dùng tích trên app.
 - [ ] **Step 2: Xem trên trình duyệt,** chế độ local, cổng 5179, bản sao API có VTS001 đủ 5 size. Kiểm tra `location.origin === 'http://localhost:5179'` trước mọi lệnh JS.
   - Tích xong S, đồng bộ lại: 4 phiếu còn mở.
   - Tích 2/6 ở M, bỏ M khỏi dữ liệu, đồng bộ: M hiện `còn 4/6 khung` và `Kế hoạch không còn`.
