@@ -3,36 +3,11 @@ import { useKhungBan } from '../store/useKhungBanStore';
 import { formatVnDateFull } from '../data/seedData';
 import type { ErrorReport, ErrorReportKind } from '../types/khungban';
 import { CODE_KINDS, DAY_KINDS, KIND_LABEL, SIDE_LABEL, errorReportProblem, errorReportText, errorReportsForCodes, openErrorReports, parseRefs, type ErrorReportDraft } from '../utils/errorReports';
-import { Dialog, dialogBtn, dialogInput } from './Dialog';
+import { Dialog, DialogChoices, dialogBtn, dialogInput } from './Dialog';
 
 export type ErrorReportTarget =
   | { scope: 'CODE'; day: string; codes: string[]; totalFrames: number; sizes: { frameCode: string; label: string; frames: number }[] }
   | { scope: 'DAY'; day: string };
-
-function Choices<T extends string>({ legend, options, labels, value, onChange }: {
-  legend: string; options: T[]; labels: Record<T, string>; value: T | undefined; onChange: (v: T) => void;
-}) {
-  return (
-    <fieldset>
-      <legend className="mb-1.5 text-sm font-medium text-ink-charcoal">{legend}</legend>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        {options.map((o) => (
-          <button
-            key={o}
-            type="button"
-            aria-pressed={value === o}
-            onClick={() => onChange(o)}
-            className={`min-h-11 rounded-lg border px-3 text-sm font-medium transition-colors ${
-              value === o ? 'border-ink-accent bg-ink-accent text-white' : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
-            }`}
-          >
-            {labels[o]}
-          </button>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
 
 const field = 'block text-sm font-medium text-ink-charcoal';
 
@@ -111,7 +86,7 @@ export function ErrorReportDialog({ target, days, onClose, onSent }: {
             </select>
           </label>
         )}
-        <Choices legend="Loại lỗi" options={isCode ? CODE_KINDS : DAY_KINDS} labels={KIND_LABEL} value={kind} onChange={setKind} />
+        <DialogChoices legend="Loại lỗi" options={isCode ? CODE_KINDS : DAY_KINDS} labels={KIND_LABEL} value={kind} onChange={setKind} />
         {!isCode && (
           <label className={field}>Mã hàng{kind === 'KHAC' && ' (không bắt buộc)'}
             <input value={refsText} onChange={(e) => setRefsText(e.target.value)} placeholder="Vd: TS201, VTS001" className={`${dialogInput} mt-1.5`} />
@@ -137,7 +112,7 @@ export function ErrorReportDialog({ target, days, onClose, onSent }: {
             </label>
           </div>
         )}
-        <Choices legend="Sai bên nào" options={['KE_HOACH', 'PHONG_BAN']} labels={SIDE_LABEL} value={side} onChange={setSide} />
+        <DialogChoices legend="Sai bên nào" options={['KE_HOACH', 'PHONG_BAN']} labels={SIDE_LABEL} value={side} onChange={setSide} />
         <label className={field}>Ghi chú{kind !== 'KHAC' && ' (không bắt buộc)'}
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Vd: TLKT ghi 6 khung mỗi size" className={`${dialogInput} mt-1.5`} />
         </label>
