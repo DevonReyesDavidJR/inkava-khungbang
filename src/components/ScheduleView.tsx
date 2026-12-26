@@ -1,7 +1,6 @@
 import { StatusTile, WORK_TYPE_TONE } from './StatusTile';
 import { DayStrip, dayTitle } from './DayStrip';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FileXls,
   Lightning,
@@ -12,10 +11,7 @@ import {
   LockKeyOpen,
   ListChecks,
   X,
-  CheckSquare,
-  MinusSquare,
-  Square,
-  PauseCircle,
+  CaretDown,
   WarningCircle,
   Plus,
 } from '@phosphor-icons/react';
@@ -30,7 +26,6 @@ import {
 } from '../data/seedData';
 import { PrepRequest, WorkOrderType } from '../types/khungban';
 import { exportScheduleToExcel } from '../utils/excelUtils';
-import { FeatureIcon } from './FeatureIcon';
 import { PageHeader } from './PageHeader';
 import { WorkIncidentStrip } from './WorkIncidentStrip';
 import { ShotsNotInPlan } from './ShotsNotInPlan';
@@ -43,7 +38,7 @@ import { KehoachFrameListDialog } from './KehoachFrameListDialog';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { getPermissions } from '../auth/permissions';
-import { useFocusTrap } from '../motion/motionTokens';
+import { Dialog, dialogBtn, dialogCheckbox, dialogInput, FrameLabel, FrameSpecHeader } from './Dialog';
 import { getPrepPriority } from '../utils/prepSchedule';
 import { stampIsoDate } from '../utils/demandScope';
 import { sharesFrameSet } from '../utils/frameSet';
@@ -52,10 +47,24 @@ import {
   getItemizedFrames,
   getRepresentativeSharedRequest,
   groupRequestsByStyle,
+  mergedSizeSets,
+  realFrameCount,
   sizeTickState,
   type StyleRequestGroup,
 } from '../utils/scheduleGrouping';
 import { extractChecklistFromKhungResponse, fetchKhungByRef, findKehoachAssignmentsForStyle, formatKehoachSizeSummary, getFrameApprovalVersion, getKehoachPlannedMachineLabel, getKehoachTechnology, isRequestListedOnDay, kehoachRequestDays, sortSizesNaturally } from '../services/kehoachApi';
+
+/** Khóa khung đã lưu dạng ["1/1","LÓT ĐEN","1500",…]:1 đổi thành chữ đọc được; mã khung thường giữ nguyên. */
+function shotKeyLabel(key: string): string {
+  const parts = key.match(/\[.*\]/)?.[0];
+  if (!parts) return key;
+  try {
+    const [film, ink, mesh] = JSON.parse(parts) as string[];
+    return [ink, film && `film ${film}`, mesh && `lụa ${mesh}`].filter(Boolean).join(', ') || key;
+  } catch {
+    return key;
+  }
+}
 
 /**
  * Lệnh API chưa có mã khung cho công nghệ đang xếp in. Nếu cùng hình in đã có khung ở công nghệ khác thì ghi rõ,
@@ -183,8 +192,10 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const [alertMsg, setAlertMsg] = useState<{ type: 'error' | 'warning' | 'success'; text: string } | null>(null);
   const [expandedReqIds, setExpandedReqIds] = useState<Record<string, boolean>>({});
   const [confirmingGroup, setConfirmingGroup] = useState<StyleRequestGroup | null>(null);
-  // Mã khung của size vừa bấm ở danh sách: hộp duyệt mở ra thì cuộn tới phần size đó.
-  const [confirmStartSize, setConfirmStartSize] = useState<string | null>(null);
+  // Mã khung của size đang mở danh sách khung trong hộp duyệt.
+  const [openSize, setOpenSize] = useState<string | null>(null);
+  // Bộ size vừa tích "Gộp khung" (các mã khung nối lại): đổi size đang chọn thì tự hết tích.
+  const [mergeKey, setMergeKey] = useState<string | null>(null);
   const [enrichingChecklist, setEnrichingChecklist] = useState(false);
   const [mergedPrintLabel, setMergedPrintLabel] = useState<string | null>(null);
   const [frameList, setFrameList] = useState<{ group?: StyleRequestGroup; ref: string } | null>(null);
@@ -193,20 +204,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const [partialNoteInitial, setPartialNoteInitial] = useState('');
   const [extraCode, setExtraCode] = useState('');
   const [extraNote, setExtraNote] = useState('');
-  const confirmModalRef = useRef<HTMLDivElement | null>(null);
 
   const closeApproval = useCallback(() => {
     setConfirmingGroup(null);
     setMergedPrintLabel(null);
     setEnrichingChecklist(false);
   }, []);
-  useFocusTrap(Boolean(confirmingGroup), confirmModalRef, closeApproval);
-  useEffect(() => {
-    if (!confirmStartSize) return;
-    [...(confirmModalRef.current?.querySelectorAll<HTMLElement>('[data-frame-code]') ?? [])]
-      .find((el) => el.dataset.frameCode === confirmStartSize)?.scrollIntoView({ block: 'start' });
-    setConfirmStartSize(null);
-  }, [confirmStartSize]);
   const closeFrameList = useCallback(() => setFrameList(null), []);
   const searchedAssignments = useMemo(() => findKehoachAssignmentsForStyle(kehoachAssignments, search), [kehoachAssignments, search]);
   const frameListGroup = frameList?.group;
@@ -368,6 +371,19 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     );
   };
 
+  /** Các size đã chụp chung 1 bộ và số khung thật; số khung từng size vẫn giữ nguyên. */
+  const renderMergedSizes = (group: StyleRequestGroup) => {
+    const sets = mergedSizeSets(group.sizeVariants);
+    if (!sets.length) return null;
+    const tag = (code: string) => group.sizeVariants.find((v) => v.frameCode === code)?.sizeTag ?? code;
+    const real = realFrameCount(Object.fromEntries(group.sizeVariants.map((v) => [v.frameCode, v.doneFrames])), sets);
+    return (
+      <span className="w-full text-xs text-ink-muted">
+        Chung bộ {sets.map((set) => set.map(tag).join(' + ')).join('; ')}. Đã chụp {real} khung thật.
+      </span>
+    );
+  };
+
   const renderStyleCode = (group: StyleRequestGroup) => {
     const isExpanded = Boolean(expandedReqIds[`styles::${group.key}`]);
     const visibleCodes = isExpanded ? group.styleCodes : group.styleCodes.slice(0, 4);
@@ -487,7 +503,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   };
 
   const openConfirmGroupModal = (group: StyleRequestGroup, startSize?: string) => {
-    setConfirmStartSize(startSize ?? null);
+    setOpenSize(startSize ?? group.sizeVariants.find((v) => v.doneFrames < v.totalFrames)?.frameCode ?? null);
+    setMergeKey(null);
     const items = buildGroupModalItems(group);
     setConfirmingGroup(group);
     const initialChecked: Record<string, boolean> = {};
@@ -582,17 +599,33 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const canSavePartial = editableRequests.length > 0 && (checkedCount > 0 ||
     editableRequests.some((req) => (req.completedFrameIndices?.length ?? 0) > 0));
 
-  // Nhóm chia theo size: xác nhận riêng các size đã tích đủ khung, size chưa tích để nguyên. Có size tích dở thì dùng "Xác nhận tạm".
+  // Nhóm chia theo size: xác nhận riêng các size đã tích đủ khung, size chưa tích để nguyên. Có size vừa tích dở thì dùng "Lưu tạm".
   const sizeVariants = confirmingGroup && confirmingGroup.sizeVariants.length > 1 ? confirmingGroup.sizeVariants : [];
   const tickStateOf = (req: PrepRequest) => sizeTickState(actualSourceItems(req).map((it) => it.key), checkedFrames);
   const fullSizeRequests = sizeVariants.length ? editableRequests.filter((req) => tickStateOf(req) === 'all') : [];
-  const canConfirmSizes = !allFramesChecked && fullSizeRequests.length > 0 && editableRequests.every((req) =>
-    tickStateOf(req) === 'all' || (tickStateOf(req) === 'none' && !req.completedFrameIndices?.length));
+  // Size chụp dở từ trước mà lần này không đổi ô tích nào thì để nguyên, vẫn xác nhận được các size đã đủ.
+  const ticksUnchanged = (req: PrepRequest) => {
+    const ticked = actualSourceItems(req).filter((it) => checkedFrames[it.key]).map((it) => it.globalIndex);
+    const saved = new Set(req.completedFrameIndices ?? []);
+    return ticked.length === saved.size && ticked.every((i) => saved.has(i));
+  };
+  const canConfirmSizes = !allFramesChecked && fullSizeRequests.length > 0 &&
+    editableRequests.every((req) => tickStateOf(req) === 'all' || ticksUnchanged(req));
   const fullSizeIds = new Set(fullSizeRequests.map((req) => req.id));
   const fullSizeTags = sizeVariants.filter((v) => v.requests.some((req) => fullSizeIds.has(req.id))).map((v) => v.sizeTag);
   const openSizeTags = sizeVariants.filter((v) => v.requests.some((req) => req.status !== 'DA_XONG' && !fullSizeIds.has(req.id))).map((v) => v.sizeTag);
   const fullSizeFrames = new Set(fullSizeRequests.flatMap((req) => actualSourceItems(req).map((it) => it.key))).size;
   const canFinish = editableRequests.length > 0 && (allFramesChecked || canConfirmSizes);
+  // Gộp khung: chỉ khi các size sắp xác nhận đều đủ khung. App không tự đoán, Phòng Bảng tự tích.
+  const fullSizeCodes = sizeVariants.filter((v) => v.requests.some((req) => fullSizeIds.has(req.id))).map((v) => v.frameCode);
+  const canMergeSizes = canFinish && fullSizeCodes.length > 1;
+  const mergeSizes = canMergeSizes && mergeKey === fullSizeCodes.join('|');
+  const confirmedSets = mergedSizeSets(sizeVariants);
+  const realCheckedFrames = realFrameCount(
+    Object.fromEntries(sizeVariants.map((v) => [v.frameCode, modalAllItems.filter((it) => it.frameCode === v.frameCode && checkedFrames[it.key]).length])),
+    mergeSizes ? [...confirmedSets, fullSizeCodes] : confirmedSets
+  );
+  const sizeNames = (tags: string[]) => tags.length < 2 ? tags.join('') : `${tags.slice(0, -1).join(', ')} và ${tags[tags.length - 1]}`;
 
   // Tích hoặc bỏ tích hết khung của một size. Phiếu đã xong không đổi ở đây, muốn sửa thì bỏ tích từng khung.
   const toggleSizeFrames = (frameCode: string) => {
@@ -706,16 +739,17 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const handleConfirmComplete = () => {
     if (!confirmingGroup || !canFinish || !checkCurrentApproval()) return;
     for (const req of allFramesChecked ? editableRequests : fullSizeRequests) {
-      markRequestDone(req.id, getFrameApprovalVersion(req));
+      markRequestDone(req.id, getFrameApprovalVersion(req), undefined, mergeSizes ? fullSizeCodes : undefined);
     }
+    const mergedNote = mergeSizes ? ` Size ${sizeNames(fullSizeTags)} chụp chung 1 bộ khung.` : '';
     const label = confirmingGroup.styleCodes.length > 1
       ? `${confirmingGroup.sharedFrameCode} (${confirmingGroup.styleCodes.length} mã dùng chung)`
       : `mã ${confirmingGroup.styleCode}`;
     setAlertMsg({
       type: 'success',
       text: allFramesChecked
-        ? `Đã xác nhận hoàn tất đủ ${totalConfirmFrames}/${totalConfirmFrames} khung cho ${label}.`
-        : `Đã xác nhận size ${fullSizeTags.join(', ')} (${fullSizeFrames} khung) cho ${label}. Còn size ${openSizeTags.join(', ')} chưa chụp.`,
+        ? `Đã xác nhận hoàn tất đủ ${totalConfirmFrames}/${totalConfirmFrames} khung cho ${label}.${mergedNote}`
+        : `Đã xác nhận size ${fullSizeTags.join(', ')} (${fullSizeFrames} khung) cho ${label}. Còn size ${openSizeTags.join(', ')} chưa xong.${mergedNote}`,
     });
     closeApproval();
   };
@@ -1073,6 +1107,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                   </button>
                 );
               })}
+              {renderMergedSizes(g)}
             </>
           ) : (
             <>
@@ -1253,6 +1288,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                     </button>
                   );
                 })}
+                {renderMergedSizes(g)}
               </>
             ) : (
               visibleReqs.map((req) => {
@@ -1916,8 +1952,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
 
       <ConfirmDialog
         open={Boolean(removingGroup)}
-        title="Bỏ khỏi danh sách tồn?"
-        description={removingGroup ? `${removingGroup.styleCodes.join(', ')}: bỏ ${removingGroup.requests.filter((r) => r.kehoachGone).map((r) => r.groupSize).join(', ')} chưa chụp xong. Kế hoạch trả lại mã này thì phiếu tự mở lại.` : ''}
+        title={`Bỏ ${removingGroup?.styleCodes.join(', ') ?? ''} khỏi hàng tồn?`}
+        description={removingGroup ? `${removingGroup.requests.filter((r) => r.kehoachGone).map((r) => r.groupSize).join(', ')} chưa chụp xong. Phiếu tự mở lại nếu Kế hoạch đưa mã này về.` : ''}
         confirmLabel="Bỏ khỏi tồn"
         onConfirm={() => {
           removeFromBacklog(removingGroup?.requests.filter((r) => r.kehoachGone).map((r) => r.id) ?? []);
@@ -1937,408 +1973,332 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         />
       )}
 
-      {/* Frame Checklist Confirmation Modal for Screen Room Lead - Shows ALL Frames in Style Code */}
-      {confirmingGroup && createPortal(
-        <div
-          className="ink-backdrop-in fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 p-0 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="confirm-frames-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) closeApproval();
-          }}
-        >
-          <div
-            ref={confirmModalRef}
-            className="ink-modal-in flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-ink-border bg-white shadow-2xl sm:rounded-2xl"
-          >
-            <div className="flex max-h-[28dvh] sm:max-h-[38dvh] shrink-0 items-start justify-between gap-2 overflow-y-auto border-b border-ink-border bg-white px-4 py-3.5 sm:px-5 sm:py-4">
-              <div className="min-w-0">
-                <h2 id="confirm-frames-title" className="flex flex-wrap items-center gap-2 text-lg font-semibold text-ink-charcoal">
-                  <FeatureIcon name="inspection" size="section" />
-                  <span>Kiểm &amp; duyệt khung ({confirmingGroup.sizeFamilyBase || (confirmingGroup.styleCodes.length > 1 ? confirmingGroup.sharedFrameCode : confirmingGroup.styleCode)})</span>
-                  <span className="text-xs text-ink-muted">
-                    {confirmingGroup.machineTech}
-                  </span>
-                  {renderSeasonBadge(confirmingGroup)}
-                </h2>
-                <p className="mt-0.5 truncate text-xs text-ink-muted">
-                  {confirmingGroup.customer} · {confirmingGroup.machines.join(', ')} · Tổng{' '}
-                  <strong className="tabular-nums text-ink-accent">{totalConfirmFrames} khung</strong>
+      {confirmingGroup && (() => {
+        const group = confirmingGroup;
+        const allDone = editableRequests.length === 0 && editedDoneRequests.length === 0;
+        const isPartial = !canFinish && editableRequests.length > 0 && canSavePartial;
+        const newTicks = modalAllItems.some((it) => it.reqStatus !== 'DA_XONG' && checkedFrames[it.key] &&
+          !group.requests.find((r) => r.id === it.reqId)?.completedFrameIndices?.includes(it.globalIndex));
+        // confirmingGroup là bản chụp lúc mở hộp: lấy phiếu mới nhất để thấy ngay mã vừa thêm/xóa.
+        const liveReqs = scopedConfirmRequests.map((r) => requests.find((x) => x.id === r.id) ?? r).filter((r) => !r.orderCancelled);
+        const extraTarget = liveReqs.find((r) => r.status !== 'DA_XONG') ?? liveReqs[0];
+        const extras = liveReqs.flatMap((r) => (r.extraShotFrames ?? []).map((f) => ({ ...f, reqId: r.id })));
+        const dropped = [...new Set(liveReqs.flatMap((r) => r.droppedShotKeys ?? []))];
+        const submitExtra = () => {
+          if (!extraTarget || !extraCode.trim()) return;
+          addExtraShotFrame(extraTarget.id, extraCode, extraNote);
+          setExtraCode('');
+          setExtraNote('');
+        };
+        const registerCodes = group.type === 'AD_HOC' ? [] : Array.from(new Set(group.styleCodes.map((c) => c.trim()).filter(Boolean)));
+        const showExtras = Boolean(extraTarget) && (canConfirmFrames || extras.length > 0);
+        const nhomSizes = Array.from(new Set(scopedConfirmRequests.flatMap((r) => r.nhomSize ?? []).filter(Boolean)));
+        const allSizes = sortSizesNaturally(scopedConfirmRequests.flatMap((r) => r.sizes ?? []));
+        const techs = Array.from(styleTechMap.get(group.styleCode) ?? []);
+        const ownIds = new Set(group.requests.map((r) => r.id));
+        const sharedOthers = group.type === 'AD_HOC' ? 0 : syncedRequests.filter((r) =>
+          !ownIds.has(r.id) && r.status !== 'DA_XONG' && !r.orderCancelled && r.type !== 'AD_HOC' &&
+          group.requests.some((own) => sharesFrameSet(own, r))).length;
+        const sharedNote = group.type !== 'AD_HOC' &&
+          (group.styleCodes.length > 1 || sharedOthers > 0 || group.requests.some((r) => (r.note ?? '').includes('Chung khung:')));
+
+        const renderFrames = (items: ModalFrameItem[]) => items.map((item, i) => {
+          const isChecked = Boolean(checkedFrames[item.key]);
+          const isDoneItem = item.reqStatus === 'DA_XONG';
+          const tag = sizeVariants.find((v) => v.frameCode === item.frameCode)?.sizeTag;
+          const section = tag && item.section?.startsWith(`${tag} · `) ? item.section.slice(tag.length + 3) : item.section === tag ? undefined : item.section;
+          const showSection = Boolean(section) && items[i - 1]?.section !== item.section;
+          const inSection = showSection ? items.filter((it) => it.section === item.section) : [];
+          return (
+            <React.Fragment key={item.key}>
+              {showSection && (
+                <p className="flex items-baseline justify-between gap-3 border-b border-ink-border px-4 pb-1.5 pt-3 text-xs font-medium text-ink-muted sm:px-5">
+                  <span className="min-w-0 break-words">{section}</span>
+                  <span className="shrink-0 tabular-nums">{inSection.filter((it) => checkedFrames[it.key]).length}/{inSection.length} khung</span>
                 </p>
-                {renderColors(confirmingGroup)}
-                {renderConfirmationMeta(confirmingGroup)}
-                {confirmingGroup.requests.some((r) => r.screenEditedAt) && (
-                  <p className="mt-1 text-xs text-amber-950">
-                    {renderEditedBadge(confirmingGroup)}{' '}
-                    {confirmingGroup.requests.filter((r) => r.screenEditedAt).map((r) => `${r.groupSize}: sửa bởi ${r.screenEditedBy ?? 'không rõ'} lúc ${r.screenEditedAt}`).join(' · ')}
-                  </p>
-                )}
-                {(styleTechMap.get(confirmingGroup.styleCode)?.size ?? 0) > 1 && (
-                  <p className="mt-1 text-xs font-medium text-ink-accent">
-                    Đa công nghệ ({Array.from(styleTechMap.get(confirmingGroup.styleCode) ?? []).join(' + ')}) - đang duyệt riêng bộ khung {confirmingGroup.machineTech}.
-                  </p>
-                )}
-                {confirmingGroup.type !== 'AD_HOC' && (() => {
-                  const groupReqIds = new Set(confirmingGroup.requests.map((r) => r.id));
-                  const sharedOthers = syncedRequests.filter(
-                    (r) =>
-                      !groupReqIds.has(r.id) &&
-                      r.status !== 'DA_XONG' &&
-                      !r.orderCancelled &&
-                      r.type !== 'AD_HOC' &&
-                      confirmingGroup.requests.some((own) => sharesFrameSet(own, r))
-                  ).length;
-                  const hasMultipleStyles = confirmingGroup.styleCodes.length > 1;
-                  const hasSharedNote = confirmingGroup.requests.some((r) => (r.note ?? '').includes('Chung khung:'));
-                  if (!hasMultipleStyles && sharedOthers === 0 && !hasSharedNote) return null;
-                  return (
-                    <p className="mt-1 text-xs font-medium text-ink-accent">
-                      {hasMultipleStyles
-                        ? `Dùng chung bộ khung ${confirmingGroup.sharedFrameCode} cho ${confirmingGroup.styleCodes.length} mã (${confirmingGroup.styleCodes.join(', ')}) - chỉ cần xác nhận 1 lần`
-                        : `Cùng mã/bộ khung (${confirmingGroup.machineTech}) chỉ cần xác nhận 1 lần`}
-                      {sharedOthers > 0 ? ` · tự đồng bộ thêm ${sharedOthers} lệnh ở ngày khác` : ''} (trừ khi SX báo hỏng khung).
-                    </p>
-                  );
-                })()}
-                {enrichingChecklist && (
-                  <p role="status" className="mt-1 text-xs font-medium text-ink-accent">
-                    Đang tra cứu chi tiết khung gộp từ API…
-                  </p>
-                )}
-                {mergedPrintLabel && (
-                  <p className="mt-1 text-xs font-medium text-emerald-800">
-                    Khung gộp (2 hình in trên 1 bộ khung): <span className="tabular-nums">{mergedPrintLabel}</span>
-                  </p>
-                )}
-                {(() => {
-                  const allNhom = Array.from(
-                    new Set(scopedConfirmRequests.flatMap((r) => r.nhomSize ?? []).filter(Boolean))
-                  );
-                  const allSizes = sortSizesNaturally(scopedConfirmRequests.flatMap((r) => r.sizes ?? []));
-                  if (allNhom.length === 0 && allSizes.length === 0) return null;
-                  return (
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1 text-xs">
-                      {allNhom.length > 0 && (
-                        <span className="rounded-md border border-ink-border bg-ink-accent-soft px-1.5 py-0.5 tabular-nums font-semibold text-ink-accent">
-                          Nhóm size lệnh: {allNhom.join(', ')}
-                        </span>
-                      )}
-                      {allSizes.length > 0 && (
-                        <span className="inline-flex flex-wrap items-center gap-1 text-slate-700">
-                          <span className="font-semibold">Đủ size ({allSizes.length}):</span>
-                          {allSizes.map((sz) => (
-                            <span
-                              key={sz}
-                              className="rounded-md bg-slate-100 px-1.5 py-0.5 tabular-nums text-xs font-medium text-ink-charcoal"
-                            >
-                              {sz}
-                            </span>
-                          ))}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })()}
-              </div>
-              <button
-                type="button"
-                aria-label="Đóng hộp xác nhận (Esc)"
-                title="Đóng (Esc)"
-                onClick={closeApproval}
-                className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg px-2 text-ink-muted hover:bg-ink-well hover:text-ink-charcoal"
-              >
-                <kbd className="hidden rounded border border-ink-border bg-ink-paper px-1.5 py-0.5 text-xs font-medium text-ink-muted sm:inline">Esc</kbd>
-                <X size={18} aria-hidden="true" />
-              </button>
-            </div>
+              )}
+              <label className={`flex min-h-13 cursor-pointer items-center gap-3 border-b border-ink-border px-4 py-1.5 sm:px-5 ${isDoneItem && isChecked ? 'bg-emerald-50' : 'bg-white hover:bg-ink-paper'}`}>
+                <input
+                  type="checkbox"
+                  className={dialogCheckbox}
+                  checked={isChecked}
+                  disabled={!canConfirmFrames}
+                  onChange={() => setCheckedFrames((prev) => ({ ...prev, [item.key]: !prev[item.key] }))}
+                />
+                <FrameLabel label={item.label} table />
+                {isDoneItem ? (
+                  <span className={`w-16 shrink-0 text-xs font-medium ${isChecked ? 'text-emerald-900' : 'text-amber-900'}`}>{isChecked ? 'Đã xong' : 'Bỏ tích'}</span>
+                ) : !isChecked && requests.find((r) => r.id === item.reqId)?.screenEditedAt ? (
+                  <span className="w-16 shrink-0 text-xs font-medium text-amber-900">Chưa chụp</span>
+                ) : <span className="hidden w-16 shrink-0 lg:block" />}
+              </label>
+            </React.Fragment>
+          );
+        });
 
-            {sizeVariants.length > 0 && (
-              <div role="group" aria-label="Tích size đã chụp" className="flex flex-wrap items-center gap-1.5 border-b border-ink-border bg-ink-paper px-4 py-2 text-xs">
-                <span className="mr-1 font-medium text-ink-charcoal">Tích size đã chụp:</span>
-                {sizeVariants.map((v) => {
-                  const items = modalAllItems.filter((it) => it.frameCode === v.frameCode);
-                  const state = sizeTickState(items.map((it) => it.key), checkedFrames);
-                  const Icon = state === 'all' ? CheckSquare : state === 'some' ? MinusSquare : Square;
-                  return (
-                    <button
-                      key={v.frameCode}
-                      type="button"
-                      role="checkbox"
-                      aria-checked={state === 'all' ? true : state === 'some' ? 'mixed' : false}
-                      disabled={!canConfirmFrames || !items.some((it) => it.reqStatus !== 'DA_XONG')}
-                      onClick={() => toggleSizeFrames(v.frameCode)}
-                      className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-2.5 text-sm font-medium tabular-nums transition-colors disabled:cursor-default disabled:opacity-70 sm:min-h-9 ${
-                        state === 'all'
-                          ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
-                          : state === 'some'
-                            ? 'border-amber-300 bg-amber-50 text-amber-950'
-                            : 'border-ink-border bg-white text-ink-charcoal enabled:hover:bg-ink-well'
-                      }`}
-                    >
-                      <Icon size={18} weight={state === 'none' ? 'regular' : 'fill'} className="shrink-0" aria-hidden="true" />
-                      {v.sizeTag}
-                      <span className="text-xs font-normal">{items.filter((it) => checkedFrames[it.key]).length}/{items.length}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Điện thoại: cả phần giữa cuộn để nút xác nhận luôn thấy. Màn hình lớn: chỉ danh sách khung cuộn. */}
-            <div className="min-h-0 flex-1 overflow-y-auto sm:flex sm:flex-col sm:overflow-hidden">
-            {confirmingGroup.type !== 'AD_HOC' && (
-              <div className="flex flex-col gap-1 border-b border-ink-border px-4 py-2">
-                {Array.from(new Set(confirmingGroup.styleCodes.map((c) => c.trim()).filter(Boolean))).map((code) => (
-                  <RegisterFramePicker
-                    key={code}
-                    refCode={code}
-                    readOnly={!canConfirmFrames}
-                    title={confirmingGroup.styleCodes.length > 1 ? `Khung rập mã ${code}` : 'Khung rập'}
-                  />
-                ))}
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper px-4 py-2.5 text-xs">
-              <span className="font-semibold text-ink-charcoal">
-                Đã duyệt:{' '}
-                <strong className="text-ink-accent tabular-nums">
-                  {checkedCount}/{totalConfirmFrames}
-                </strong>{' '}
-                khung
-              </span>
-              <button
-                type="button"
-                onClick={toggleAllModalFrames}
-                disabled={!editableRequests.length}
-                className="tap-target font-semibold text-ink-accent hover:underline disabled:opacity-50"
-              >
-                {allAvailableChecked
-                  ? 'Bỏ chọn tất cả'
-                  : `Chọn tất cả (${totalConfirmFrames} khung)`}
-              </button>
-            </div>
-
-            {missingChecklists.length > 0 && (
-              <p role="status" className="border-b border-ink-border bg-amber-50 px-4 py-2 text-xs text-amber-950">
-                API chưa xác nhận lịch máy hoặc chưa có chi tiết khớp số khung cho {missingChecklists.map((req) => req.groupSize).join(', ')}.
-              </p>
-            )}
-            <div className="min-h-0 divide-y divide-ink-border sm:overflow-y-auto">
-              {modalAllItems.map((item, localIdx) => {
-                const isChecked = Boolean(checkedFrames[item.key]);
-                const isDoneItem = item.reqStatus === 'DA_XONG';
-                const lockedDone = isDoneItem && !canConfirmFrames;
-                const sectionItems = item.section ? modalAllItems.filter((it) => it.section === item.section) : [];
-                const showSection = Boolean(item.section) && modalAllItems.some((it) => it.section !== item.section) &&
-                  (localIdx === 0 || modalAllItems[localIdx - 1].section !== item.section);
-                return (
-                  <React.Fragment key={item.key}>
-                  {showSection && (
-                    <div data-frame-code={item.frameCode} className="sticky top-0 z-10 flex items-baseline justify-between gap-2 bg-ink-accent-soft px-4 py-1.5 text-xs font-medium text-ink-accent">
-                      <span className="min-w-0 break-words">{item.section}</span>
-                      <span className="shrink-0 tabular-nums">
-                        {sectionItems.filter((it) => checkedFrames[it.key]).length}/{sectionItems.length} khung
-                      </span>
-                    </div>
-                  )}
+        return (
+          <Dialog
+            width="xl"
+            title="Xác nhận khung đã chụp"
+            subtitle={
+              <>
+                <strong className="font-semibold text-ink-charcoal">
+                  {group.sizeFamilyBase || (group.styleCodes.length > 1 ? group.sharedFrameCode : group.styleCode)}
+                </strong>
+                {[group.sizeFamilyBase ? group.styleCodes.join(', ') : '', group.customer, [...new Set(group.machines.flatMap((m) => m.split(' / ')))].join(', ') || group.machineTech].filter(Boolean).map((x) => `, ${x}`).join('')}
+              </>
+            }
+            onClose={closeApproval}
+            footer={
+              allDone ? (
+                <button type="button" onClick={closeApproval} className={dialogBtn.primary}>Đóng</button>
+              ) : editedDoneRequests.length > 0 ? (
+                <>
+                  <button type="button" onClick={closeApproval} className={dialogBtn.secondary}>Hủy</button>
+                  <button type="button" onClick={handleSaveDoneEdits} className={`${dialogBtn.primary} flex-1 sm:flex-none`}>
+                    Lưu sửa duyệt {editedDoneRequests.length} bộ
+                  </button>
+                </>
+              ) : isPartial ? (
+                <>
                   <button
                     type="button"
-                    disabled={lockedDone}
-                    aria-pressed={isChecked}
-                    onClick={() =>
-                      setCheckedFrames((prev) => ({
-                        ...prev,
-                        [item.key]: !prev[item.key],
-                      }))
-                    }
-                    className={`flex min-h-11 w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors ${
-                      lockedDone
-                        ? 'bg-emerald-50/50 text-emerald-900 opacity-80'
-                        : isChecked
-                          ? 'bg-emerald-50/70 text-emerald-950'
-                          : 'bg-white text-ink-charcoal hover:bg-ink-paper'
-                    }`}
+                    disabled={actualCheckedCount <= 0}
+                    onClick={handleConfirmActualComplete}
+                    title="Chốt hoàn tất theo đúng số khung thực tế đã chụp (vd K3 chỉ chụp 2 khung thay vì 4 khung theo công thức mực)"
+                    className={`${dialogBtn.secondary} flex-1 sm:flex-none`}
                   >
-                    {isChecked ? (
-                      <CheckSquare size={20} weight="fill" className="shrink-0 text-emerald-700" aria-hidden="true" />
-                    ) : (
-                      <Square size={20} className="shrink-0 text-ink-muted" aria-hidden="true" />
-                    )}
-                    <span className="text-xs font-medium text-ink-muted w-6 shrink-0 tabular-nums">
-                      #{String(localIdx + 1).padStart(2, '0')}
-                    </span>
-                    <span className={`min-w-0 flex-1 break-words text-sm ${isChecked ? 'font-semibold' : 'font-medium'}`}>
-                      {item.label}
-                    </span>
-                    {!isDoneItem && !isChecked && requests.find((r) => r.id === item.reqId)?.screenEditedAt && (
-                      <span className="shrink-0 rounded-lg bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-950">Chưa chụp</span>
-                    )}
-                    {isDoneItem && (
-                      <span className={`shrink-0 rounded-lg px-1.5 py-0.5 text-xs font-medium ${isChecked ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}`}>
-                        {isChecked ? 'Đã xong' : 'Bỏ tích'}
-                      </span>
-                    )}
+                    Chốt xong với {actualCheckedCount} khung
                   </button>
-                  </React.Fragment>
-                );
-              })}
+                  <button type="button" onClick={handleSavePartial} className={`${dialogBtn.primary} flex-1 sm:flex-none`}>
+                    Lưu tạm, chụp tiếp sau
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button type="button" onClick={closeApproval} className={dialogBtn.secondary}>Hủy</button>
+                  <button type="button" disabled={!canFinish} onClick={handleConfirmComplete} className={`${dialogBtn.primary} flex-1 sm:flex-none`}>
+                    {!canFinish
+                      ? sizeVariants.length ? 'Chọn size đã chụp' : 'Chọn khung đã chụp'
+                      : fullSizeTags.length ? `Xác nhận ${sizeNames(fullSizeTags)} đã xong` : `Xác nhận đủ ${totalConfirmFrames} khung`}
+                  </button>
+                </>
+              )
+            }
+          >
+            <div className="space-y-3 border-b border-ink-border bg-white px-4 pb-4 sm:sticky sm:top-0 sm:z-10 sm:px-5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-ink-charcoal">{sizeVariants.length ? 'Chạm size đã chụp' : 'Tích khung đã chụp'}</h3>
+                  <p aria-live="polite" className="text-sm tabular-nums text-ink-muted">
+                    Đã tích {checkedCount}/{totalConfirmFrames} khung{sizeVariants.length > 0 && realCheckedFrames < checkedCount ? `, ${realCheckedFrames} khung thật` : ''}
+                  </p>
+                </div>
+                {editableRequests.length > 0 && canConfirmFrames && (
+                  <button type="button" onClick={toggleAllModalFrames} className={dialogBtn.link}>
+                    {allAvailableChecked ? 'Bỏ chọn hết' : 'Chọn tất cả'}
+                  </button>
+                )}
+              </div>
+              {sizeVariants.length > 0 && (
+                <div role="group" aria-label="Size đã chụp" className="grid grid-cols-[repeat(auto-fit,minmax(3.75rem,1fr))] gap-2">
+                  {sizeVariants.map((v) => {
+                    const items = modalAllItems.filter((it) => it.frameCode === v.frameCode);
+                    const ticked = items.filter((it) => checkedFrames[it.key]).length;
+                    const state = sizeTickState(items.map((it) => it.key), checkedFrames);
+                    const isDone = items.length > 0 && items.every((it) => it.reqStatus === 'DA_XONG');
+                    const set = confirmedSets.find((codes) => codes.includes(v.frameCode));
+                    const word = !items.length ? 'Chưa có khung'
+                      : isDone ? (state !== 'all' ? 'Đang sửa' : set ? `Bộ ${set.map((c) => sizeVariants.find((x) => x.frameCode === c)?.sizeTag).join('+')}` : 'Đã xong')
+                        : state === 'all' ? 'Đang chọn' : state === 'some' ? `Còn ${items.length - ticked}` : 'Chưa chụp';
+                    return (
+                      <button
+                        key={v.frameCode}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={state === 'all' ? true : state === 'some' ? 'mixed' : false}
+                        aria-label={`Size ${v.sizeTag}, ${ticked}/${items.length} khung, ${word}`}
+                        title={v.frameCode}
+                        disabled={!canConfirmFrames || isDone || !items.length}
+                        onClick={() => { toggleSizeFrames(v.frameCode); setOpenSize(v.frameCode); }}
+                        className={`flex min-h-24 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg border-2 px-1 py-2 text-center tabular-nums transition-colors disabled:cursor-default ${
+                          isDone && state === 'all' ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
+                            : state === 'some' || isDone ? 'border-amber-500 bg-amber-50 text-amber-950'
+                              : state === 'all' ? 'border-ink-accent bg-ink-accent text-white'
+                                : 'border-slate-300 bg-white text-ink-charcoal enabled:hover:bg-ink-well'
+                        }`}
+                      >
+                        <span className="max-w-full break-words text-xl font-semibold">{v.sizeTag}</span>
+                        <span className="text-sm">{ticked}/{items.length}</span>
+                        <span className="text-xs font-medium">{word}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {canMergeSizes && canConfirmFrames && (
+                <label className="flex min-h-15 cursor-pointer items-center gap-3 rounded-lg bg-ink-well px-3.5 py-2">
+                  <input
+                    type="checkbox"
+                    className={dialogCheckbox}
+                    checked={mergeSizes}
+                    onChange={(e) => setMergeKey(e.target.checked ? fullSizeCodes.join('|') : null)}
+                  />
+                  <span className="min-w-0 text-sm">
+                    <span className="block font-semibold text-ink-charcoal">Gộp khung: {sizeNames(fullSizeTags)} chụp chung 1 bộ</span>
+                    <span className="block text-xs text-ink-muted">
+                      {mergeSizes ? 'Số khung từng size vẫn ghi đủ, khung thật chỉ tính 1 bộ.' : 'Không tích nếu mỗi size chụp một bộ riêng.'}
+                    </span>
+                  </span>
+                </label>
+              )}
             </div>
 
-            {!allFramesChecked && !canConfirmSizes && editableRequests.length > 0 && (
-              <div className="border-t border-ink-border bg-amber-50/40 px-4 py-3 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <label htmlFor="partial-pause-note" className="text-xs font-medium text-ink-charcoal">
-                    Ghi chú xác nhận tạm (khi bị gián đoạn)
-                  </label>
-                  <div className="flex flex-wrap gap-1">
-                    {['Chèn đơn gấp', 'Chờ khung nhôm', 'Chờ bản in'].map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setPartialNote(preset)}
-                        className="rounded-lg border border-amber-300 bg-white px-2 py-0.5 text-xs font-medium text-amber-950 hover:bg-amber-100"
-                      >
-                        {preset}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <input
-                  id="partial-pause-note"
-                  type="text"
-                  value={partialNote}
-                  onChange={(e) => setPartialNote(e.target.value)}
-                  placeholder="Vd: Chèn đơn gấp máy K3, chụp tiếp phần còn lại sau..."
-                  className="h-9 w-full rounded-lg border border-ink-border bg-white px-3 text-xs text-ink-charcoal"
-                />
+            {(missingChecklists.length > 0 || dropped.length > 0 || enrichingChecklist || mergedPrintLabel || sharedNote || (editedDoneRequests.length > 0 && newTicks)) && (
+              <div className="space-y-2 border-b border-ink-border px-4 py-3 text-sm text-ink-charcoal sm:px-5">
+                {editedDoneRequests.length > 0 && newTicks && (
+                  <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-amber-950">
+                    Bấm Lưu sửa duyệt chỉ lưu phần bỏ tích. Khung vừa tích thêm cần mở lại hộp này để xác nhận.
+                  </p>
+                )}
+                {missingChecklists.length > 0 && (
+                  <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-amber-950">
+                    Chưa có danh sách khung hoặc lịch máy từ API cho {missingChecklists.map((req) => req.groupSize).join(', ')}.
+                  </p>
+                )}
+                {dropped.length > 0 && (
+                  <details className="rounded-lg bg-amber-50 px-3 text-amber-950">
+                    <summary className="min-h-11 cursor-pointer py-3">Kế hoạch đã bỏ {dropped.length} khung đã chụp</summary>
+                    <ul className="space-y-1 pb-3">{dropped.map((key) => <li key={key} className="break-words">{shotKeyLabel(key)}</li>)}</ul>
+                  </details>
+                )}
+                {enrichingChecklist && <p role="status">Đang tra chi tiết khung từ API…</p>}
+                {mergedPrintLabel && <p>Hai hình in trên 1 bộ khung: {mergedPrintLabel}</p>}
+                {sharedNote && (
+                  <p>
+                    {group.styleCodes.length > 1
+                      ? `${group.styleCodes.length} mã dùng chung bộ khung này (${group.styleCodes.join(', ')}), chỉ cần xác nhận 1 lần.`
+                      : 'Các phiếu cùng bộ khung này chỉ cần xác nhận 1 lần.'}
+                    {sharedOthers > 0 ? ` Tự xác nhận thêm ${sharedOthers} phiếu ở ngày khác.` : ''} Khung SX báo hỏng phải xác nhận riêng.
+                  </p>
+                )}
               </div>
             )}
 
-            {(() => {
-              // confirmingGroup là bản chụp lúc mở hộp: lấy phiếu mới nhất để thấy ngay mã vừa thêm/xóa.
-              const liveReqs = scopedConfirmRequests
-                .map((r) => requests.find((x) => x.id === r.id) ?? r)
-                .filter((r) => !r.orderCancelled);
-              const target = liveReqs.find((r) => r.status !== 'DA_XONG') ?? liveReqs[0];
-              const extras = liveReqs.flatMap((r) => (r.extraShotFrames ?? []).map((f) => ({ ...f, reqId: r.id })));
-              const dropped = [...new Set(liveReqs.flatMap((r) => r.droppedShotKeys ?? []))];
-              if (!target || (!canConfirmFrames && extras.length === 0 && dropped.length === 0)) return null;
-              const submitExtra = () => {
-                if (!extraCode.trim()) return;
-                addExtraShotFrame(target.id, extraCode, extraNote);
-                setExtraCode('');
-                setExtraNote('');
-              };
+            {isPartial && editedDoneRequests.length === 0 && (
+              <div className="space-y-2 border-b border-ink-border bg-amber-50 px-4 py-3 text-sm text-amber-950 sm:px-5">
+                <label htmlFor="partial-pause-note" className="block font-medium">
+                  Còn {totalConfirmFrames - checkedCount} khung chưa tích. Lý do dừng (không bắt buộc)
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    id="partial-pause-note"
+                    type="text"
+                    value={partialNote}
+                    onChange={(e) => setPartialNote(e.target.value)}
+                    placeholder="Vd: máy K3 chèn đơn"
+                    className={`${dialogInput} sm:w-auto sm:min-w-40 sm:flex-1`}
+                  />
+                  {['Chèn đơn gấp', 'Chờ khung nhôm', 'Chờ bản in'].map((preset) => (
+                    <button key={preset} type="button" onClick={() => setPartialNote(preset)} className="min-h-11 rounded-lg border border-amber-300 bg-white px-3 font-medium hover:bg-amber-100">
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {sizeVariants.length > 0 ? sizeVariants.map((v) => {
+              const items = modalAllItems.filter((it) => it.frameCode === v.frameCode);
+              const isOpen = openSize === v.frameCode;
               return (
-                <div className="space-y-2 border-t border-ink-border px-4 py-3">
-                  {dropped.length > 0 && (
-                    <p role="status" className="rounded-lg border border-amber-300 border-l-2 border-l-amber-600 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-                      Kế hoạch đã bỏ {dropped.length} khung đã chụp: {dropped.join(', ')}
-                    </p>
-                  )}
-                  <p className="text-xs font-medium text-ink-charcoal">Chụp ngoài kế hoạch</p>
+                <section key={v.frameCode}>
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    onClick={() => setOpenSize(isOpen ? null : v.frameCode)}
+                    className="flex min-h-12 w-full items-center gap-3 border-b border-ink-border bg-ink-paper px-4 py-2 text-left text-sm hover:bg-ink-well sm:px-5"
+                  >
+                    <span className="min-w-0 flex-1 break-words">
+                      <span className="font-semibold text-ink-charcoal">Size {v.sizeTag}</span>
+                      <span className="ml-2 font-mono text-xs text-ink-muted">{v.frameCode}</span>
+                    </span>
+                    <span className="shrink-0 text-xs tabular-nums text-ink-muted">{items.filter((it) => checkedFrames[it.key]).length}/{items.length} khung</span>
+                    <CaretDown size={16} aria-hidden="true" className={`shrink-0 text-ink-muted transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                  {isOpen && <><FrameSpecHeader />{renderFrames(items)}</>}
+                </section>
+              );
+            }) : <><FrameSpecHeader />{renderFrames(modalAllItems)}</>}
+
+            {(registerCodes.length > 0 || showExtras) && (
+              <details className="border-b border-ink-border">
+                <summary className="min-h-12 cursor-pointer px-4 py-3.5 text-sm font-medium text-ink-charcoal hover:bg-ink-paper sm:px-5">
+                  Khung rập và khung ngoài kế hoạch{extras.length > 0 ? ` (${extras.length} khung)` : ''}
+                  {registerCodes.length > 0 && <span className="ml-3 font-normal"><RegisterFrameTag refCodes={registerCodes} /></span>}
+                </summary>
+                <div className="space-y-4 px-4 pb-4 sm:px-5">
+                  {registerCodes.map((code) => (
+                    <RegisterFramePicker key={code} refCode={code} readOnly={!canConfirmFrames} title={registerCodes.length > 1 ? `Khung rập mã ${code}` : 'Khung rập'} />
+                  ))}
                   {extras.length > 0 && (
-                    <ul className="space-y-1">
+                    <ul className="space-y-2">
                       {extras.map((f) => (
-                        <li key={`${f.reqId}:${f.code}`} className="flex items-center justify-between gap-2 rounded-lg bg-ink-well px-2.5 py-1.5 text-xs">
-                          <span className="min-w-0 text-ink-charcoal">
-                            <span className="font-semibold tabular-nums">{f.code}</span>
-                            {f.note && <span className="text-ink-muted"> · {f.note}</span>}
-                            <span className="text-ink-muted"> · {f.by} · {f.at}</span>
+                        <li key={`${f.reqId}:${f.code}`} className="flex items-center justify-between gap-2 rounded-lg bg-ink-well py-1 pl-3 pr-1 text-sm">
+                          <span className="min-w-0 break-words text-ink-charcoal">
+                            <span className="font-mono font-medium">{f.code}</span>
+                            <span className="block text-xs text-ink-muted">{[f.note, f.by, f.at].filter(Boolean).join(', ')}</span>
                           </span>
                           {canConfirmFrames && (
                             <button
                               type="button"
                               onClick={() => removeExtraShotFrame(f.reqId, f.code)}
                               aria-label={`Xóa mã ${f.code}`}
-                              className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-white hover:text-red-700"
+                              className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-white hover:text-red-700"
                             >
-                              <X size={14} aria-hidden="true" />
+                              <X size={16} aria-hidden="true" />
                             </button>
                           )}
                         </li>
                       ))}
                     </ul>
                   )}
-                  {canConfirmFrames && (
-                    <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-                      <div className="space-y-1">
-                        <label htmlFor="extra-shot-code" className="text-xs text-ink-muted">Mã khung</label>
-                        <input id="extra-shot-code" type="text" value={extraCode} onChange={(e) => setExtraCode(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submitExtra(); } }} placeholder="Vd: 131K_DB2C_AW" className="h-9 w-full rounded-lg border border-ink-border bg-white px-3 text-xs text-ink-charcoal" />
-                      </div>
-                      <div className="space-y-1">
-                        <label htmlFor="extra-shot-note" className="text-xs text-ink-muted">Ghi chú</label>
-                        <input id="extra-shot-note" type="text" value={extraNote} onChange={(e) => setExtraNote(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submitExtra(); } }} placeholder="Vd: chụp thay khung hỏng" className="h-9 w-full rounded-lg border border-ink-border bg-white px-3 text-xs text-ink-charcoal" />
-                      </div>
-                      <button type="button" disabled={!extraCode.trim()} onClick={submitExtra} className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-ink-border bg-white px-3 text-xs font-medium text-ink-accent hover:bg-ink-accent-soft disabled:opacity-50">
-                        <Plus size={14} aria-hidden="true" /> Thêm
+                  {extraTarget && canConfirmFrames && (
+                    <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                      <label className="space-y-1.5 text-sm font-medium text-ink-charcoal">
+                        <span className="block">Mã khung chụp ngoài kế hoạch</span>
+                        <input type="text" value={extraCode} onChange={(e) => setExtraCode(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submitExtra(); } }} placeholder="Vd: 131K_DB2C_AW" className={dialogInput} />
+                      </label>
+                      <label className="space-y-1.5 text-sm font-medium text-ink-charcoal">
+                        <span className="block">Ghi chú</span>
+                        <input type="text" value={extraNote} onChange={(e) => setExtraNote(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submitExtra(); } }} placeholder="Vd: chụp thay khung hỏng" className={dialogInput} />
+                      </label>
+                      <button type="button" disabled={!extraCode.trim()} onClick={submitExtra} className={dialogBtn.secondary}>
+                        <Plus size={16} aria-hidden="true" /> Thêm
                       </button>
                     </div>
                   )}
                 </div>
-              );
-            })()}
+              </details>
+            )}
 
-            </div>
-
-            <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-ink-border bg-ink-paper px-4 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:flex sm:flex-wrap sm:items-center sm:justify-end">
-              <button
-                type="button"
-                onClick={closeApproval}
-                className="min-h-11 rounded-lg border border-ink-border bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-ink-well"
-              >
-                Hủy
-              </button>
-              {editedDoneRequests.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleSaveDoneEdits}
-                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-ink-accent px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-ink-accent-hover"
-                >
-                  Lưu sửa duyệt ({editedDoneRequests.length} bộ)
-                </button>
-              )}
-              {!allFramesChecked && !canConfirmSizes && editableRequests.length > 0 && (
-                <>
-                  <button
-                    type="button"
-                    disabled={!canSavePartial}
-                    onClick={handleSavePartial}
-                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-ink-accent px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-ink-accent-hover disabled:bg-slate-300 disabled:text-slate-500"
-                  >
-                    <PauseCircle size={16} weight="fill" aria-hidden="true" />
-                    Xác nhận tạm ({checkedCount}/{totalConfirmFrames})
-                  </button>
-                  <button
-                    type="button"
-                    disabled={actualCheckedCount <= 0}
-                    onClick={handleConfirmActualComplete}
-                    title="Chốt hoàn tất theo đúng số khung thực tế đã chụp (vd K3 chỉ chụp 2 khung thay vì 4 khung theo công thức mực)"
-                    className="col-span-2 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-emerald-700 bg-emerald-50 px-3.5 py-2 text-xs font-medium text-emerald-900 transition-colors hover:bg-emerald-100 disabled:border-slate-300 disabled:bg-slate-100 disabled:text-slate-400 sm:col-span-1"
-                  >
-                    <CheckCircle size={16} weight="fill" aria-hidden="true" />
-                    Hoàn tất thực tế ({actualCheckedCount} khung)
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                disabled={!canFinish}
-                onClick={handleConfirmComplete}
-                className="col-span-2 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-ink-accent px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-ink-accent-hover disabled:bg-slate-300 disabled:text-slate-500 sm:col-span-1"
-              >
-                <CheckCircle size={16} weight="fill" aria-hidden="true" />
-                {canConfirmSizes
-                  ? `Xác nhận size ${fullSizeTags.join(', ')} (${fullSizeFrames} khung)`
-                  : `Xác nhận đã xong (${checkedCount}/${totalConfirmFrames})`}
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
+            <details>
+              <summary className="min-h-12 cursor-pointer px-4 py-3.5 text-sm font-medium text-ink-charcoal hover:bg-ink-paper sm:px-5">Thông tin mã</summary>
+              <div className="space-y-1.5 px-4 pb-4 text-sm text-ink-charcoal sm:px-5">
+                {renderSeasonBadge(group) && <p>Mùa {renderSeasonBadge(group)}</p>}
+                {nhomSizes.length > 0 && <p>Nhóm size: {nhomSizes.join(', ')}</p>}
+                {allSizes.length > 0 && <p>Size: {allSizes.join(', ')}</p>}
+                {techs.length > 1 && <p>Mã chạy {techs.join(' và ')}. Hộp này chỉ duyệt bộ khung {group.machineTech}.</p>}
+                {renderColors(group)}
+                {renderConfirmationMeta(group)}
+                {group.requests.filter((r) => r.screenEditedAt).map((r) => (
+                  <p key={r.id} className="text-amber-900">{r.groupSize}: sửa duyệt bởi {r.screenEditedBy ?? 'không rõ'} lúc {r.screenEditedAt}</p>
+                ))}
+              </div>
+            </details>
+          </Dialog>
+        );
+      })()}
     </div>
   );
 };

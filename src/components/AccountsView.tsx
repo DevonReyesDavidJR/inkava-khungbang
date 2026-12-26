@@ -6,7 +6,6 @@ import {
   LockSimpleOpen,
   Trash,
   CheckCircle,
-  ArrowCounterClockwise,
   X,
 } from '@phosphor-icons/react';
 import { useAuth } from '../auth/authStore';
@@ -15,6 +14,7 @@ import { ROLES } from '../data/seedData';
 import type { AccountPermissionOverrides, UserAccount, UserRole } from '../types/khungban';
 import type { NavTab } from './Layout';
 import { ConfirmDialog } from './ConfirmDialog';
+import { Dialog, dialogBtn, dialogCheckbox, dialogInput } from './Dialog';
 import { PageHeader } from './PageHeader';
 
 const ASSIGNABLE_ROLES: UserRole[] = [
@@ -27,32 +27,52 @@ const ASSIGNABLE_ROLES: UserRole[] = [
 ];
 
 const TAB_LABELS: Array<{ id: Exclude<NavTab, 'accounts'>; label: string }> = [
-  { id: 'dashboard', label: 'Tổng quan & tải 5 ngày' },
+  { id: 'dashboard', label: 'Tổng quan' },
   { id: 'inspection', label: 'Kiểm kho khung' },
-  { id: 'warehouse', label: 'Kho chứa khung (6 tháng)' },
-  { id: 'schedule', label: 'Kế hoạch căng khung' },
-  { id: 'disposal', label: 'Đề nghị & duyệt hủy' },
-  { id: 'reports', label: 'Báo cáo & lịch sử' },
-  { id: 'api', label: 'API & nhập dữ liệu' },
+  { id: 'warehouse', label: 'Kho chứa khung' },
+  { id: 'schedule', label: 'Kế hoạch chụp' },
+  { id: 'disposal', label: 'Duyệt hủy khung' },
+  { id: 'reports', label: 'Báo cáo & Excel' },
+  { id: 'api', label: 'Kết nối API' },
 ];
 
 type BooleanPermKey = Exclude<keyof AccountPermissionOverrides, 'allowedTabs' | 'canManageAccounts' | 'baseRev'>;
 
-const PERMISSION_FLAGS: Array<{ key: BooleanPermKey; label: string }> = [
-  { key: 'canInspectWarehouse', label: 'Kiểm kho & xác nhận đủ khung' },
-  { key: 'canSchedulePrep', label: 'Xếp lịch ngày/ca & chốt đã xong' },
-  { key: 'canCreateAdHoc', label: 'Báo yêu cầu đột xuất (ưu tiên ngay)' },
-  { key: 'canEditKhsx', label: 'Cập nhật KHSX (dời lịch, đổi artwork, chốt rập, hủy đơn)' },
-  { key: 'canApproveOvertime', label: 'Duyệt tăng ca (50 -> 60 khung/ngày)' },
-  { key: 'canConfigSampleCap', label: 'Chỉnh giới hạn % năng lực mẫu' },
+const ACTION_FLAGS: Array<{ key: BooleanPermKey; label: string }> = [
+  { key: 'canInspectWarehouse', label: 'Kiểm kho, xác nhận đủ khung' },
+  { key: 'canSchedulePrep', label: 'Xếp lịch, xác nhận đã chụp' },
+  { key: 'canCreateAdHoc', label: 'Báo khung gấp' },
+  { key: 'canEditKhsx', label: 'Sửa kế hoạch sản xuất (dời lịch, đổi artwork, chốt rập, hủy đơn)' },
   { key: 'canCreateDisposal', label: 'Lập đề nghị hủy khung' },
-  { key: 'canApproveNgDisposal', label: 'Duyệt hủy khung NG' },
-  { key: 'canApproveOkDisposal', label: 'Duyệt hủy khung OK (xét reorder 3T)' },
-  { key: 'canExecuteDisposal', label: 'Xác nhận gỡ bản & thu hồi khung nhôm' },
+  { key: 'canExecuteDisposal', label: 'Gỡ bản, thu hồi khung nhôm' },
   { key: 'canUploadSample', label: 'Nhập file kế hoạch mẫu' },
-  { key: 'canExportSchedule', label: 'Xuất Excel kế hoạch căng khung' },
-  { key: 'canViewAllNotifications', label: 'Xem toàn bộ thông báo các bộ phận' },
+  { key: 'canExportSchedule', label: 'Xuất Excel kế hoạch chụp' },
+  { key: 'canViewAllNotifications', label: 'Xem thông báo mọi bộ phận' },
 ];
+const APPROVAL_FLAGS: Array<{ key: BooleanPermKey; label: string }> = [
+  { key: 'canApproveNgDisposal', label: 'Hủy khung hỏng (NG)' },
+  { key: 'canApproveOkDisposal', label: 'Hủy khung còn tốt (OK), xét đặt lại 3 tháng' },
+  { key: 'canApproveOvertime', label: 'Tăng ca (50 lên 60 khung/ngày)' },
+  { key: 'canConfigSampleCap', label: 'Giới hạn % năng lực cho mẫu' },
+];
+const PERMISSION_FLAGS = [...ACTION_FLAGS, ...APPROVAL_FLAGS];
+
+/** Một nhóm ô tích quyền trong hộp phân quyền. */
+function PermissionGroup({ title, items }: { title: string; items: Array<{ key: string; label: string; checked: boolean; onChange: (checked: boolean) => void }> }) {
+  return (
+    <fieldset>
+      <legend className="mb-1 text-sm font-semibold text-ink-charcoal">{title}</legend>
+      <div className="grid gap-x-6 sm:grid-cols-2">
+        {items.map((item) => (
+          <label key={item.key} className="flex min-h-11 cursor-pointer items-center gap-3 border-b border-ink-border py-1.5 text-sm text-ink-charcoal">
+            <input type="checkbox" checked={item.checked} onChange={(e) => item.onChange(e.target.checked)} className={dialogCheckbox} />
+            {item.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
 
 export const AccountsView: React.FC = () => {
   const {
@@ -81,11 +101,18 @@ export const AccountsView: React.FC = () => {
 
   const [resetPwdTarget, setResetPwdTarget] = useState<UserAccount | null>(null);
   const [resetPwdValue, setResetPwdValue] = useState('');
+  const [showResetPwd, setShowResetPwd] = useState(false);
+  const closeResetPassword = () => {
+    setResetPwdTarget(null);
+    setResetPwdValue('');
+    setShowResetPwd(false);
+  };
 
   const [deleteTarget, setDeleteTarget] = useState<UserAccount | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const openPermissionEditor = (acc: UserAccount) => {
+    setFeedback(null);
     const eff = resolvePermissions(acc.role, acc.customPermissions);
     setEditingAccount(acc);
     setEditDisplayName(acc.displayName);
@@ -169,8 +196,7 @@ export const AccountsView: React.FC = () => {
       return;
     }
     setFeedback({ type: 'success', text: `Đã đặt lại mật khẩu cho tài khoản "${resetPwdTarget.username}".` });
-    setResetPwdTarget(null);
-    setResetPwdValue('');
+    closeResetPassword();
   };
 
   return (
@@ -392,6 +418,7 @@ export const AccountsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
+                      setFeedback(null);
                       setResetPwdTarget(acc);
                       setResetPwdValue('');
                     }}
@@ -501,6 +528,7 @@ export const AccountsView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => {
+                            setFeedback(null);
                             setResetPwdTarget(acc);
                             setResetPwdValue('');
                           }}
@@ -549,228 +577,112 @@ export const AccountsView: React.FC = () => {
         </div>
       </section>
 
-      {/* Permission Matrix Modal */}
       {editingAccount && (
-        <div
-          className="ink-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="perm-modal-title"
-        >
-          <div className="ink-modal-in flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-ink-border bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-ink-border bg-tech-bar px-4 py-3 text-white">
-              <div>
-                <h2 id="perm-modal-title" className="text-lg font-semibold">
-                  Phân quyền tài khoản: <span className="tabular-nums text-slate-300">{editingAccount.username}</span>
-                </h2>
-                <p className="text-xs text-slate-300">
-                  {editingAccount.isRootAdmin
-                    ? 'Tài khoản Admin cấp cao nhất luôn giữ toàn quyền hệ thống.'
-                    : 'Chọn nhóm quyền bộ phận hoặc bật/tắt chi tiết từng màn hình và thao tác.'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditingAccount(null)}
-                aria-label="Đóng hộp phân quyền"
-                className="rounded-lg p-1 text-slate-300 hover:bg-slate-800 hover:text-white"
-              >
-                <X size={18} aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label htmlFor="edit-display" className="mb-1 block text-xs font-medium text-slate-700">
-                    Chức danh hiển thị
-                  </label>
-                  <input
-                    id="edit-display"
-                    type="text"
-                    value={editDisplayName}
-                    onChange={(e) => setEditDisplayName(e.target.value)}
-                    className="h-9 w-full rounded-lg border border-ink-border px-2.5 text-sm"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="edit-dept" className="mb-1 block text-xs font-medium text-slate-700">
-                    Bộ phận
-                  </label>
-                  <input
-                    id="edit-dept"
-                    type="text"
-                    value={editDepartment}
-                    onChange={(e) => setEditDepartment(e.target.value)}
-                    className="h-9 w-full rounded-lg border border-ink-border px-2.5 text-sm"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="edit-role" className="mb-1 block text-xs font-medium text-slate-700">
-                    Nhóm quyền bộ phận
-                  </label>
-                  <select
-                    id="edit-role"
-                    value={editRole}
-                    disabled={editingAccount.isRootAdmin}
-                    onChange={(e) => applyRolePresetToEditor(e.target.value as UserRole)}
-                    className="h-9 w-full rounded-lg border border-ink-border bg-white px-2.5 text-sm disabled:bg-slate-100"
-                  >
-                    {ASSIGNABLE_ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {ROLES[r].label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
+        <Dialog
+          width="lg"
+          title="Phân quyền tài khoản"
+          subtitle={<>Tài khoản <strong className="font-semibold text-ink-charcoal">{editingAccount.username}</strong></>}
+          onClose={() => setEditingAccount(null)}
+          footer={
+            <>
               {editRole !== 'ADMIN' && (
-                <>
-                  <div className="rounded-lg border border-ink-border p-3 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-medium text-ink-charcoal">Màn hình được phép truy cập</span>
-                      <button
-                        type="button"
-                        onClick={() => applyRolePresetToEditor(editRole)}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-ink-accent hover:underline"
-                      >
-                        <ArrowCounterClockwise size={13} aria-hidden="true" /> Về mặc định bộ phận
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {TAB_LABELS.map((tab) => {
-                        const checked = editTabs.includes(tab.id);
-                        return (
-                          <label
-                            key={tab.id}
-                            className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium ${
-                              checked
-                                ? 'border-ink-accent bg-ink-accent-soft/50 text-ink-charcoal'
-                                : 'border-ink-border bg-white text-ink-muted'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={(e) => {
-                                setEditTabs((prev) =>
-                                  e.target.checked
-                                    ? Array.from(new Set([...prev, tab.id]))
-                                    : prev.filter((id) => id !== tab.id)
-                                );
-                              }}
-                              className="h-4 w-4 accent-ink-accent"
-                            />
-                            {tab.label}
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="rounded-lg border border-ink-border p-3 space-y-2.5">
-                    <div className="text-xs font-medium text-ink-charcoal">Quyền thao tác nghiệp vụ</div>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {PERMISSION_FLAGS.map((flag) => {
-                        const checked = Boolean(editFlags[flag.key]);
-                        return (
-                          <label
-                            key={flag.key}
-                            className="flex items-start gap-2 rounded-lg border border-ink-border px-3 py-2 text-xs text-ink-charcoal hover:bg-ink-paper"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={(e) =>
-                                setEditFlags((prev) => ({ ...prev, [flag.key]: e.target.checked }))
-                              }
-                              className="mt-0.5 h-4 w-4 accent-ink-accent"
-                            />
-                            <span>{flag.label}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </>
+                <button type="button" onClick={() => applyRolePresetToEditor(editRole)} className={`${dialogBtn.secondary} w-full sm:mr-auto sm:w-auto`}>
+                  Về mặc định của nhóm
+                </button>
               )}
+              <button type="button" onClick={() => setEditingAccount(null)} className={dialogBtn.secondary}>Hủy</button>
+              <button type="button" onClick={handleSavePermissions} className={`${dialogBtn.primary} flex-1 sm:flex-none`}>Lưu phân quyền</button>
+            </>
+          }
+        >
+          <div className="space-y-6 px-4 pb-6 sm:px-5">
+            {feedback?.type === 'error' && <p role="alert" className="text-sm text-red-800">{feedback.text}</p>}
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="space-y-1.5 text-sm font-medium text-ink-charcoal">
+                <span className="block">Tên hiển thị</span>
+                <input type="text" value={editDisplayName} onChange={(e) => setEditDisplayName(e.target.value)} className={dialogInput} />
+              </label>
+              <label className="space-y-1.5 text-sm font-medium text-ink-charcoal">
+                <span className="block">Bộ phận</span>
+                <input type="text" value={editDepartment} onChange={(e) => setEditDepartment(e.target.value)} className={dialogInput} />
+              </label>
+              <label className="space-y-1.5 text-sm font-medium text-ink-charcoal">
+                <span className="block">Nhóm quyền</span>
+                <select value={editRole} disabled={editingAccount.isRootAdmin} onChange={(e) => applyRolePresetToEditor(e.target.value as UserRole)} className={dialogInput}>
+                  {ASSIGNABLE_ROLES.map((r) => <option key={r} value={r}>{ROLES[r].label}</option>)}
+                </select>
+              </label>
             </div>
-
-            <div className="flex items-center justify-end gap-2 border-t border-ink-border bg-ink-paper px-4 py-3">
-              <button
-                type="button"
-                onClick={() => setEditingAccount(null)}
-                className="min-h-9 rounded-lg border border-ink-border bg-white px-4 py-1.5 text-xs font-medium text-ink-charcoal hover:bg-ink-well"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                onClick={handleSavePermissions}
-                className="min-h-9 rounded-lg bg-ink-accent px-4 py-1.5 text-xs font-medium text-white hover:bg-ink-accent-hover"
-              >
-                Lưu phân quyền
-              </button>
-            </div>
+            {editRole === 'ADMIN' ? (
+              <p className="text-sm text-ink-muted">
+                {editingAccount.isRootAdmin ? 'Tài khoản Admin gốc luôn có toàn quyền.' : 'Nhóm Admin có toàn quyền, không cần chọn từng quyền.'}
+              </p>
+            ) : (
+              <>
+                <PermissionGroup
+                  title="Được mở màn hình"
+                  items={TAB_LABELS.map((tab) => ({
+                    key: tab.id, label: tab.label, checked: editTabs.includes(tab.id),
+                    onChange: (on) => setEditTabs((prev) => (on ? Array.from(new Set([...prev, tab.id])) : prev.filter((id) => id !== tab.id))),
+                  }))}
+                />
+                {([['Được làm', ACTION_FLAGS], ['Được duyệt', APPROVAL_FLAGS]] as const).map(([title, flags]) => (
+                  <PermissionGroup
+                    key={title}
+                    title={title}
+                    items={flags.map((flag) => ({
+                      ...flag, checked: Boolean(editFlags[flag.key]),
+                      onChange: (on) => setEditFlags((prev) => ({ ...prev, [flag.key]: on })),
+                    }))}
+                  />
+                ))}
+              </>
+            )}
           </div>
-        </div>
+        </Dialog>
       )}
 
-      {/* Reset Password Modal */}
       {resetPwdTarget && (
-        <div
-          className="ink-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="reset-pwd-title"
+        <Dialog
+          width="sm"
+          title="Đặt lại mật khẩu"
+          subtitle={<>Tài khoản <strong className="font-semibold text-ink-charcoal">{resetPwdTarget.username}</strong></>}
+          onClose={closeResetPassword}
+          footer={
+            <>
+              <button type="button" onClick={closeResetPassword} className={dialogBtn.secondary}>Hủy</button>
+              <button type="submit" form="reset-pwd-form" className={dialogBtn.primary}>Đổi mật khẩu</button>
+            </>
+          }
         >
-          <form
-            onSubmit={handleResetPasswordSubmit}
-            className="ink-modal-in w-full max-w-sm overflow-hidden rounded-2xl border border-ink-border bg-white shadow-2xl"
-          >
-            <div className="border-b border-ink-border bg-ink-paper px-4 py-3">
-              <h2 id="reset-pwd-title" className="text-lg font-semibold text-ink-charcoal">
-                Đặt lại mật khẩu: <span className="tabular-nums text-ink-accent">{resetPwdTarget.username}</span>
-              </h2>
-            </div>
-            <div className="p-4">
-              <label htmlFor="reset-pwd-input" className="mb-1 block text-xs font-medium text-slate-700">
-                Mật khẩu mới (tối thiểu 4 ký tự)
-              </label>
+          <form id="reset-pwd-form" onSubmit={handleResetPasswordSubmit} className="space-y-1.5 px-4 pb-5 sm:px-5">
+            {feedback?.type === 'error' && <p role="alert" className="text-sm text-red-800">{feedback.text}</p>}
+            <label htmlFor="reset-pwd-input" className="block text-sm font-medium text-ink-charcoal">Mật khẩu mới</label>
+            <div className="flex gap-2">
               <input
                 id="reset-pwd-input"
-                type="password"
+                type={showResetPwd ? 'text' : 'password'}
+                autoComplete="new-password"
+                aria-describedby="reset-pwd-hint"
                 required
                 minLength={4}
                 value={resetPwdValue}
                 onChange={(e) => setResetPwdValue(e.target.value)}
-                className="h-9 w-full rounded-lg border border-ink-border px-3 text-sm"
+                className={dialogInput}
               />
-            </div>
-            <div className="flex items-center justify-end gap-2 border-t border-ink-border bg-ink-paper px-4 py-3">
-              <button
-                type="button"
-                onClick={() => setResetPwdTarget(null)}
-                className="min-h-9 rounded-lg border border-ink-border bg-white px-3 text-xs font-medium text-ink-charcoal"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                className="min-h-9 rounded-lg bg-ink-accent px-3.5 text-xs font-medium text-white hover:bg-ink-accent-hover"
-              >
-                Cập nhật mật khẩu
+              <button type="button" aria-pressed={showResetPwd} onClick={() => setShowResetPwd((v) => !v)} className={dialogBtn.secondary}>
+                {showResetPwd ? 'Ẩn' : 'Hiện'}
               </button>
             </div>
+            <p id="reset-pwd-hint" className="text-xs text-ink-muted">Ít nhất 4 ký tự.</p>
           </form>
-        </div>
+        </Dialog>
       )}
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        title={deleteTarget ? `Xóa tài khoản "${deleteTarget.username}"?` : 'Xóa tài khoản?'}
-        description="Tài khoản bị xóa sẽ không thể đăng nhập lại. Dữ liệu vận hành và nhật ký trước đó vẫn được giữ nguyên."
+        title={deleteTarget ? `Xóa tài khoản ${deleteTarget.username}?` : 'Xóa tài khoản?'}
+        description="Người này không đăng nhập được nữa. Dữ liệu và nhật ký cũ vẫn giữ nguyên."
         confirmLabel="Xóa tài khoản"
         onConfirm={async () => {
           if (deleteTarget) {

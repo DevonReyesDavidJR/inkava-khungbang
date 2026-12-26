@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { FileXls, X } from '@phosphor-icons/react';
-import { useFocusTrap } from '../motion/motionTokens';
+import { FileXls } from '@phosphor-icons/react';
+import { Dialog, dialogBtn, FrameLabel } from './Dialog';
 import { fetchKhungByRef, findKehoachAssignmentsForStyle, type KehoachFrameDetail, formatKehoachSizeSummary, getKehoachAssignedTechnologies, getPlannedKehoachFrameLists, KEHOACH_FRAME_COLUMNS, type KehoachKhungResponse } from '../services/kehoachApi';
 import { lookupScreenRoomPlan, type ScreenRoomPlanLookup, type ScreenRoomSampleContext } from '../services/screenRoomPlan';
 import { exportKehoachFrameApproval } from '../utils/excelUtils';
@@ -12,6 +11,9 @@ import { useKhungBan } from '../store/useKhungBanStore';
 import { ScreenRoomPlanByRef } from './ScreenRoomPlanByRef';
 import { pickScreenRowsForRef, refKey } from '../utils/screenRoomStatus';
 import { isServerApiMode, serverApiRequest } from '../services/serverSync';
+
+// Trên màn hình đưa Code mực lên đầu cho khỏi bị khuất; file Excel giữ thứ tự cột cũ.
+const COLUMNS = [...KEHOACH_FRAME_COLUMNS.slice(-1), ...KEHOACH_FRAME_COLUMNS.slice(0, -1)];
 
 
 interface ColorBlock {
@@ -61,7 +63,6 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
   onClose: () => void;
 }) {
   const titleId = useId();
-  const dialogRef = useRef<HTMLDivElement>(null);
   const [result, setResult] = useState<KehoachKhungResponse | null>(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -72,7 +73,6 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
   const { kehoachAssignments, realtimeSync, requests } = useKhungBan();
   const customerRef = useRef('');
 
-  useFocusTrap(true, dialogRef, onClose);
   const [sampleFile, setSampleFile] = useState<{ name: string; syncedAt: string } | null>(null);
   useEffect(() => {
     if (!isServerApiMode()) return;
@@ -132,19 +132,19 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
   const lists = getPlannedKehoachFrameLists(result, plannedTechnologies);
 
   const renderRows = (rows: KehoachFrameDetail[], aria: string) => rows.length > 0 ? (
-    <div tabIndex={0} role="region" aria-label={`Bảng khung ${aria}`} className="overflow-x-auto">
-      <table className="w-full min-w-max border-collapse text-left text-xs text-ink-charcoal">
-        <thead className="border-y border-ink-border bg-ink-paper">
+    <div tabIndex={0} role="region" aria-label={`Bảng khung ${aria}`} className="overflow-x-auto rounded-lg border border-ink-border">
+      <table className="w-full min-w-max border-collapse text-left text-sm text-ink-charcoal">
+        <thead className="border-b border-ink-border bg-ink-paper text-xs text-ink-muted">
           <tr>
-            {KEHOACH_FRAME_COLUMNS.map(([heading]) => <th key={heading} scope="col" className="whitespace-nowrap px-3 py-2">{heading}</th>)}
+            {COLUMNS.map(([heading]) => <th key={heading} scope="col" className="whitespace-nowrap px-3.5 py-2.5 font-medium">{heading}</th>)}
           </tr>
         </thead>
         <tbody className="divide-y divide-ink-border">
           {rows.map((row, rowIndex) => (
-            <tr key={rowIndex} className="align-top even:bg-ink-paper/60">
-              {KEHOACH_FRAME_COLUMNS.map(([heading, getValue]) => {
+            <tr key={rowIndex} className="align-top">
+              {COLUMNS.map(([heading, getValue]) => {
                 const value = getValue(row);
-                return <td key={heading} className="max-w-52 break-words px-3 py-2">{value === '' || value == null ? '-' : value}</td>;
+                return <td key={heading} className="max-w-52 break-words px-3.5 py-3 tabular-nums">{value === '' || value == null ? '-' : value}</td>;
               })}
             </tr>
           ))}
@@ -152,7 +152,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
       </table>
     </div>
   ) : (
-    <p className="border-t border-ink-border px-3 py-2 text-xs text-ink-muted">API chưa có chi tiết khung theo mã hàng và công nghệ này.</p>
+    <p className="text-sm text-ink-muted">API chưa có chi tiết khung theo mã hàng và công nghệ này.</p>
   );
 
   /** Danh sách khung lưu trên phiếu, kèm khung nào đã chụp. */
@@ -176,7 +176,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
         <ol className="divide-y divide-ink-border border-t border-ink-border text-xs">
           {r.selectedLayers.map((label, i) => (
             <li key={i} className="flex items-start justify-between gap-3 px-3 py-1.5">
-              <span className="min-w-0 break-words"><span className="mr-2 text-ink-muted tabular-nums">#{String(i + 1).padStart(2, '0')}</span>{label}</span>
+              <FrameLabel label={label} />
               <span className={`shrink-0 rounded-md px-1.5 py-0.5 font-semibold ${done.has(i) ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}`}>
                 {done.has(i) ? 'Đã xong' : 'Chưa chụp'}
               </span>
@@ -199,44 +199,42 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
     }
   };
 
-  const dialog = (
-    <div
-      className="ink-backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 sm:items-center sm:p-4"
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+  // Tiến độ lấy từ phiếu chụp trong app; API chỉ có danh sách khung.
+  const planned = requests.filter((r) => !r.orderCancelled && currentAssignments.some((a) => a.requestId === r.id));
+  const plannedFrames = planned.reduce((s, r) => s + r.framesCount, 0);
+  const shotFrames = planned.reduce((s, r) => s + (r.status === 'DA_XONG' ? r.framesCount : r.completedFrameIndices?.length ?? 0), 0);
+  const canExport = planConfirmed && lists.length > 0;
+
+  return (
+    <Dialog
+      width="xl"
+      title={`Danh sách khung ${styleCode}`}
+      subtitle={[currentAssignments[0]?.customer, [...new Set(currentAssignments.map((a) => a.season).filter(Boolean))].join(', ')].filter(Boolean).join(', ') || undefined}
+      onClose={onClose}
     >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className="ink-modal-in flex max-h-[90dvh] w-full max-w-6xl flex-col overflow-hidden rounded-t-2xl border border-ink-border bg-white shadow-2xl sm:rounded-2xl"
-      >
-        <header className="flex flex-wrap items-center gap-3 border-b border-ink-border px-4 py-3 sm:px-5">
-          <h2 id={titleId} className="min-w-0 flex-1 break-words text-lg font-semibold text-ink-charcoal">
-            Danh sách khung mã <span className="tabular-nums">{styleCode}</span>
-          </h2>
-          <button
-            type="button"
-            aria-label="Đóng danh sách khung (Esc)"
-            title="Đóng (Esc)"
-            onClick={onClose}
-            className="order-last inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-ink-muted hover:bg-ink-well hover:text-ink-charcoal"
-          >
-            <kbd className="hidden rounded border border-ink-border bg-ink-paper px-1.5 py-0.5 text-xs font-medium text-ink-muted sm:inline-block">Esc</kbd>
-            <X size={18} aria-hidden="true" />
-          </button>
-          {planConfirmed && lists.length > 0 && (
-            <button type="button" disabled={exporting} onClick={() => void exportForApproval()} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-ink-border px-3 text-xs font-medium text-ink-accent hover:bg-ink-accent-soft disabled:opacity-50">
-              <FileXls size={16} aria-hidden="true" /> {exporting ? 'Đang xuất…' : 'Xuất Excel duyệt khung'}
+      {((!sampleMode && plannedFrames > 0) || canExport) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-border px-4 pb-4 sm:px-5">
+          <p className="flex flex-wrap gap-x-7 gap-y-1 text-sm tabular-nums">
+            {!sampleMode && plannedFrames > 0 && (
+              <>
+                <span><strong className="text-xl font-semibold">{plannedFrames}</strong> khung kế hoạch</span>
+                <span><strong className="text-xl font-semibold text-emerald-800">{shotFrames}</strong> đã chụp</span>
+                <span><strong className={`text-xl font-semibold ${plannedFrames > shotFrames ? 'text-amber-800' : 'text-ink-muted'}`}>{plannedFrames - shotFrames}</strong> chưa chụp</span>
+              </>
+            )}
+          </p>
+          {canExport && (
+            <button type="button" disabled={exporting} onClick={() => void exportForApproval()} className={dialogBtn.secondary}>
+              <FileXls size={18} aria-hidden="true" /> {exporting ? 'Đang xuất…' : 'Xuất Excel để duyệt'}
             </button>
           )}
-        </header>
-
-        <div className="min-h-24 space-y-5 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5">
+        </div>
+      )}
+      <div className="min-h-24 space-y-6 px-4 py-5 sm:px-5">
           {currentAssignments.length > 0 && (
-            <div className="rounded-lg bg-ink-accent-soft px-3 py-2 text-xs text-ink-charcoal">
+            <div className="text-sm text-ink-charcoal">
               <p className="font-semibold">{planConfirmed ? 'Máy đã xếp theo API Kế hoạch' : 'Máy ở lần đồng bộ API gần nhất'}</p>
-              <p>{[...new Set(currentAssignments.map((assignment) => [assignment.ref, assignment.technologyLabel, assignment.machine, formatVnDateFull(assignment.day)].filter(Boolean).join(' · ')))].join(' / ')}</p>
+              <p>{[...new Set(currentAssignments.map((assignment) => [assignment.ref, assignment.technologyLabel, assignment.machine, formatVnDateFull(assignment.day)].filter(Boolean).join(', ')))].join('; ')}</p>
             </div>
           )}
           {sampleMode ? (
@@ -266,7 +264,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
           {error && (
             <div className="space-y-2">
               <p role="alert" className="text-sm text-red-800">Tra cứu bổ sung danh sách khung. {error}</p>
-              <button type="button" onClick={() => { setError(''); setAttempt(attempt + 1); }} className="min-h-9 rounded-lg border border-ink-border px-3 text-xs font-medium text-ink-accent hover:bg-ink-accent-soft">
+              <button type="button" onClick={() => { setError(''); setAttempt(attempt + 1); }} className={dialogBtn.secondary}>
                 Thử lại
               </button>
             </div>
@@ -281,32 +279,21 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
             const sizeSummary = formatKehoachSizeSummary(nhomSize, sizes);
             const blocks = colorBlocksFor(currentAssignments, technology);
             return (
-            <section key={`${ref}:${technology}`} className="overflow-hidden rounded-lg border border-ink-border">
-              <h3 className="bg-ink-well px-3 py-2 text-xs font-medium text-ink-charcoal">
-                {ref} · {label}
-                <span className="ml-2 font-medium text-ink-muted">{machines.join(', ') || 'Kế hoạch ghi theo công nghệ'}</span>
-                <span className="ml-2 text-ink-accent">
-                  {framesToShoot !== null ? `${framesToShoot} khung cần chụp` : total > 0 ? `${total} khung theo công nghệ · Chưa rõ trạng thái chụp` : 'Chưa xác định được số khung cần chụp'}
-                </span>
-                {sizeSummary && (
-                  <span className="ml-2 rounded-md bg-ink-accent-soft px-2 py-0.5 text-xs font-medium text-ink-accent">
-                    Size: {sizeSummary}
-                  </span>
-                )}
-                {theoNhomSize && (
-                  <span className="ml-1.5 rounded-md bg-ink-accent-soft px-2 py-0.5 text-xs font-medium text-ink-accent">
-                    Theo nhóm size
-                  </span>
-                )}
-                {angledFrames > 0 && (
-                  <span className="ml-2 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-950">
-                    {angledFrames} khung xéo
-                  </span>
-                )}
-              </h3>
-              {seasons.length > 0 && <p className="border-t border-ink-border px-3 py-1.5 text-xs text-ink-muted">Mùa {seasons.join(', ')}</p>}
+            <section key={`${ref}:${technology}`} className="space-y-3">
+              <div>
+                <h3 className="break-words text-lg font-semibold text-ink-charcoal">{ref}, {label}</h3>
+                <p className="text-sm text-ink-muted">
+                  {[
+                    machines.join(', ') || 'Kế hoạch chưa ghi máy',
+                    framesToShoot !== null ? `API báo ${framesToShoot} khung cần chụp` : total > 0 ? `${total} khung, API chưa rõ đã chụp hay chưa` : 'Chưa xác định được số khung cần chụp',
+                    sizeSummary ? `size ${sizeSummary}${theoNhomSize ? ' (theo nhóm size)' : ''}` : '',
+                    angledFrames > 0 ? `${angledFrames} khung xéo` : '',
+                  ].filter(Boolean).join('. ')}
+                </p>
+              </div>
+              {seasons.length > 0 && <p className="text-sm text-ink-muted">Mùa {seasons.join(', ')}</p>}
               {conflictingTotals.length > 0 && (
-                <p className="border-t border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">
                   Kế hoạch có các số khung khác nhau cho công nghệ này ({conflictingTotals.join(', ')}). Cần đối chiếu trước khi duyệt.
                 </p>
               )}
@@ -314,11 +301,11 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
                   const detailTotal = b.rows.reduce((sum, row) => sum + (row.soKhung ?? 0), 0);
                   const perCode = b.codes.find((c) => c.soKhung)?.soKhung ?? null;
                   return (
-                    <div key={b.printId} className="border-t-4 border-ink-border">
-                      <div className="bg-ink-accent-soft px-3 py-2 text-xs text-ink-accent">
+                    <div key={b.printId} className="space-y-2 pt-2">
+                      <div className="text-xs text-ink-muted">
                         <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                          <span className="tabular-nums text-sm font-semibold">Màu {b.colors.join(', ') || 'chưa rõ'}</span>
-                          <span className="font-semibold">Hình in {b.print} #{b.printId}</span>
+                          <span className="text-sm font-semibold tabular-nums text-ink-charcoal">Màu {b.colors.join(', ') || 'chưa rõ'}</span>
+                          <span>Hình in {b.print} #{b.printId}</span>
                           <span>{perCode ? `${perCode} khung/mã khung theo API` : 'API chưa có số khung'}{detailTotal ? ` · chi tiết ${detailTotal} khung` : ''}{b.soKhungXeo ? ` · ${b.soKhungXeo} khung xéo` : ''}</span>
                         </p>
                         <p className="mt-0.5">Lên máy {b.days.map((d) => formatVnDateShort(d)).join(', ')}{b.machines.length ? ` · ${b.machines.join(', ')}` : ''}</p>
@@ -330,10 +317,10 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
                     </div>
                   );
                 }) : (
-                <div className="border-t border-ink-border">
-                  {print && <p className="break-words px-3 py-2 text-xs text-ink-muted">Hình in tham chiếu {print}</p>}
+                <div className="space-y-2">
+                  {print && <p className="break-words text-sm text-ink-muted">Hình in tham chiếu {print}</p>}
                   {!conflictingTotals.length && total > 0 && detailCount > 0 && detailCount !== total && (
-                    <p className="border-t border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                    <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">
                       Chi tiết hiện có {detailCount} khung. Phòng Bảng cần đối chiếu với tổng {total} khung của công nghệ.
                     </p>
                   )}
@@ -345,10 +332,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
           })}
           </>
           )}
-        </div>
       </div>
-    </div>
+    </Dialog>
   );
-
-  return typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog;
 }
