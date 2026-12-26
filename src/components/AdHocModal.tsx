@@ -12,6 +12,7 @@ import { useKhungBan } from '../store/useKhungBanStore';
 import { FACTORY_MACHINE_GROUPS, getMachineTechnologies, TODAY } from '../data/seedData';
 import { DemandOrder } from '../types/khungban';
 import { useFocusTrap } from '../motion/motionTokens';
+import { isDamagedFrameText } from '../utils/screenRoomTick';
 
 interface AdHocModalProps {
   open: boolean;
@@ -144,7 +145,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
   if (!open) return null;
 
   const isManualMode = !activeStyle && selectedStyleCode.trim().length > 0;
-  const isDamagedReason = /hỏng|rách|tụt/i.test(adHocReason);
+  const isDamagedReason = isDamagedFrameText(adHocReason);
   const effectiveCount = activeStyle ? tickedFrames.length : isManualMode ? Math.max(1, manualCount) : 0;
   const canSubmit = Boolean(selectedStyleCode.trim()) && effectiveCount > 0;
 
@@ -438,7 +439,7 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
             {isDamagedReason && (
               <div className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-950">
                 <Warning size={15} weight="fill" className="shrink-0 text-amber-700" aria-hidden="true" />
-                Khung hỏng sẽ tự động xếp vào kho và gửi thông báo chờ hủy sang Phòng bản.
+                Hệ thống sẽ tạo phiếu hủy khung hỏng, chờ duyệt.
               </div>
             )}
           </div>

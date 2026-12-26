@@ -85,7 +85,8 @@ export function multiFrameKeys(requests: PrepRequest[]): (r: PrepRequest) => boo
 
 export function isDamagedFrameText(text?: string): boolean {
   if (!text) return false;
-  return /hỏng|rách|tụt|vỡ|hư|\bng\b/i.test(text);
+  // Phải là từ đứng riêng: "hư" nằm trong "chưa/như", "ng" nằm trong "không/đúng" không phải khung hỏng.
+  return /(?<![\p{L}\p{N}])(?:hỏng|rách|tụt|vỡ|hư|ng)(?![\p{L}\p{N}])/iu.test(text.normalize('NFC'));
 }
 
 export function isDamagedOrReplacementRequest(r: PrepRequest): boolean {

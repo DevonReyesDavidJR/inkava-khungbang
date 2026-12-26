@@ -15,6 +15,7 @@ import { formatVnDateFull, ROLES, TODAY } from '../data/seedData';
 import { useFocusTrap } from '../motion/motionTokens';
 import { getPermissions } from '../auth/permissions';
 import { FeatureIcon } from './FeatureIcon';
+import { NewVersionNotice } from './NewVersionNotice';
 
 export type NavTab = 'dashboard' | 'inspection' | 'warehouse' | 'schedule' | 'disposal' | 'reports' | 'api' | 'accounts';
 
@@ -324,7 +325,7 @@ export const Layout: React.FC<LayoutProps> = ({
           aria-live="polite"
           className="fixed top-14 inset-x-0 z-30 border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-xs font-medium text-amber-900"
         >
-          Mất kết nối mạng - Dữ liệu cục bộ vẫn được giữ.
+          Mất kết nối mạng. Đừng đóng hay tải lại trang: phần chưa lưu sẽ tự gửi khi có mạng.
         </div>
       )}
 
@@ -336,6 +337,8 @@ export const Layout: React.FC<LayoutProps> = ({
           {syncError}
         </div>
       )}
+
+      <NewVersionNotice />
 
       {/* Clean Spacious Main Shell */}
       <div className="mx-auto flex w-full min-w-0 max-w-[1440px] flex-1 overflow-x-clip px-4 sm:px-6 lg:px-8 pt-[72px] lg:pt-[78px] pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-10 lg:gap-7">

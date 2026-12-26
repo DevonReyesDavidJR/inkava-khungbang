@@ -71,14 +71,9 @@ import { useAuth } from '../auth/authStore';
 import { getDataSourceInfo, withDefaultImportSourceUrls } from '../services/dataAdapter';
 import { isServerApiMode, serverApiRequest } from '../services/serverSync';
 import { getVietnamDate } from '../utils/prepSchedule';
+import { diffState } from '../../server/stateDelta.mjs';
 
 const STORAGE_KEY = 'ink_p2_khung_ban_v08_live_data';
-
-let uidSeq = 0;
-function nextUid(prefix: string): string {
-  uidSeq = (uidSeq + 1) % 10000;
-  return `${prefix}-${Date.now().toString(36).slice(-4).toUpperCase()}${String(uidSeq).padStart(2, '0')}`;
-}
 
 /**
  * Đặt ngày phiếu khung API theo màu chưa chụp sớm nhất (màu đã tích đủ khung thì bỏ qua).
@@ -564,6 +559,9 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const hydratedRef = useRef<boolean>(!apiMode);
   const applyingRemoteRef = useRef<boolean>(false);
   const lastSavedJsonRef = useRef<string>('');
+  // Còn thay đổi chưa lên server: cảnh báo trước khi đóng hoặc tải lại trang.
+  const unsavedRef = useRef(false);
+  const sendFullStateRef = useRef(false);
   const stateRef = useRef<KhungBanState | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [retryTick, setRetryTick] = useState(0);
@@ -587,7 +585,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   });
 
   const triggerRealtimeSync = async (from?: string, to?: string) => {
-    if (kccInFlightRef.current) return;
+    // Chưa tải xong dữ liệu chung thì chờ: áp kế hoạch lúc này sẽ bị bản trên server đè mất.
+    if (kccInFlightRef.current || !hydratedRef.current) return;
     kccInFlightRef.current = true;
     setRealtimeSync((prev) => ({ ...prev, loading: true }));
     try {
@@ -1009,7 +1008,10 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         lastSavedJsonRef.current = '';
         setRetryTick((n) => n + 1);
       }
-      hydratedRef.current = true;
+      if (!hydratedRef.current) {
+        hydratedRef.current = true;
+        void triggerRealtimeSync();
+      }
     };
 
     pullRemoteState();
@@ -1018,6 +1020,16 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       cancelled = true;
       window.clearInterval(timer);
     };
+  }, [apiMode, currentUser]);
+
+  // Bản trên server sẽ đè lên bản trong máy khi mở lại trang, nên hỏi trước khi rời đi lúc chưa lưu xong.
+  useEffect(() => {
+    if (!apiMode || !currentUser) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (unsavedRef.current) e.preventDefault();
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [apiMode, currentUser]);
 
   // Đăng xuất hoặc rời màn hình thì hủy hẹn giờ thử lại.
@@ -1033,20 +1045,29 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     const { currentRole: _omitRole, ...persistable } = state;
     const serialized = JSON.stringify(persistable);
-    if (serialized === lastSavedJsonRef.current) return;
+    unsavedRef.current = serialized !== lastSavedJsonRef.current;
+    if (!unsavedRef.current) return;
 
     const timer = window.setTimeout(async () => {
       putInFlightRef.current = true;
       putEpochRef.current += 1;
       const res = await serverApiRequest<{ version: number; reverted?: number }>('/state', {
         method: 'PUT',
-        body: { state: persistable, baseVersion: serverVersionRef.current },
+        body: {
+          baseVersion: serverVersionRef.current,
+          ...(lastSavedJsonRef.current && !sendFullStateRef.current
+            ? { delta: diffState(JSON.parse(lastSavedJsonRef.current) as object, JSON.parse(serialized) as object) }
+            : { state: persistable }),
+        },
       });
       putInFlightRef.current = false;
       putEpochRef.current += 1;
       if (res.ok && res.data) {
         serverVersionRef.current = Math.max(serverVersionRef.current, res.data.version);
-        lastSavedJsonRef.current = serialized;
+        // Trong lúc chờ có thể đã nhận bản mới hơn của máy khác: khi đó mốc so sánh là bản kia.
+        if (res.data.version >= serverVersionRef.current) lastSavedJsonRef.current = serialized;
+        sendFullStateRef.current = false;
+        if (stateRef.current === state) unsavedRef.current = false;
         retryFailsRef.current = 0;
         window.clearTimeout(retryTimerRef.current);
         setSyncError(null);
@@ -1056,6 +1077,12 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const latest = await serverApiRequest<{ version: number; state: Omit<KhungBanState, 'currentRole'> | null }>('/state');
           if (latest.ok && latest.data?.state) applyRemoteState(latest.data.version, latest.data.state, true);
         }
+        return;
+      }
+      if (res.status === 422) {
+        // Server không ghép được phần thay đổi (vd. vừa dựng lại, đang trống): gửi lại cả khối.
+        sendFullStateRef.current = true;
+        setRetryTick((n) => n + 1);
         return;
       }
       if (res.status === 409) {
@@ -1101,7 +1128,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     notif?: Omit<AppNotification, 'id' | 'createdAt' | 'read'>
   ): Pick<KhungBanState, 'auditLogs' | 'notifications'> => {
     const newLog: AuditLogEntry = {
-      id: nextUid('LOG'),
+      id: newRecordId('LOG'),
       timestamp: nowFullStr(),
       actor: actorLabel(prev.currentRole),
       role: prev.currentRole,
@@ -1110,7 +1137,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const nextNotifs = notif
       ? [
           {
-            id: nextUid('NOTIF'),
+            id: newRecordId('NOTIF'),
             createdAt: nowStr(),
             read: false,
             ...notif,
@@ -1256,7 +1283,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const isDamaged = Boolean(params.frameDamaged) || isDamagedFrameText(params.note);
       const autoDisposal: DisposalRequest | null = isDamaged
         ? {
-            id: nextUid('HUY'),
+            id: newRecordId('HUY'),
             styleCode: demand.styleCode,
             customer: demand.customer,
             artworkCode: demand.artworkCode,
@@ -1269,13 +1296,10 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             requestedBy: actorLabel(prev.currentRole),
             requestedRole: prev.currentRole,
             requestedAt: nowFullStr(),
-            status: 'DA_DUYET_CHO_HUY',
+            status: 'CHO_DUYET_NG',
             lastRunDate: demand.productionDate || nowStr(),
             openPOs: [],
-            reorderForecast3M: 'Khung hỏng do sản xuất báo - tự động xếp kho chờ hủy',
-            approvedBy: 'Tự động (báo hỏng từ SX)',
-            approvedAt: nowStr(),
-            approvalNote: 'Tự động xếp vào kho chờ gỡ bản hủy khung khi Sản xuất báo hỏng.',
+            reorderForecast3M: 'Khung hỏng do sản xuất báo',
           }
         : null;
 
@@ -1284,7 +1308,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         {
           action: params.urgent ? 'Gửi yêu cầu căng KHẨN từ kiểm kho' : 'Gửi yêu cầu căng khung',
           entity: `${requestId} / ${demand.styleCode} (${gs.groupSize})`,
-          detail: `Cần căng ${params.framesCount} khung (${newReq.selectedLayers.join(', ')}). Ngày cần: ${params.neededDate}.${autoDisposal ? ` Tự động xếp khung hỏng vào kho chờ hủy (${autoDisposal.id}).` : ''}`,
+          detail: `Cần căng ${params.framesCount} khung (${newReq.selectedLayers.join(', ')}). Ngày cần: ${params.neededDate}.${autoDisposal ? ` Đã tạo phiếu hủy khung hỏng ${autoDisposal.id}, chờ duyệt.` : ''}`,
         },
         {
           title: params.urgent
@@ -1300,11 +1324,11 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const damagedNotif: AppNotification[] = autoDisposal
         ? [
             {
-              id: nextUid('NOTIF'),
+              id: newRecordId('NOTIF'),
               createdAt: nowStr(),
               read: false,
-              title: `Khung hỏng chờ hủy: ${demand.styleCode} (${params.framesCount} khung)`,
-              message: `${ROLES[prev.currentRole].userName} báo hỏng khung (${gs.groupSize}). Hệ thống đã tự động xếp vào kho chờ gỡ bản hủy khung (${autoDisposal.id}) bên Phòng bản.`,
+              title: `Khung hỏng chờ duyệt hủy: ${demand.styleCode} (${params.framesCount} khung)`,
+              message: `${ROLES[prev.currentRole].userName} báo hỏng khung (${gs.groupSize}). Đã tạo phiếu hủy ${autoDisposal.id}, chờ duyệt.`,
               severity: 'WARNING',
               targetRoles: ['CANH_KHUNG_LEAD', 'PLANNER'],
               category: 'DISPOSAL',
@@ -1801,7 +1825,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const isDamaged = isDamagedFrameText(params.adHocReason) || isDamagedFrameText(params.note);
       const autoDisposal: DisposalRequest | null = isDamaged
         ? {
-            id: nextUid('HUY'),
+            id: newRecordId('HUY'),
             styleCode: params.styleCode,
             customer: params.customer || 'Nội bộ',
             artworkCode: params.artworkCode,
@@ -1814,13 +1838,10 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             requestedBy: actorLabel(prev.currentRole),
             requestedRole: prev.currentRole,
             requestedAt: nowFullStr(),
-            status: 'DA_DUYET_CHO_HUY',
+            status: 'CHO_DUYET_NG',
             lastRunDate: params.neededDate || nowStr(),
             openPOs: [],
-            reorderForecast3M: 'Khung hỏng do sản xuất báo - tự động xếp kho chờ hủy',
-            approvedBy: 'Tự động (báo hỏng từ SX)',
-            approvedAt: nowStr(),
-            approvalNote: 'Tự động xếp vào kho chờ gỡ bản hủy khung khi Sản xuất báo hỏng.',
+            reorderForecast3M: 'Khung hỏng do sản xuất báo',
           }
         : null;
 
@@ -1829,7 +1850,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         {
           action: params.urgent ? 'Tạo yêu cầu đột xuất KHẨN (Máy đang chờ)' : 'Tạo yêu cầu đột xuất',
           entity: `${id} / ${params.styleCode}`,
-          detail: `${params.framesCount} khung (${params.groupSize}) - Lý do: ${params.adHocReason}. Cần lúc ${params.neededTime} ngày ${params.neededDate}.${autoDisposal ? ` Tự động xếp khung hỏng vào kho chờ hủy (${autoDisposal.id}).` : ''}`,
+          detail: `${params.framesCount} khung (${params.groupSize}) - Lý do: ${params.adHocReason}. Cần lúc ${params.neededTime} ngày ${params.neededDate}.${autoDisposal ? ` Đã tạo phiếu hủy khung hỏng ${autoDisposal.id}, chờ duyệt.` : ''}`,
         },
         {
           title: params.urgent
@@ -1845,11 +1866,11 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const damagedNotif: AppNotification[] = autoDisposal
         ? [
             {
-              id: nextUid('NOTIF'),
+              id: newRecordId('NOTIF'),
               createdAt: nowStr(),
               read: false,
-              title: `Khung hỏng chờ hủy: ${params.styleCode} (${params.framesCount} khung)`,
-              message: `${ROLES[prev.currentRole].userName} báo hỏng khung (${params.adHocReason}). Hệ thống đã tự động xếp vào kho chờ gỡ bản hủy khung (${autoDisposal.id}) bên Phòng bản.`,
+              title: `Khung hỏng chờ duyệt hủy: ${params.styleCode} (${params.framesCount} khung)`,
+              message: `${ROLES[prev.currentRole].userName} báo hỏng khung (${params.adHocReason}). Đã tạo phiếu hủy ${autoDisposal.id}, chờ duyệt.`,
               severity: 'WARNING',
               targetRoles: ['CANH_KHUNG_LEAD', 'PLANNER'],
               category: 'DISPOSAL',
@@ -2259,7 +2280,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               });
             }
           } catch {
-            // Tra /khung lỗi thì giữ khung tạm, lần dữ liệu API sau thử lại.
+            // Tra /khung lỗi thì giữ khung tạm, 5 phút sau thử lại.
+            window.setTimeout(() => reqs.forEach((r) => enrichTriedRef.current.delete(r.id)), 5 * 60_000);
           }
           await new Promise((resolve) => window.setTimeout(resolve, 3000));
         }
@@ -2312,7 +2334,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const tech = params.machineTech.trim() || 'Chưa chọn công nghệ';
     const size = params.frameSize.trim() || 'Chuẩn';
     const cleanNote = params.note?.trim();
-    const id = nextUid('SHRT');
+    const id = newRecordId('SHRT');
 
     setState((prev) => {
       const alert: FrameShortageAlert = {
@@ -2379,7 +2401,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (p.disposalId) continue;
         addedFrames += p.framesCount;
         newDisposals.push({
-          id: nextUid('HUY'),
+          id: newRecordId('HUY'),
           styleCode: p.styleCode,
           customer: p.customer,
           artworkCode: p.artworkCode,

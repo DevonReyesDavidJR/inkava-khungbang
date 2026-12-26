@@ -170,6 +170,29 @@ const item = (o: Record<string, unknown>) => ({
   ]);
 }
 
+// 8b. Hai máy cùng ghi xác nhận chụp ngoài kế hoạch: giữ cả hai. Chỉ gửi phần thay đổi: server ghép ra đúng bản của máy gửi.
+{
+  const { mergeStates } = await import('../src/utils/stateMerge');
+  const { diffState, applyStateDelta } = await import('../server/stateDelta.mjs');
+  const merged = mergeStates({ extraShotConfirms: [] as { id: string }[] }, { extraShotConfirms: [{ id: 'a' }] }, { extraShotConfirms: [{ id: 'b' }] });
+  assert.deepEqual(merged.extraShotConfirms.map((c) => c.id).sort(), ['a', 'b']);
+
+  const before = {
+    requests: [{ id: 'R1', n: 1 }, { id: 'R2', n: 2 }, { id: 'R3', n: 3 }], days: [{ date: '2026-12-26', ot: false }],
+    dup: [{ id: 'X' }, { id: 'X' }], settings: { cap: 50 }, old: 1, logs: [{ id: 'L1' }],
+  };
+  const after = {
+    requests: [{ id: 'R4', n: 4 }, { id: 'R3', n: 3 }, { id: 'R1', n: 9 }], days: [{ date: '2026-12-26', ot: true }, { date: '2026-12-27', ot: false }],
+    dup: [{ id: 'X' }], settings: { cap: 60 }, logs: [], fresh: [{ id: 'N' }],
+  };
+  const delta = JSON.parse(JSON.stringify(diffState(before, after)));
+  assert.deepEqual(delta.lists.requests.changed.map((r: { id: string }) => r.id), ['R4', 'R1']);
+  assert.deepEqual(applyStateDelta(before, delta), after);
+  assert.deepEqual(applyStateDelta(before, diffState(before, before)), before);
+  assert.equal(applyStateDelta(null, delta), null);
+  assert.equal(applyStateDelta({ ...before, requests: [] }, delta), null);
+}
+
 // 9. 12327 K3: tongSoKhung=1 nhưng API cũ gửi soKhungXeo=5 -> chuẩn hóa về 1 khung xéo; lệnh chưa có mã khung vẫn giữ soKhung=1.
 {
   const resp = api.normalizeKhungCanChupTotals({
@@ -674,6 +697,20 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(sharesFrameSet(S, r('TS201', '710M_G2_SIZE M', { note: 'Lịch · Chung khung: VTS001' })), false);
   assert.equal(sharesFrameSet(r('VTS001', 'Không có mã khung'), r('VTS001', 'Không có mã khung')), true);
   assert.equal(sharesFrameSet(S, r('VTS001', 'Không có mã khung')), false);
+  const noCode = (kehoachSeason: string) => r('345261', 'Không có mã khung', { kehoachSeason });
+  assert.equal(sharesFrameSet(noCode('FW26'), noCode('SS27')), false);
+  assert.equal(sharesFrameSet(noCode('FW26'), noCode('FW26')), true);
+}
+
+// "Khung hỏng" phải là từ đứng riêng: "chưa", "như", "không", "đúng" từng bị nhận nhầm và tạo phiếu hủy khung tốt.
+{
+  const { isDamagedFrameText } = await import('../src/utils/screenRoomTick');
+  for (const text of ['Chưa có khung, cần chụp', 'Không tìm thấy khung', 'Làm như mẫu', 'Đúng màu trắng', 'API: lệnh chưa có mã khung', '', undefined]) {
+    assert.equal(isDamagedFrameText(text), false, String(text));
+  }
+  for (const text of ['Khung rách giữa ca', 'Khung hỏng / Tụt độ căng', 'hư', 'Khung bị hư.', 'khung NG', 'NG, căng lại', 'vỡ góc', 'hỏng'.normalize('NFD')]) {
+    assert.equal(isDamagedFrameText(text), true, text);
+  }
 }
 
 // Mã hàng có nhiều mã khung: file Phòng Bảng không tự tích, phải tích size trên app. Một mã khung thì vẫn tự tích.
