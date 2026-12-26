@@ -147,7 +147,11 @@ export interface PrepRequest {
   screenEditedAt?: string;
   /** Danh sách khung lấy bổ sung từ /khung?ref= (đúng mã khung + màu), dạng "khung-ref:v2:<printId>". */
   kehoachChecklistFrom?: string;
-  kehoachLate?: boolean;    // API Kế hoạch đánh dấu lệnh trễ (tồn từ trước, API dồn sang hôm nay): không tính vào tải trong ngày
+  kehoachLate?: boolean;    // Tồn từ trước (API đánh dấu trễ, quá ngày cần, hoặc Kế hoạch không còn): không tính vào tải trong ngày
+  /** Ngày cần gốc theo màu (khóa '' là cả phiếu), chỉ có khi phiếu từng lên máy; đã trễ thì không đổi khi API dời ngày. */
+  kehoachDueDays?: Record<string, string>;
+  /** Chưa chụp mà Kế hoạch không trả về nữa: giữ trong danh sách tồn. */
+  kehoachGone?: boolean;
 }
 
 export interface DayCapacityConfig {

@@ -201,7 +201,7 @@ const item = (o: Record<string, unknown>) => ({
   assert.ok(api.mapKhungCanChupToPrepRequests(resp).pendingRequests.every((r) => !r.kehoachColorDays?.['508']));
 }
 
-// 11. 12557 K3 xếp ngày 14/12, kế hoạch chạy 14, 16, 17/12: liệt kê (và đếm) ở 17/12; phiếu tồn chỉ hiện ngày còn chạy.
+// 11. 12557 K3 xếp ngày 14/12, kế hoạch chạy 14, 16, 17/12: liệt kê (và đếm) ở 17/12; phiếu tồn chỉ nằm trong menu Tồn chưa chụp.
 {
   const resp = { ...base, from: '2026-12-14', items: [item({ khung: '131K_DB2C_AW+ILP', jobs: ['2026-12-14', '2026-12-16', '2026-12-17'].map((day) => job({ source: 'chot', day })) })] } as any;
   const assignments = api.getKehoachScheduledAssignments(resp);
@@ -211,10 +211,7 @@ const item = (o: Record<string, unknown>) => ({
   assert.ok(api.isRequestListedOnDay(req, '2026-12-17', days));
   assert.ok(!api.isRequestListedOnDay(req, '2026-12-15', days));
   assert.ok(!api.isRequestListedOnDay({ ...req, status: 'CHO_XEP' }, '2026-12-17', days));
-  const late = { ...req, kehoachLate: true, plannedDate: '2026-12-18' };
-  assert.ok(api.isRequestListedOnDay(late, '2026-12-17', days));
-  assert.ok(!api.isRequestListedOnDay(late, '2026-12-18', days));
-  assert.ok(api.isRequestListedOnDay(late, '2026-12-18', days, true));
+  assert.ok(!api.isRequestListedOnDay({ ...req, kehoachLate: true }, '2026-12-17', days));
 }
 
 
@@ -721,6 +718,65 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(sizeTickState(['a', 'b'], { a: true, b: false, c: true }), 'some');
   assert.equal(sizeTickState(['a', 'b'], {}), 'none');
   assert.equal(sizeTickState([], {}), 'none');
+}
+
+// Giữ tồn: phiếu chưa chụp không mất khi API thôi trả về, ngày tồn không bị dời, giữ tối đa 1 tháng.
+{
+  const { backlogRequests, retainMissingRequests, withBacklogFlag } = await import('../src/utils/backlog');
+  const r = (o: Record<string, unknown> = {}) => ({ id: 'KCC-REQ:M', styleCode: 'VTS001', groupSize: '710M_G2_SIZE M', machine: 'MTĐ (MTD5)', customer: '', demandOrderId: 'D', type: 'SAN_XUAT',
+    status: 'DA_XEP', framesCount: 6, selectedLayers: ['1', '2', '3', '4', '5', '6'], frameApprovalKeys: ['1', '2', '3', '4', '5', '6'], completedFrameIndices: [0, 1],
+    neededDate: '2026-12-26', plannedDate: '2026-12-26', kehoachDueDays: { '': '2026-12-26' }, ...o }) as any;
+  const none = new Set<string>();
+  const keep = (prev: any[], inc: any[] = [], done = none, full = true, today = '2026-12-27') => retainMissingRequests(prev, inc, done, full, today);
+  const [kept] = keep([r()]);
+  assert.equal(kept.kehoachGone, true);
+  assert.deepEqual(kept.completedFrameIndices, [0, 1]);
+  assert.deepEqual(keep([r()], [], none, false), [r()]); // chỉ tải một khoảng ngày: không gắn nhãn
+  assert.equal(keep([r()], [], new Set(['KCC-REQ:M']))[0].kehoachGone, undefined); // API báo đã chụp
+  // Hạn 1 tháng tính từ ngày bắt đầu tồn.
+  assert.equal(keep([r()], [], none, true, '2027-01-26').length, 1);
+  assert.equal(keep([r()], [], none, true, '2027-01-27').length, 0);
+  // Lệnh book chưa từng lên máy thì không thành tồn; phiếu lưu trước bản này mà đã xếp ngày thì có.
+  assert.equal(keep([r({ kehoachDueDays: undefined, status: 'CHO_XEP', plannedDate: undefined, completedFrameIndices: [] })]).length, 0);
+  assert.equal(keep([r({ kehoachDueDays: undefined })]).length, 1);
+  // API trả lại: bỏ nhãn, mở lại phiếu đã bấm bỏ, giữ khung đã tích.
+  const back = api.mergeKehoachRequestProgress(r({ completedFrameIndices: undefined, kehoachDueDays: { '': '2026-12-28' } }), { ...kept, orderCancelled: true }, '2026-12-28');
+  assert.equal(back.kehoachGone, undefined);
+  assert.equal(back.orderCancelled, undefined);
+  assert.deepEqual(back.completedFrameIndices, [0, 1]);
+  assert.equal(api.kehoachDueSince(back), '2026-12-26');
+  // Dời ngày hai lần sau khi đã trễ: vẫn tồn từ 26/12. Chưa trễ mà dời thì theo ngày mới.
+  const move = (prev: any, day: string, today: string) => api.mergeKehoachRequestProgress(r({ kehoachDueDays: { '': day }, neededDate: day }), prev, today);
+  assert.equal(api.kehoachDueSince(move(move(r(), '2026-12-28', '2026-12-28'), '2026-12-30', '2026-12-29')), '2026-12-26');
+  assert.equal(api.kehoachDueSince(move(r(), '2026-12-30', '2026-12-25')), '2026-12-30');
+  // Đơn cũ đã xong rồi đặt lại: tính từ đơn mới.
+  assert.equal(api.kehoachDueSince(move(r({ status: 'DA_XONG', kehoachDueDays: { '': '2026-10-01' } }), '2026-12-30', '2026-12-28')), '2026-12-30');
+  // Hai màu: chụp xong màu trễ thì phần còn lại không còn là tồn.
+  const two = (done: number[]) => r({ framesCount: 2, selectedLayers: ['Màu A · Film 1/1', 'Màu B · Film 1/1'], completedFrameIndices: done, kehoachDueDays: { '': '2026-12-26', A: '2026-12-26', B: '2027-01-10' } });
+  assert.equal(api.kehoachDueSince(two([])), '2026-12-26');
+  assert.equal(api.kehoachDueSince(two([0])), '2027-01-10');
+  // Cờ tồn
+  const here = new Set(['KCC-REQ:M']);
+  assert.equal(withBacklogFlag(r(), none, here, '2026-12-27').kehoachLate, true);
+  assert.equal(withBacklogFlag(r({ kehoachLate: true }), none, here, '2026-12-26').kehoachLate, undefined);
+  assert.equal(withBacklogFlag(r({ status: 'DA_XONG' }), none, here, '2026-12-27').kehoachLate, undefined);
+  assert.equal(withBacklogFlag(kept, none, none, '2026-12-26').kehoachLate, true);
+  // Phiếu chưa có mã khung được API bổ sung mã thì phiếu mới thay; đã tích dở thì giữ.
+  const noCode = r({ id: 'KCC-REQ:N', groupSize: 'Không có mã khung', kehoachNoFrameCode: true, completedFrameIndices: [] });
+  assert.equal(keep([noCode], [r()]).length, 0);
+  assert.equal(keep([{ ...noCode, completedFrameIndices: [0] }], [r()]).length, 1);
+  // Danh sách: lâu nhất lên đầu; bỏ phiếu đã xong, đã bỏ, và phiếu ngoài Kế hoạch quá 1 tháng.
+  const late = (id: string, day: string, o = {}) => r({ id: `KCC-REQ:${id}`, kehoachLate: true, kehoachDueDays: { '': day }, ...o });
+  const adHoc = (id: string, day: string) => r({ id, type: 'AD_HOC', plannedDate: day, neededDate: day, kehoachDueDays: undefined });
+  assert.deepEqual(
+    backlogRequests([late('a', '2026-12-27'), late('b', '2026-12-26'), late('c', '2026-12-20', { status: 'DA_XONG' }), late('d', '2026-12-20', { orderCancelled: true }),
+      adHoc('x', '2026-12-25'), adHoc('y', '2026-12-28'), adHoc('z', '2026-11-01')], '2026-12-28').map((q) => q.id),
+    ['x', 'KCC-REQ:b', 'KCC-REQ:a']
+  );
+  // Hai mã hàng chung một mã khung: khung còn lại chỉ đếm một lần.
+  const { groupRequestsByStyle } = await import('../src/utils/scheduleGrouping');
+  const shared = groupRequestsByStyle([late('s1', '2026-12-26'), late('s2', '2026-12-26', { styleCode: 'TS201' })], false);
+  assert.equal(shared.reduce((n, g) => n + g.totalFrames - g.doneFrames, 0), 4);
 }
 
 console.log('check-kehoach: OK');

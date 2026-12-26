@@ -38,7 +38,7 @@ export function stampIsoDate(stamp: string, today: string = TODAY): string {
   return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : '';
 }
 
-function monthsAgoIso(today: string, months: number): string {
+export function monthsAgoIso(today: string, months: number): string {
   const d = new Date(`${today}T00:00:00Z`);
   d.setUTCMonth(d.getUTCMonth() - months);
   return d.toISOString().slice(0, 10);
