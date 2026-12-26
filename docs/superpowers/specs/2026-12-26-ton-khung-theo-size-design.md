@@ -17,6 +17,7 @@ App đang trái quy tắc này ở bốn chỗ:
 
 - Chụp đủ các size nằm trong group size, không phải mọi size của mã.
 - Xếp hết lên cùng lúc, tích theo từng size, chưa chụp thì tồn.
+- Dòng Phòng Bảng ghi "S + L" nghĩa là đã chụp size S và size L. Các size còn lại trong group size vẫn chưa chụp.
 - Phiếu chưa chụp mà Kế hoạch không trả về nữa: giữ lại, ghi "Kế hoạch không còn", đến khi có người bấm bỏ.
 
 ## Cách hoạt động

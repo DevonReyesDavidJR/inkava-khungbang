@@ -112,7 +112,7 @@
 }
 ```
 
-  Thêm một khối nữa dùng `getPlannedRequestProgress` với một mã hàng có 5 mã khung `710M_G2_SIZE S…2XL` và một dòng xanh. Số phiếu `DA_XONG` mong đợi theo `groupSize` của dòng: `S` ra 1, `S-M-L-XL-2XL` ra 5, `M - 2XL` ra 0, trống ra 0. Chạy hai lần: dòng có ghi màu và dòng không ghi màu.
+  Thêm một khối nữa dùng `getPlannedRequestProgress` với một mã hàng có 5 mã khung `710M_G2_SIZE S…2XL` và một dòng xanh. Số phiếu `DA_XONG` mong đợi theo `groupSize` của dòng: `S` ra 1, `S + L` ra 2 (đúng hai phiếu S và L; M, XL, 2XL vẫn mở và nằm trong tồn), `S-M-L-XL-2XL` ra 5, `M - 2XL` ra 0, trống ra 0. Chạy hai lần: dòng có ghi màu và dòng không ghi màu.
 
 - [ ] **Step 2: Chạy `npm run check`.** Expected: FAIL, không tìm thấy `../src/utils/frameSize`.
 - [ ] **Step 3: Viết `src/utils/frameSize.ts`.**
