@@ -1,6 +1,6 @@
 # Tích theo từng size và giữ hàng tồn liên tục
 
-Ngày: 2026-12-26 · Trạng thái: chờ duyệt
+Ngày: 2026-12-26 · Trạng thái: chờ duyệt lại (sửa sau khi đọc file Phòng Bảng thật ngày 26/12)
 
 ## Vì sao
 
@@ -22,12 +22,14 @@ App đang trái quy tắc này ở bốn chỗ:
 ## Cách hoạt động
 
 **Tích theo size**
-- Chỉ tự đóng phiếu khác khi trùng đúng mã khung và cùng công nghệ. Ghi chú "CHUNG KHUNG:" vẫn có hiệu lực như cũ.
+- Chỉ tự đóng phiếu khác khi trùng đúng mã khung và cùng công nghệ. Ghi chú "CHUNG KHUNG:" chỉ còn dùng khi ít nhất một phiếu không có mã khung, để size S của mã này không đóng size M của mã kia.
 - Hai phiếu không có mã khung của cùng mã hàng vẫn coi là chung bộ như hiện nay. Phiếu không có mã khung và phiếu có mã khung thì không đóng thay nhau.
-- File Phòng Bảng tô xanh: dòng ghi size nào thì chỉ tích phiếu của size đó; dòng ghi khoảng size (S-2XL) tích mọi size trong khoảng. Dòng không đọc được size thì chỉ tự tích khi mã hàng có một mã khung ở công nghệ đó; có nhiều mã khung thì để người tích tay.
+- File Phòng Bảng tô xanh, khi mã hàng có nhiều mã khung ở công nghệ đó: chỉ tích phiếu có size đọc được từ mã khung và nằm trọn trong size dòng xanh ghi. Không đọc được thì để người tích tay. Mã hàng chỉ có một mã khung thì giữ cách cũ.
+- Dấu gạch giữa hai size chữ không liền nhau ("M - 2XL") là không rõ, không tự tích. File thật dùng nó cho hai size: TS201-SCATS019 ghi "M - 2XL" ngày 19/12, "S + L" ngày 20/12, "XL" ngày 24/12. Hiểu là khoảng thì L và XL đã bị đóng trước khi chụp.
 
 **Giữ tồn**
-- Phiếu chưa chụp xong không bao giờ bị xóa khi đồng bộ. Số khung đã tích giữ nguyên.
+- Phiếu chưa chụp xong không bị xóa khi đồng bộ. Số khung đã tích giữ nguyên.
+- Ngoại lệ duy nhất: phiếu "Không có mã khung" chưa tích khung nào, mà API nay trả cùng mã hàng, cùng công nghệ, cùng mùa kèm mã khung thật. Phiếu mới thay phiếu cũ, nếu giữ cả hai thì tồn bị đếm đôi.
 - API không còn trả về: phiếu giữ lại với nhãn "Kế hoạch không còn". API trả lại thì bỏ nhãn và chạy tiếp như thường, kể cả phiếu đã bị bấm bỏ.
 - Đồng bộ lỗi hoặc chỉ tải một khoảng ngày thì không gắn nhãn này.
 
@@ -45,6 +47,7 @@ App đang trái quy tắc này ở bốn chỗ:
 ## Không làm
 
 - Không tự suy size từ group: chờ API trả đủ.
+- Không khớp các dòng ghi PO dính vào mã ("TS201-SCATS019", "VTS001 – PO SCAVT001"): app hiện không nhận ra các dòng này, nên VTS001 và TS201 phần lớn phải tích tay.
 - Không mở lại các phiếu đã bị tự đóng trước đây, vì app không biết phiếu nào chụp thật.
 - Không đổi cách đếm khung khi hai màu dùng chung mã khung và cách đếm mã chưa có mã khung. Làm riêng khi API group size xong.
 
@@ -65,7 +68,7 @@ App đang trái quy tắc này ở bốn chỗ:
 Thêm vào `scripts/check-kehoach.mts`, dùng dữ liệu dạng VTS001 (5 size, 6 khung mỗi size):
 
 1. Tích xong S: M, L, XL, 2XL vẫn mở. Trùng mã khung ở mã hàng khác: đóng theo.
-2. Dòng tô xanh ghi "S": chỉ S xong. Ghi "S-2XL": cả 5 xong. Không ghi size: không phiếu nào tự xong.
+2. Dòng tô xanh ghi "S": chỉ S xong. Ghi "S-M-L-XL-2XL": cả 5 xong. Ghi "M - 2XL" hoặc không ghi size: không phiếu nào tự xong.
 3. Phiếu tích 2/6 rồi API không trả nữa: còn phiếu, còn 2 khung đã tích, có nhãn.
 4. Phiếu đã bấm bỏ mà API trả lại: mở lại, giữ số khung đã tích.
 5. API dời ngày hai lần: ngày bắt đầu tồn không đổi.
