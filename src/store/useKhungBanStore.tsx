@@ -63,7 +63,8 @@ import {
 } from '../services/kehoachApi';
 import { refKey as screenRefKey } from '../utils/screenRoomStatus';
 import { shotRecordsFromRequests } from '../utils/shotStatus';
-import { completeRequestByShot, confirmExtraShot as confirmExtraShotRecord, EXTRA_SHOT_CONFIRMER, type ShotNotInPlan, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, normalizeStyleKey, tickRequestByScreenColors } from '../utils/screenRoomTick';
+import { isNoFrameCodeRequest, sameStyleAndTech, sharesFrameSet } from '../utils/frameSet';
+import { completeRequestByShot, confirmExtraShot as confirmExtraShotRecord, EXTRA_SHOT_CONFIRMER, type ShotNotInPlan, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, multiFrameKeys, normalizeStyleKey, tickRequestByScreenColors } from '../utils/screenRoomTick';
 import { getPermissions } from '../auth/permissions';
 import { useAuth } from '../auth/authStore';
 import { getDataSourceInfo, withDefaultImportSourceUrls } from '../services/dataAdapter';
@@ -90,31 +91,6 @@ function placeByPendingColor(r: PrepRequest, live: KehoachScheduledAssignment[] 
   const machine = getKehoachPlannedMachineLabel(sameDay.length ? sameDay : live) || r.machine;
   if (r.status === 'DA_XEP' && r.plannedDate === apiDate && r.urgent === urgent && r.machine === machine) return r;
   return { ...r, status: 'DA_XEP', plannedDate: apiDate, plannedShift: r.plannedShift ?? 'CA_1', urgent, machine };
-}
-
-function isNoFrameCodeRequest(r: Pick<PrepRequest, 'kehoachNoFrameCode' | 'groupSize'>): boolean {
-  return Boolean(r.kehoachNoFrameCode) || r.groupSize.trim().toUpperCase() === 'KHÔNG CÓ MÃ KHUNG';
-}
-
-function sharesFrameSet(a: PrepRequest, b: PrepRequest): boolean {
-  if (getMachineTechnology(a.machine) !== getMachineTechnology(b.machine)) return false;
-
-  const styleA = normalizeStyleKey(a.styleCode);
-  const styleB = normalizeStyleKey(b.styleCode);
-  if (styleA && styleA === styleB) return true;
-
-  if (!isNoFrameCodeRequest(a) && !isNoFrameCodeRequest(b)) {
-    const gsA = a.groupSize.trim().toUpperCase();
-    const gsB = b.groupSize.trim().toUpperCase();
-    if (gsA && gsA === gsB && !/^GS\d/i.test(gsA)) return true;
-  }
-
-  const noteA = (a.note ?? '').toUpperCase();
-  const noteB = (b.note ?? '').toUpperCase();
-  if (styleB && noteA.includes('CHUNG KHUNG:') && noteA.includes(styleB)) return true;
-  if (styleA && noteB.includes('CHUNG KHUNG:') && noteB.includes(styleA)) return true;
-
-  return false;
 }
 
 interface KhungBanState {
@@ -818,9 +794,9 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const combinedReqs = [...mergedKccReqs, ...preservedReqs].map((r) => {
             // Phiếu Phòng Bảng vừa sửa duyệt tay thì không tự đóng lại theo phiếu cùng bộ khung.
             if (r.status === 'DA_XONG' || r.orderCancelled || r.screenTickManual || isDamagedOrReplacementRequest(r)) return r;
-            // If the same style/frame set was already confirmed DA_XONG (and SX has NOT reported a damaged frame),
+            // If the same frame set was already confirmed DA_XONG (and SX has NOT reported a damaged frame),
             // reuse that confirmation instead of requiring a duplicate confirmation.
-            const hasActiveDamage = activeDamagedReqs.some((d) => sharesFrameSet(d, r));
+            const hasActiveDamage = activeDamagedReqs.some((d) => sharesFrameSet(d, r) || sameStyleAndTech(d, r));
             if (hasActiveDamage) return r;
             const confirmedMatch = doneNonDamagedReqs.find((done) => done.id !== r.id && sharesFrameSet(done, r));
             if (!confirmedMatch) return r;
@@ -1653,7 +1629,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const actualTag = mainReduced?.tag ?? '';
       const finalFramesCount = mainReduced?.framesCount ?? req.framesCount;
 
-      // Auto-confirm sibling non-damaged requests sharing the same style / frame set
+      // Auto-confirm sibling non-damaged requests using the same frame code
       // so Screen Room does not have to confirm the same physical frame set twice.
       // Exception: damaged-frame / AD_HOC requests from Production are never auto-confirmed.
       const sharedSiblings = isDamagedReq
@@ -2118,9 +2094,10 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     // Pure: returns the updated requests and how many were completed, so the count never depends on setState timing.
     const applyMatches = (source: PrepRequest[]) => {
       let count = 0;
+      const needsAppTick = multiFrameKeys(source);
       const next = source.map((req) => {
         if (req.status === 'DA_XONG' || req.orderCancelled || isDamagedOrReplacementRequest(req)) return req;
-        if (req.screenTickManual) return req;
+        if (req.screenTickManual || needsAppTick(req)) return req;
         const byColor = tickByColor(req);
         if (byColor) {
           if (byColor.changed) count += 1;
@@ -2141,7 +2118,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const stamp = nowFullStr();
       const next = source.map((demand) => {
         const unchecked = demand.groupSizes.filter((g) => g.inspectionStatus === 'CHUA_KIEM');
-        if (demand.orderCancelled || unchecked.length === 0) return demand;
+        // Lệnh có nhiều mã khung (vd. mỗi size một mã): xác nhận trên app, không suy từ dòng xanh.
+        if (demand.orderCancelled || unchecked.length === 0 || demand.groupSizes.length > 1) return demand;
         const target = demand.productionDate || demand.neededDate || '';
         const tech = getMachineTechnology(demand.machine);
         // Phải có ngày lên máy và công nghệ rõ ràng ở cả hai phía mới đối chiếu, tránh xác nhận nhầm.
@@ -2154,17 +2132,10 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           entry.date <= TODAY && entry.date >= lower &&
           entry.tokens.some((tok) => tok === style || tok === base || (tok.length >= 4 && style.endsWith(tok))));
         if (matches.length === 0) return demand;
-        // Chỉ xác nhận bộ khung mà dòng đã chụp thực sự nói tới: lệnh chỉ còn một bộ chưa kiểm,
-        // hoặc nhóm size / size của bộ đó xuất hiện trong cột nhóm size của dòng xanh.
-        const covers = (g: GroupSizeDemand) => unchecked.length === 1 ||
-          [...(g.nhomSize ?? []), ...(g.sizes ?? [])].some((label) => {
-            const key = normalizeStyleKey(label);
-            return key.length >= 2 && matches.some((m) => m.groupText.includes(key));
-          });
         const hit = matches[0];
         let changed = false;
         const groupSizes = demand.groupSizes.map((g) => {
-          if (g.inspectionStatus !== 'CHUA_KIEM' || !covers(g)) return g;
+          if (g.inspectionStatus !== 'CHUA_KIEM') return g;
           changed = true;
           const note = `Đã chụp ngày ${formatVnDateFull(hit.date)} theo file Phòng Bảng`;
           return {
