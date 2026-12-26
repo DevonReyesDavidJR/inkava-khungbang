@@ -1,15 +1,15 @@
 # Báo lỗi từng mã và báo lỗi kế hoạch trong ngày
 
-Ngày: 2026-12-26 · Trạng thái: chờ duyệt
+Ngày: 2026-12-26 · Trạng thái: đã duyệt, đã làm
 
 ## Vì sao
 
-Phòng Bản kiểm tra và thấy sai (sai mã, sai số khung, lệch kế hoạch) thì hiện phải đi xuống hoặc gọi điện. Cần báo ngay cạnh mã, có ghi lại, và biết lỗi nào chưa sửa.
+Phòng Bảng kiểm tra và thấy sai (sai mã, sai số khung, lệch kế hoạch) thì hiện phải đi xuống hoặc gọi điện. Cần báo ngay cạnh mã, có ghi lại, và biết lỗi nào chưa sửa.
 
 ## Người dùng đã chốt
 
 - Có nút báo lỗi cạnh từng mã và nút báo lỗi kế hoạch của cả ngày.
-- Hiện chỉ phía Phòng Bản kiểm tra. Lỗi có thể thuộc phía Phòng Bản.
+- Hiện chỉ phía Phòng Bảng kiểm tra. Lỗi có thể thuộc phía Phòng Bảng.
 - Chọn cách 1: danh sách lỗi có theo dõi.
 
 ## Các cách đã xét
@@ -24,17 +24,17 @@ Phòng Bản kiểm tra và thấy sai (sai mã, sai số khung, lệch kế ho�
 - Nút "Báo lỗi" nằm cạnh "Kiểm & duyệt", ở danh sách ngày, danh sách chờ xếp và danh sách tồn. Mã đã chụp xong vẫn báo được.
 - Loại lỗi: Sai mã, Sai số khung, Sai size, Sai ngày, Khác.
 - Chọn "Sai số khung" thì app ghi sẵn số đang hiện, người báo nhập số đúng.
-- Chọn sai bên nào: Kế hoạch hoặc Phòng Bản. Ghi chú không bắt buộc, trừ loại "Khác".
+- Chọn sai bên nào: Kế hoạch hoặc Phòng Bảng. Ghi chú không bắt buộc, trừ loại "Khác".
 
 **Báo lỗi kế hoạch trong ngày**
 - Nút "Báo lỗi ngày này" ở đầu danh sách ngày. Đang xem cả tuần thì chọn ngày trong hộp.
 - Loại lỗi: Thiếu mã, Thừa mã, Lệch ngày, Khác. Ba loại đầu bắt buộc nhập mã hàng, nhập được nhiều mã.
 
 **Theo dõi**
-- Mã đang có lỗi hiện nhãn "Đang báo lỗi: <loại>, bên <Kế hoạch/Phòng Bản>".
-- Thẻ "Lỗi chưa sửa" nằm chung hàng với "Báo gấp / sự cố", không có lỗi thì ẩn. Bấm vào thấy từng lỗi: mã hoặc ngày, loại, bên sai, ghi chú, người báo, giờ báo. Bấm mã thì cuộn tới mã đó.
+- Mã đang có lỗi hiện nhãn "Đang báo lỗi: <loại>, bên <Kế hoạch/Phòng Bảng>".
+- Thẻ "Lỗi chưa sửa" nằm chung hàng với "Báo gấp / sự cố", chưa có lỗi nào thì ẩn; còn lỗi đã sửa trong 1 tháng thì vẫn hiện để mở lại được. Bấm vào thấy từng lỗi: mã hoặc ngày, loại, bên sai, ghi chú, người báo, giờ báo. Bấm mã thì cuộn tới mã đó.
 - "Đã sửa" chuyển lỗi sang phần "Đã sửa", ghi tên và giờ. Bấm nhầm thì "Mở lại".
-- Báo mới và sửa xong đều lên chuông cho Phòng Bản và Admin, và ghi vào nhật ký.
+- Báo mới và sửa xong đều lên chuông cho Phòng Bảng và Admin, và ghi vào nhật ký.
 - Một mã có thể có nhiều lỗi. Khi báo, hộp hiện các lỗi đang mở của mã đó để tránh báo trùng.
 
 ## Quy tắc
@@ -45,7 +45,7 @@ Phòng Bản kiểm tra và thấy sai (sai mã, sai số khung, lệch kế ho�
 
 ## Phần em tự quyết, anh/chị sửa được
 
-- Người báo và người bấm "Đã sửa": tài khoản có quyền xác nhận khung chụp (Phòng Bản, Admin). Tài khoản khác mở được trang thì chỉ xem.
+- Người báo và người bấm "Đã sửa": tài khoản có quyền xác nhận khung chụp (Phòng Bảng, Admin). Tài khoản khác mở được trang thì chỉ xem.
 - Lỗi đã sửa giữ 1 tháng rồi tự dọn. Lỗi chưa sửa giữ mãi.
 
 ## Kỹ thuật

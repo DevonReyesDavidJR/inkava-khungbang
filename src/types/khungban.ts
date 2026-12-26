@@ -228,6 +228,27 @@ export interface FrameShortageAlert {
   resolvedBy?: string;
 }
 
+export type ErrorReportKind = 'SAI_MA' | 'SAI_SO_KHUNG' | 'SAI_SIZE' | 'SAI_NGAY' | 'THIEU_MA' | 'THUA_MA' | 'LECH_NGAY' | 'KHAC';
+
+/** Lỗi Phòng Bảng báo cho một mã hoặc cho kế hoạch cả ngày. Chỉ ghi nhận, không đổi số khung hay lịch. */
+export interface ErrorReport {
+  id: string;
+  scope: 'CODE' | 'DAY';
+  day: string;            // YYYY-MM-DD
+  refs: string[];         // mã hàng liên quan
+  kind: ErrorReportKind;
+  side: 'KE_HOACH' | 'PHONG_BAN';
+  frameCode?: string;     // sai số khung ở riêng một mã khung
+  shownFrames?: number;   // số khung app hiện lúc báo
+  correctFrames?: number;
+  note?: string;
+  reportedBy: string;
+  reportedAt: string;
+  resolvedBy?: string;
+  resolvedAt?: string;
+  resolvedDay?: string;   // YYYY-MM-DD; có giá trị là đã sửa
+}
+
 type NotificationSeverity = 'INFO' | 'WARNING' | 'CRITICAL' | 'SUCCESS';
 
 export interface AppNotification {
@@ -238,7 +259,7 @@ export interface AppNotification {
   targetRoles: UserRole[];
   createdAt: string;
   read: boolean;
-  category: 'D3_REMINDER' | 'D1_ALERT' | 'OVERLOAD' | 'AD_HOC' | 'DISPOSAL' | 'KHSX_CHANGE' | 'PROGRESS';
+  category: 'D3_REMINDER' | 'D1_ALERT' | 'OVERLOAD' | 'AD_HOC' | 'DISPOSAL' | 'KHSX_CHANGE' | 'PROGRESS' | 'DATA_ERROR';
 }
 
 /** Khung rập của một mã hàng: mỗi mã cần 1 khung rập, trừ khi đã có sẵn hoặc dùng chung rập với mã khác. */

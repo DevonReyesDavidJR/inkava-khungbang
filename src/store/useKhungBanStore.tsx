@@ -17,6 +17,7 @@ import {
   RegisterFrameRecord,
   RegisterFrameStatus,
   VerifiedFrameRecord,
+  ErrorReport,
   ExtraShotConfirm,
 } from '../types/khungban';
 import {
@@ -67,6 +68,7 @@ import { shotRecordsFromRequests } from '../utils/shotStatus';
 import { isNoFrameCodeRequest, sameStyleAndTech, sharesFrameSet } from '../utils/frameSet';
 import { completeRequestByShot, confirmExtraShot as confirmExtraShotRecord, EXTRA_SHOT_CONFIRMER, type ShotNotInPlan, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, multiFrameKeys, normalizeStyleKey, tickRequestByScreenColors } from '../utils/screenRoomTick';
 import { getPermissions } from '../auth/permissions';
+import { errorReportProblem, errorReportText, pruneErrorReports, setErrorReportResolved, type ErrorReportDraft } from '../utils/errorReports';
 import { useAuth } from '../auth/authStore';
 import { getDataSourceInfo, withDefaultImportSourceUrls } from '../services/dataAdapter';
 import { isServerApiMode, serverApiRequest } from '../services/serverSync';
@@ -104,6 +106,8 @@ interface KhungBanState {
   verifiedFrames?: VerifiedFrameRecord[];
   /** Phòng Bảng xác nhận đã chụp cho khung tô xanh ngoài kế hoạch / chụp thêm. */
   extraShotConfirms?: ExtraShotConfirm[];
+  /** Lỗi Phòng Bảng báo cho mã hàng hoặc kế hoạch trong ngày. */
+  errorReports?: ErrorReport[];
 }
 
 function upsertVerifiedFrames(
@@ -273,6 +277,8 @@ interface KhungBanContextValue extends KhungBanState {
   markNotificationRead: (id: string) => void;
   setRegisterFrame: (ref: string, status: RegisterFrameStatus, sharedWith?: string | null) => void;
   markAllNotificationsRead: () => void;
+  addErrorReport: (draft: ErrorReportDraft) => void;
+  resolveErrorReport: (id: string, done: boolean) => void;
 }
 
 const KhungBanContext = createContext<KhungBanContextValue | null>(null);
@@ -2319,6 +2325,47 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
+  const errorNotif = (title: string, message: string, severity: AppNotification['severity']) =>
+    ({ title, message, severity, targetRoles: ['CANH_KHUNG_LEAD', 'ADMIN'] as UserRole[], category: 'DATA_ERROR' as const });
+  const errorSubject = (r: ErrorReportDraft) => r.refs.join(', ') || `kế hoạch ngày ${formatVnDateFull(r.day)}`;
+
+  const addErrorReport = (draft: ErrorReportDraft) => {
+    if (errorReportProblem(draft)) return;
+    const id = newRecordId('LOI');
+    setState((prev) => {
+      if (!getPermissions(prev.currentRole).canConfirmPrep) return prev;
+      const report: ErrorReport = { ...draft, id, reportedBy: actorLabel(prev.currentRole), reportedAt: nowFullStr() };
+      const text = `${errorReportText(report)}${report.note ? `. ${report.note}` : ''}`;
+      return {
+        ...prev,
+        errorReports: [report, ...pruneErrorReports(prev.errorReports ?? [], TODAY)],
+        ...pushLogAndNotif(
+          prev,
+          { action: 'Báo lỗi dữ liệu', entity: errorSubject(report), detail: text },
+          errorNotif(`Báo lỗi ${errorSubject(report)}`, `${report.reportedBy}: ${text}`, 'WARNING')
+        ),
+      };
+    });
+  };
+
+  const resolveErrorReport = (id: string, done: boolean) => {
+    setState((prev) => {
+      const report = (prev.errorReports ?? []).find((r) => r.id === id);
+      if (!report || Boolean(report.resolvedDay) === done || !getPermissions(prev.currentRole).canConfirmPrep) return prev;
+      const by = actorLabel(prev.currentRole);
+      const verb = done ? 'Đã sửa lỗi' : 'Mở lại lỗi';
+      return {
+        ...prev,
+        errorReports: pruneErrorReports(setErrorReportResolved(prev.errorReports ?? [], id, done ? { by, at: nowFullStr(), day: TODAY } : null), TODAY),
+        ...pushLogAndNotif(
+          prev,
+          { action: verb, entity: errorSubject(report), detail: errorReportText(report) },
+          errorNotif(`${verb} ${errorSubject(report)}`, `${by}: ${errorReportText(report)}`, done ? 'SUCCESS' : 'WARNING')
+        ),
+      };
+    });
+  };
+
   const markNotificationRead = (id: string) => {
     setState((prev) => ({
       ...prev,
@@ -2517,6 +2564,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     markNotificationRead,
     setRegisterFrame,
     markAllNotificationsRead,
+    addErrorReport,
+    resolveErrorReport,
   };
 
   return <KhungBanContext.Provider value={value}>{children}</KhungBanContext.Provider>;
