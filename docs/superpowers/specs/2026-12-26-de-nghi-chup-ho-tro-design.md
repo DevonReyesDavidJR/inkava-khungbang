@@ -10,6 +10,7 @@ Có mã cần chụp gấp để sản xuất. Hiện "Báo in khẩn" luôn t�
 
 - Phòng Bảng trả lời đề nghị: nhận hoặc không kịp.
 - Báo in khẩn: nhấn ô mã hàng thì hiện mã đề xuất; chọn mã thì hiện các mùa của mã đó; chọn mùa thì hiện các khung trong TLKT để chọn; có lý do và ghi chú.
+- Chọn thêm màu và công nghệ, cùng với mùa.
 - Đề nghị xong thì có nhãn nháy đỏ trên kế hoạch.
 
 ## Các cách đã xét
@@ -22,12 +23,16 @@ Có mã cần chụp gấp để sản xuất. Hiện "Báo in khẩn" luôn t�
 **Gửi (nâng cấp hộp "Báo in khẩn", không thêm nút thứ hai)**
 1. Mã hàng: nhấn vào ô là hiện mã đề xuất, gõ để lọc. Mỗi dòng có mã, khách, công nghệ, ngày cần. Mã có trong kế hoạch xếp theo ngày cần gần nhất. Gõ đủ mã không có trong danh sách thì vẫn tra được TLKT.
 2. Mùa: lấy các mùa của mã từ API. Mùa đang có lệnh in được ghi rõ nhưng không tự chọn, trừ khi mã chỉ có một mùa.
-3. Khung: các khung TLKT của đúng mùa đó, nhóm theo công nghệ, mã khung (size) và hình in, đủ chi tiết như hộp xác nhận chụp. Có ô tích cả nhóm. Không tích sẵn.
-4. Ngày và giờ cần: người gửi chọn, bắt buộc.
-5. Lý do: "Hỗ trợ sản xuất" cùng các lý do đang có. Ghi chú không bắt buộc.
+3. Màu: các màu của mã trong mùa đã chọn. Chọn được nhiều màu. Có tên màu thì hiện cả tên, không thì hiện mã màu.
+4. Công nghệ: chỉ các công nghệ có TLKT cho mùa và màu đã chọn (K3, Bàn, BTĐ, MTĐ, Oval, Digital). Chọn được nhiều công nghệ, công nghệ đang có lệnh in được ghi rõ.
+5. Khung: các khung TLKT đúng mùa, màu và công nghệ đã chọn, nhóm theo mã khung (size) và hình in, đủ chi tiết như hộp xác nhận chụp. Có ô tích cả nhóm. Không tích sẵn.
+6. Ngày và giờ cần: người gửi chọn, bắt buộc.
+7. Lý do: "Hỗ trợ sản xuất" cùng các lý do đang có. Ghi chú không bắt buộc.
+
+Bước nào chỉ có một lựa chọn thì app chọn sẵn. Đổi bước trên thì bỏ các lựa chọn bên dưới, để không gửi nhầm khung của mùa hoặc màu cũ.
 
 **Trên Kế hoạch chụp**
-- Gửi xong, đề nghị hiện ngay ở đầu danh sách, nhãn "Cần hỗ trợ" nháy đỏ tới khi Phòng Bảng trả lời. Mã đã có trong danh sách cũng có nhãn này.
+- Gửi xong, đề nghị hiện ngay ở đầu danh sách, nhãn "Cần hỗ trợ" nháy đỏ tới khi Phòng Bảng trả lời. Mã đã có trong danh sách cũng có nhãn này. Dòng đề nghị ghi mùa, màu, công nghệ, mã khung, số khung, giờ cần, lý do và người gửi.
 - Phòng Bảng bấm "Nhận" (nhập giờ dự kiến xong) hoặc "Không kịp" (bắt buộc lý do).
 - Đã nhận: nhãn đỏ đứng yên "Hỗ trợ, xong lúc 15:30", mã lên đầu danh sách hôm nay.
 - Không kịp: đề nghị rời danh sách, người gửi thấy lý do và gửi lại được.
@@ -54,8 +59,8 @@ Có mã cần chụp gấp để sản xuất. Hiện "Báo in khẩn" luôn t�
 
 - Danh sách `supportRequests` trong dữ liệu chung, thêm vào `KEYED` ở `src/utils/stateMerge.ts`. Không cần bảng mới.
 - Tra TLKT bằng `fetchKhungByRef` có sẵn. Lần đầu mỗi mã mất khoảng 15 giây, sau đó server nhớ 10 phút.
-- Khớp khung với phiếu theo mã hàng, mùa, công nghệ và mã khung.
-- Test: khung có phiếu thì không tăng số khung; khung chưa có phiếu chỉ tạo khi nhận; chọn đúng khung theo mùa; hai máy gửi cùng lúc giữ cả hai; chụp đủ thì tự xong; chặn đề nghị trùng.
+- Khớp khung với phiếu theo mã hàng, mùa, màu, công nghệ và mã khung.
+- Test: khung có phiếu thì không tăng số khung; khung chưa có phiếu chỉ tạo khi nhận; lọc đúng khung theo mùa, màu, công nghệ; đổi mùa thì bỏ khung đã tích; hai máy gửi cùng lúc giữ cả hai; chụp đủ thì tự xong; chặn đề nghị trùng.
 
 ## Không làm
 
