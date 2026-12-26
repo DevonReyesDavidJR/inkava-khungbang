@@ -125,6 +125,7 @@ function nowVnLabel(): string {
   return `${formatVnDateFull(TODAY)} ${time}`;
 }
 
+// Chỉ có khi chạy dev: bản đóng gói ai cũng tải được nên không chứa mật khẩu mẫu.
 const DEFAULT_ACCOUNTS_SEED: Array<{
   id: string;
   username: string;
@@ -133,7 +134,7 @@ const DEFAULT_ACCOUNTS_SEED: Array<{
   department: string;
   role: UserRole;
   isRootAdmin?: boolean;
-}> = [
+}> = import.meta.env.DEV ? [
   {
     id: 'ACC-ADMIN',
     username: 'inkava',
@@ -143,7 +144,7 @@ const DEFAULT_ACCOUNTS_SEED: Array<{
     role: 'ADMIN',
     isRootAdmin: true,
   },
-];
+] : [];
 
 function createDefaultAccounts(): UserAccount[] {
   const createdAt = formatVnDateFull(TODAY);

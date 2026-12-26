@@ -22,7 +22,10 @@ export function sharesFrameSet(a: PrepRequest, b: PrepRequest): boolean {
     // Mã dạng "GS<số>" chỉ là tên nhóm size, trùng nhau giữa các mã hàng không có nghĩa là chung khung.
     return Boolean(code) && code === b.groupSize.trim().toUpperCase() && (!/^GS\d/.test(code) || sameStyleAndTech(a, b));
   }
-  if (noCodeA && noCodeB && sameStyleAndTech(a, b)) return true;
+  // Chưa có mã khung thì mỗi mùa một phiếu: khác mùa không đóng thay nhau.
+  if (noCodeA && noCodeB && sameStyleAndTech(a, b)) {
+    return !a.kehoachSeason || !b.kehoachSeason || a.kehoachSeason === b.kehoachSeason;
+  }
 
   const notesShare = (from: PrepRequest, to: PrepRequest) => {
     const note = (from.note ?? '').toUpperCase();

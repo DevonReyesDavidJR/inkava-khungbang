@@ -5,6 +5,8 @@ import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { assertSharePointUrl, getSharePointSourceFile, handleSharePointFile } from './sharepoint.mjs';
 import { MAX_SCREEN_ROOM_ROWS, parseScreenRoomWorkbookData, SCREEN_ROOM_SHEET } from './screenRoomWorkbook.mjs';
+import { applyStateDelta } from './stateDelta.mjs';
+import { createKehoachCache } from './kehoachCache.mjs';
 import {
   getBearerToken,
   hashPassword,
@@ -20,14 +22,12 @@ const PORT = Number(process.env.PORT || 8000);
 const DATA_DIR = path.resolve(process.env.DATA_DIR || './server-data');
 const DB_FILE = path.join(DATA_DIR, 'khungbang.db');
 const SECRET_FILE = path.join(DATA_DIR, '.session-secret');
-const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5 MB (supports full API sync payloads)
+const MAX_BODY_BYTES = 20 * 1024 * 1024; // Khớp client_max_body_size trong nginx.conf
 const RETENTION_DAYS = 180; // Giữ dữ liệu sao lưu & log đồng bộ trong 6 tháng
 
 // Khóa theo tài khoản + IP từ X-Real-IP (Nginx tự ghi đè, người gửi không giả được), để người khác gõ sai không khóa được Admin thật.
 const failedLoginsByUser = new Map();
-// Mọi máy gọi cùng một URL trong 30 giây thì dùng chung một lần gọi API Kế hoạch (giới hạn 30 lần/phút cho cả khóa).
-const KEHOACH_CACHE_MS = 30_000;
-const kehoachCache = new Map();
+const getSharedKehoach = createKehoachCache();
 // Cache trong RAM cho kế hoạch Phòng Bảng (~1,6 MB JSON) để không JSON.parse lại trên mỗi request.
 let cachedScreenRoomPlan = null;
 let sessionSecret = process.env.SESSION_SECRET || '';
@@ -1715,24 +1715,12 @@ const server = http.createServer(async (req, res) => {
         }
       }
 
-      const cacheKey = upstreamUrl.toString();
-      const cached = kehoachCache.get(cacheKey);
-      if (cached && Date.now() - cached.at < KEHOACH_CACHE_MS) {
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-        return res.end(cached.text);
-      }
       try {
-        const upstreamResp = await fetch(upstreamUrl.toString(), {
-          method: 'GET',
-          headers,
-          signal: AbortSignal.timeout(40_000),
+        const { status, text } = await getSharedKehoach(upstreamUrl.toString(), route === '/kehoach/public/khung', async () => {
+          const upstreamResp = await fetch(upstreamUrl, { headers, signal: AbortSignal.timeout(40_000) });
+          return { status: upstreamResp.status, ok: upstreamResp.ok, text: await upstreamResp.text() };
         });
-        const text = await upstreamResp.text();
-        if (upstreamResp.ok) {
-          if (kehoachCache.size >= 300) kehoachCache.clear();
-          kehoachCache.set(cacheKey, { at: Date.now(), text });
-        }
-        res.writeHead(upstreamResp.status, {
+        res.writeHead(status, {
           'Content-Type': 'application/json; charset=utf-8',
           'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
@@ -1773,19 +1761,15 @@ const server = http.createServer(async (req, res) => {
       const caller = authenticateRequest(req);
       if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
       const body = await readBody(req);
-      if (!body || typeof body.state !== 'object' || !body.state) {
+      const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+      if (!isObject(body?.state) && !isObject(body?.delta)) {
         return sendJson(res, 400, { ok: false, error: 'Dữ liệu trạng thái không hợp lệ.' });
       }
-
-      // Never persist client-supplied API secrets inside shared app_state
-      const sanitizedState = { ...body.state };
-      delete sanitizedState.importApiKeys;
 
       if (!Number.isInteger(body.baseVersion)) {
         return sendJson(res, 400, { ok: false, error: 'Thiếu phiên bản cơ sở (baseVersion) hợp lệ.' });
       }
       const prev = getAppState();
-      const reverted = revertUnauthorizedApprovals(prev.state, sanitizedState, caller);
       if (body.baseVersion !== prev.version) {
         return sendJson(res, 409, {
           ok: false,
@@ -1794,6 +1778,14 @@ const server = http.createServer(async (req, res) => {
           error: "Dữ liệu đã được người khác cập nhật. Hệ thống sẽ gộp thay đổi và lưu lại.",
         });
       }
+      const nextState = body.delta ? applyStateDelta(prev.state, body.delta) : body.state;
+      if (!nextState) {
+        return sendJson(res, 422, { ok: false, error: 'Phần thay đổi không khớp dữ liệu trên server. Cần gửi lại toàn bộ.' });
+      }
+      // Never persist client-supplied API secrets inside shared app_state
+      const sanitizedState = { ...nextState };
+      delete sanitizedState.importApiKeys;
+      const reverted = revertUnauthorizedApprovals(prev.state, sanitizedState, caller);
       const nextVersion = prev.version + 1;
       const nowIso = new Date().toISOString();
       const payloadJson = JSON.stringify(sanitizedState);
@@ -1833,7 +1825,7 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 404, { ok: false, error: 'Không tìm thấy endpoint API.' });
   } catch (err) {
     if (err?.message === 'PAYLOAD_TOO_LARGE') {
-      return sendJson(res, 413, { ok: false, error: 'Dữ liệu gửi lên vượt giới hạn 5 MB.' });
+      return sendJson(res, 413, { ok: false, error: 'Dữ liệu gửi lên vượt giới hạn 20 MB.' });
     }
     if (err?.message === 'INVALID_JSON') {
       return sendJson(res, 400, { ok: false, error: 'Nội dung JSON không hợp lệ.' });
@@ -1926,6 +1918,32 @@ async function syncSampleFileFromSharePoint() {
   return error;
 }
 
+const DB_BACKUPS_KEPT = 14;
+/** Mỗi ngày một file sao lưu riêng trong DATA_DIR/backups: dữ liệu chung, tài khoản, nhật ký (không kèm bảng state_backups cho nhẹ). */
+async function backupDatabaseFile() {
+  const dir = path.join(DATA_DIR, 'backups');
+  const file = path.join(dir, `khungbang-${todayVnIso()}.db`);
+  const tmp = `${file}.tmp`;
+  try {
+    await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+    if ((await fs.readdir(dir)).includes(path.basename(file))) return;
+    await fs.rm(tmp, { force: true });
+    db.prepare('VACUUM INTO ?').run(tmp);
+    const copy = new DatabaseSync(tmp);
+    try {
+      copy.exec('DELETE FROM state_backups; VACUUM;');
+    } finally {
+      copy.close();
+    }
+    await fs.chmod(tmp, 0o600);
+    await fs.rename(tmp, file);
+    const old = (await fs.readdir(dir)).filter((name) => /^khungbang-\d{4}-\d{2}-\d{2}\.db$/.test(name)).sort().slice(0, -DB_BACKUPS_KEPT);
+    for (const name of old) await fs.rm(path.join(dir, name));
+  } catch (err) {
+    console.error('[db-backup]', err);
+  }
+}
+
 function startScreenRoomSync() {
   const minutes = Math.max(1, Number(process.env.SCREEN_ROOM_SYNC_MINUTES) || 1);
   // Luôn hẹn giờ: link có thể được Admin đặt sau trên giao diện; chưa có link thì hàm đồng bộ tự bỏ qua.
@@ -1940,6 +1958,8 @@ function startScreenRoomSync() {
 initDatabase()
   .then(() => {
     startScreenRoomSync();
+    void backupDatabaseFile();
+    setInterval(() => void backupDatabaseFile(), 60 * 60_000).unref();
     server.listen(PORT, '0.0.0.0', () => {
       console.log(`[inkava-screen-ops-api] Listening on :${PORT} | SQLite DB: ${DB_FILE}`);
     });

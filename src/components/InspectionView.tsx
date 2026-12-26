@@ -279,7 +279,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
 
     setFeedbackBanner({
       type: dupWarning ? 'warning' : 'success',
-      text: `Đã kiểm mã ${inspectingGroup.styleCode}: báo Phòng Bảng căng ${totalPrepFrames} khung thiếu/hỏng (${prepGroups} bộ)${readyGroups > 0 ? `, ${readyGroups} bộ đủ khung` : ''}${frameDamaged ? ' - Đã tự động xếp khung hỏng vào kho chờ hủy bên Phòng Bảng' : ''}.${dupWarning ? ` ${dupWarning}` : ''}`,
+      text: `Đã kiểm mã ${inspectingGroup.styleCode}: báo Phòng Bảng căng ${totalPrepFrames} khung thiếu/hỏng (${prepGroups} bộ)${readyGroups > 0 ? `, ${readyGroups} bộ đủ khung` : ''}${frameDamaged ? ' - Đã tạo phiếu hủy khung hỏng, chờ duyệt' : ''}.${dupWarning ? ` ${dupWarning}` : ''}`,
     });
     setInspectingGroup(null);
   };
@@ -1221,7 +1221,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                   </div>
                 </div>
                 <label className="flex min-h-9 items-center justify-between gap-2 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-amber-950">
-                  <span>Khung cũ bị hỏng / rách (tự động xếp kho chờ hủy bên Phòng bản)</span>
+                  <span>Khung cũ bị hỏng / rách (tạo phiếu hủy, chờ duyệt)</span>
                   <input
                     type="checkbox"
                     checked={frameDamaged}

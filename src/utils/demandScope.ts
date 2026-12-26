@@ -49,7 +49,7 @@ export function frameWarehouseCutoff(today: string = TODAY): string {
   return rolling > FRAME_WAREHOUSE_START ? rolling : FRAME_WAREHOUSE_START;
 }
 
-/** Dữ liệu chung gửi lên server mỗi lần lưu (giới hạn 5 MB): phiếu đã xong/hủy và lệnh cũ hơn 6 tháng thì bỏ ra. */
+/** Dữ liệu chung gửi lên server mỗi lần lưu (giới hạn 20 MB): phiếu đã xong/hủy và lệnh cũ hơn 6 tháng thì bỏ ra. */
 const STATE_RETENTION_MONTHS = 6;
 
 type PrunableRequest = { status: string; orderCancelled?: boolean; plannedDate?: string; neededDate: string; demandOrderId?: string };

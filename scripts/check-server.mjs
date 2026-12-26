@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { assertSharePointUrl } from '../server/sharepoint.mjs';
+import { createKehoachCache } from '../server/kehoachCache.mjs';
 
 const PORT = 18000 + Math.floor(Math.random() * 1000);
 const BASE = `http://127.0.0.1:${PORT}/api/v1/screen-ops`;
@@ -412,4 +413,63 @@ test('GET /sharepoint/screen-room-plan?from=&to= trả dòng tô xanh trong kho�
   assert.equal((await api('/sharepoint/screen-room-plan?from=21-12-2026&to=2026-12-22', { token: adminToken })).status, 400);
   assert.equal((await api('/sharepoint/screen-room-plan?from=2026-12-21', { token: adminToken })).status, 400);
   assert.equal((await api('/sharepoint/screen-room-plan?from=2026-12-21&to=2026-12-22')).status, 401);
+});
+
+test('PUT /state nhận phần thay đổi, từ chối khi không khớp và vẫn chặn duyệt trái quyền', async () => {
+  const { json: { version } } = await api('/state', { token: adminToken });
+  const full = { requests: [{ id: 'D1' }, { id: 'D2' }], demands: [], disposals: [{ id: 'H1', condition: 'NG', status: 'CHO_DUYET_NG' }], days: [] };
+  const saved = await api('/state', { method: 'PUT', token: adminToken, body: { baseVersion: version, state: full } });
+  assert.equal(saved.status, 200);
+
+  const login = await api('/auth/login', { method: 'POST', ip: '10.0.0.8', body: { username: 'sx2', password: 'pw1234' } });
+  const put = (delta, baseVersion) => api('/state', { method: 'PUT', token: login.json.token, body: { baseVersion, delta } });
+  const ok = await put({
+    set: {}, removed: [],
+    lists: {
+      requests: { order: ['D3', 'D1'], changed: [{ id: 'D3', styleCode: 'MOI' }] },
+      disposals: { order: ['H1'], changed: [{ id: 'H1', condition: 'NG', status: 'DA_DUYET_CHO_HUY' }] },
+    },
+  }, version + 1);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.reverted, 1);
+  const { json: { state } } = await api('/state', { token: adminToken });
+  assert.deepEqual(state.requests, [{ id: 'D3', styleCode: 'MOI' }, { id: 'D1' }]);
+  assert.equal(state.disposals[0].status, 'CHO_DUYET_NG');
+
+  const mismatch = await put({ set: {}, removed: [], lists: { requests: { order: ['KHONG-CO'], changed: [] } } }, version + 2);
+  assert.equal(mismatch.status, 422);
+  assert.equal((await put({ set: {}, removed: [], lists: {} }, version)).status, 409);
+});
+
+test('sao lưu mỗi ngày ra file riêng, có tài khoản, không kèm state_backups', async () => {
+  const dir = path.join(tmpDir, 'backups');
+  const files = await fs.readdir(dir);
+  assert.equal(files.length, 1);
+  assert.match(files[0], /^khungbang-\d{4}-\d{2}-\d{2}\.db$/);
+  const copy = new DatabaseSync(path.join(dir, files[0]), { readOnly: true });
+  assert.ok(copy.prepare('SELECT COUNT(*) AS c FROM user_accounts').get().c >= 1);
+  assert.equal(copy.prepare('SELECT COUNT(*) AS c FROM state_backups').get().c, 0);
+  copy.close();
+});
+
+test('nhiều máy hỏi cùng một mã chỉ gọi API Kế hoạch một lần; lỗi không bị nhớ; bản mới thì bỏ chi tiết cũ', async () => {
+  let clock = 0;
+  let calls = 0;
+  const get = createKehoachCache(() => clock);
+  const load = (text, ok = true) => async () => { calls += 1; await new Promise((r) => setTimeout(r, 5)); return { status: ok ? 200 : 502, ok, text }; };
+  await Promise.all([get('ref', true, load('a')), get('ref', true, load('a')), get('ref', true, load('a'))]);
+  assert.equal(calls, 1);
+  await get('plan', false, load('{"datasetVersion":1}')); // bản đầu tiên biết được cũng bỏ chi tiết đã nhớ
+  await get('ref', true, load('a'));
+  clock = 60_000;
+  await get('ref', true, load('a'));
+  assert.equal(calls, 3);
+  await get('plan', false, load('{"datasetVersion":2}'));
+  await get('ref', true, load('b'));
+  assert.equal(calls, 5);
+  await get('hong', true, load('', false));
+  await get('hong', true, load('', false));
+  assert.equal(calls, 7);
+  await assert.rejects(get('mat-mang', true, async () => { throw new Error('mạng'); }));
+  assert.equal((await get('mat-mang', true, load('ok'))).text, 'ok');
 });
