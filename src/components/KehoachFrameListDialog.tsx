@@ -5,7 +5,9 @@ import { useFocusTrap } from '../motion/motionTokens';
 import { fetchKhungByRef, findKehoachAssignmentsForStyle, type KehoachFrameDetail, formatKehoachSizeSummary, getKehoachAssignedTechnologies, getPlannedKehoachFrameLists, KEHOACH_FRAME_COLUMNS, type KehoachKhungResponse } from '../services/kehoachApi';
 import { lookupScreenRoomPlan, type ScreenRoomPlanLookup, type ScreenRoomSampleContext } from '../services/screenRoomPlan';
 import { exportKehoachFrameApproval } from '../utils/excelUtils';
-import { formatVnDateFull, formatVnDateShort } from '../data/seedData';
+import { formatVnDateFull, formatVnDateShort, TODAY } from '../data/seedData';
+import type { PrepRequest } from '../types/khungban';
+import { backlogRequests, backlogSince } from '../utils/backlog';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { ScreenRoomPlanByRef } from './ScreenRoomPlanByRef';
 import { pickScreenRowsForRef, refKey } from '../utils/screenRoomStatus';
@@ -119,6 +121,10 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
     .filter((r) => r.type === 'MAU' && !r.orderCancelled && refKey(r.styleCode) === refKey(styleCode))
     .filter((r) => !samples.length || samples.some((smp) => refKey(smp.customer) === refKey(r.customer) && (!smp.neededDate || smp.neededDate === r.neededDate)))
     .sort((a, b) => b.neededDate.localeCompare(a.neededDate));
+  // Phiếu tồn không còn trong lịch máy: API không trả chi tiết nữa nên lấy danh sách khung đã lưu trên phiếu.
+  const savedBacklog = backlogRequests(requests, TODAY).filter((r) =>
+    r.type !== 'MAU' && refKey(r.styleCode) === refKey(styleCode) && !currentAssignments.some((a) => a.requestId === r.id) &&
+    (!r.id.startsWith('KCC-REQ:') || r.kehoachDueDays));
   const sampleMode = samples.length > 0 || (sampleRequests.length > 0 && currentAssignments.length === 0);
   const planningLoaded = Boolean(realtimeSync.lastSyncAt || realtimeSync.error);
   const planConfirmed = Boolean(realtimeSync.lastSyncAt && !realtimeSync.error);
@@ -148,6 +154,38 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
   ) : (
     <p className="border-t border-ink-border px-3 py-2 text-xs text-ink-muted">API chưa có chi tiết khung theo mã hàng và công nghệ này.</p>
   );
+
+  /** Danh sách khung lưu trên phiếu, kèm khung nào đã chụp. */
+  const renderSavedRequest = (r: PrepRequest) => {
+    const done = new Set(r.status === 'DA_XONG' ? r.selectedLayers.map((_, i) => i) : r.completedFrameIndices ?? []);
+    return (
+      <section key={r.id} className="overflow-hidden rounded-lg border border-ink-border">
+        <h3 className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 bg-ink-well px-3 py-2 text-xs font-medium text-ink-charcoal">
+          <span>Cần ngày {formatVnDateFull(r.type === 'MAU' ? r.neededDate : backlogSince(r))}{r.neededTime ? ` · ${r.neededTime}` : ''}</span>
+          <span className="font-medium text-ink-muted">{r.customer} · {r.machine}</span>
+          {r.type !== 'MAU' && <span className="font-mono">{r.groupSize}</span>}
+          <span className={r.status === 'DA_XONG' ? 'text-emerald-800' : 'text-ink-accent'}>
+            {done.size}/{r.framesCount} khung đã xong{r.status === 'DA_XONG' ? ' · Đã xong' : ''}
+          </span>
+        </h3>
+        {(r.note || r.completedBy) && (
+          <p className="border-t border-ink-border px-3 py-1.5 text-xs text-ink-muted">
+            {[r.note, r.completedBy ? `Xác nhận: ${r.completedBy}${r.completedAt ? ` (${r.completedAt})` : ''}` : ''].filter(Boolean).join(' · ')}
+          </p>
+        )}
+        <ol className="divide-y divide-ink-border border-t border-ink-border text-xs">
+          {r.selectedLayers.map((label, i) => (
+            <li key={i} className="flex items-start justify-between gap-3 px-3 py-1.5">
+              <span className="min-w-0 break-words"><span className="mr-2 text-ink-muted tabular-nums">#{String(i + 1).padStart(2, '0')}</span>{label}</span>
+              <span className={`shrink-0 rounded-md px-1.5 py-0.5 font-semibold ${done.has(i) ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}`}>
+                {done.has(i) ? 'Đã xong' : 'Chưa chụp'}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </section>
+    );
+  };
 
   const exportForApproval = async () => {
     setExporting(true);
@@ -212,38 +250,16 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
               </div>
               {sampleRequests.length === 0 ? (
                 <p role="status" className="text-sm text-ink-muted">Mã này chưa được nạp từ file Phát Triển Mẫu vào hệ thống.</p>
-              ) : sampleRequests.map((r) => {
-                const done = new Set(r.status === 'DA_XONG' ? r.selectedLayers.map((_, i) => i) : r.completedFrameIndices ?? []);
-                return (
-                  <section key={r.id} className="overflow-hidden rounded-lg border border-ink-border">
-                    <h3 className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 bg-ink-well px-3 py-2 text-xs font-medium text-ink-charcoal">
-                      <span>Cần ngày {formatVnDateFull(r.neededDate)}{r.neededTime ? ` · ${r.neededTime}` : ''}</span>
-                      <span className="font-medium text-ink-muted">{r.customer} · {r.machine}</span>
-                      <span className={r.status === 'DA_XONG' ? 'text-emerald-800' : 'text-ink-accent'}>
-                        {done.size}/{r.framesCount} khung đã xong{r.status === 'DA_XONG' ? ' · Đã xong' : ''}
-                      </span>
-                    </h3>
-                    {(r.note || r.completedBy) && (
-                      <p className="border-t border-ink-border px-3 py-1.5 text-xs text-ink-muted">
-                        {[r.note, r.completedBy ? `Xác nhận: ${r.completedBy}${r.completedAt ? ` (${r.completedAt})` : ''}` : ''].filter(Boolean).join(' · ')}
-                      </p>
-                    )}
-                    <ol className="divide-y divide-ink-border border-t border-ink-border text-xs">
-                      {r.selectedLayers.map((label, i) => (
-                        <li key={i} className="flex items-start justify-between gap-3 px-3 py-1.5">
-                          <span className="min-w-0 break-words"><span className="mr-2 text-ink-muted tabular-nums">#{String(i + 1).padStart(2, '0')}</span>{label}</span>
-                          <span className={`shrink-0 rounded-md px-1.5 py-0.5 font-semibold ${done.has(i) ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}`}>
-                            {done.has(i) ? 'Đã xong' : 'Chưa chụp'}
-                          </span>
-                        </li>
-                      ))}
-                    </ol>
-                  </section>
-                );
-              })}
+              ) : sampleRequests.map(renderSavedRequest)}
             </section>
           ) : (
           <>
+          {savedBacklog.length > 0 && (
+            <section aria-labelledby={`${titleId}-saved`} className="space-y-3">
+              <h3 id={`${titleId}-saved`} className="text-sm font-semibold text-ink-charcoal">Khung tồn, theo danh sách lưu trên phiếu</h3>
+              {savedBacklog.map(renderSavedRequest)}
+            </section>
+          )}
           <ScreenRoomPlanByRef plan={plan} error={planError} samples={samples} historical />
           {realtimeSync.error && <p role="status" className="text-xs text-amber-950">Chưa xác minh lại được lịch máy từ API Kế hoạch.</p>}
           {exportError && <p role="alert" className="text-sm text-red-800">{exportError}</p>}
@@ -257,7 +273,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
           )}
           {!planningLoaded || (!result && !error && !lists.some((list) => list.total || list.framesToShoot === 0 || list.rows.length)) ? (
             <p role="status" className="text-sm text-ink-muted">Đang xác định máy kế hoạch và danh sách khung…</p>
-          ) : lists.length === 0 ? (
+          ) : lists.length === 0 ? (savedBacklog.length > 0 ? null :
             <p role="status" className="text-sm text-ink-muted">{currentAssignments.length
               ? 'API có lệnh đã xếp cho mã này nhưng chưa có công nghệ để tra chi tiết khung.'
               : 'API Kế hoạch chưa có lệnh đã xếp cho đúng mã này trong đợt đồng bộ.'}</p>

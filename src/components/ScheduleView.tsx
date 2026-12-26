@@ -23,6 +23,7 @@ import { useKhungBan } from '../store/useKhungBanStore';
 import { RegisterFramePicker, RegisterFrameTag } from './RegisterFramePicker';
 import {
   formatVnDateFull,
+  formatVnDateShort,
   getMachineTechnology,
   ROLES,
   TODAY,
@@ -35,7 +36,7 @@ import { WorkIncidentStrip } from './WorkIncidentStrip';
 import { ShotsNotInPlan } from './ShotsNotInPlan';
 import { BacklogMenu } from './BacklogMenu';
 import { ConfirmDialog } from './ConfirmDialog';
-import { backlogRequests } from '../utils/backlog';
+import { backlogRequests, backlogSince } from '../utils/backlog';
 import { workIncidents } from '../utils/workIncidents';
 import { initialScheduleDay } from '../utils/scheduleDay';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
@@ -953,12 +954,24 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
 
   const FOCUS_ROW = 'bg-amber-50 shadow-[inset_0_0_0_2px_var(--color-ink-charcoal)]';
   const ALERT_TAG = 'rounded-md bg-red-50 px-1.5 py-0.5 text-xs font-medium text-red-800 ring-1 ring-inset ring-red-200 whitespace-nowrap';
+  const overdueLabel = (g: StyleRequestGroup) => {
+    const since = g.requests.filter((q) => q.status !== 'DA_XONG').map(backlogSince).sort()[0];
+    if (!since || since >= TODAY) return 'Tồn';
+    return `Tồn từ ${formatVnDateShort(since)} (${Math.round((Date.parse(TODAY) - Date.parse(since)) / 86_400_000)} ngày)`;
+  };
+  // Chỉ một số size bị Kế hoạch bỏ thì ghi rõ size, vì nút Bỏ chỉ bỏ các size đó.
+  const goneLabel = (g: StyleRequestGroup) => {
+    if (!g.requests.some((q) => q.kehoachGone)) return '';
+    const sizes = g.sizeVariants.filter((v) => v.requests.some((q) => q.kehoachGone)).map((v) => v.sizeTag);
+    return `Kế hoạch không còn${sizes.length && sizes.length < g.sizeVariants.length ? ` size ${sizes.join(', ')}` : ''}`;
+  };
   // Nhãn đầu dòng dùng chung cho hàng chờ và lịch theo ngày, cả điện thoại lẫn máy tính.
   const renderRowTags = (g: StyleRequestGroup, isOverdue: boolean) => {
     const techs = Array.from(styleTechMap.get(g.styleCode) ?? []);
     return (
       <>
-        {isOverdue && <span className={ALERT_TAG}>Tồn ngày trước</span>}
+        {isOverdue && <span className={ALERT_TAG}>{overdueLabel(g)}</span>}
+        {goneLabel(g) && <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-700">{goneLabel(g)}</span>}
         {g.urgent && (
           <span className={`inline-flex items-center gap-1 ${ALERT_TAG}`}>
             <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
@@ -977,6 +990,379 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       </>
     );
   };
+
+  /** Các mã khung Kế hoạch không còn trả về trong nhóm. */
+  const goneRequests = (g: StyleRequestGroup) => g.requests.filter((q) => q.kehoachGone);
+  const renderRemoveButton = (g: StyleRequestGroup) => (
+    <button
+      type="button"
+      aria-label={`Bỏ mã ${g.styleCode} khỏi tồn`}
+      title="Bỏ các khung Kế hoạch không còn khỏi danh sách tồn"
+      onClick={() => setRemovingGroup(g)}
+      className="inline-flex min-h-11 items-center rounded-lg border border-ink-border bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-ink-well md:min-h-9"
+    >
+      Bỏ
+    </button>
+  );
+
+  // Một mã hàng trong danh sách chụp: thẻ trên điện thoại, dòng bảng trên máy tính. Danh sách ngày và hàng tồn dùng chung.
+  const renderCard = (g: StyleRequestGroup, backlog = false) => {
+    const allDone = g.doneFrames >= g.totalFrames && g.totalFrames > 0;
+    const isOverdue = isGroupOverdue(g, allDone);
+    const isPartial = !allDone && g.doneFrames > 0;
+    const firstPending = g.requests.find((req) => req.status !== 'DA_XONG');
+    const isExpanded = Boolean(expandedReqIds[g.key]);
+    const uniqueFrameReqs = g.sharedFrameCode
+      ? [getRepresentativeSharedRequest(g.requests)]
+      : g.requests;
+    const visibleReqs = isExpanded ? uniqueFrameReqs : uniqueFrameReqs.slice(0, 4);
+    return (
+      <div
+        key={g.key}
+        className={`p-3.5 space-y-2 border-l-2 ${
+          allDone
+            ? 'border-l-emerald-700 bg-emerald-50/30'
+            : isOverdue
+              ? 'border-l-red-600'
+              : isPartial
+                ? 'border-l-amber-500 bg-amber-50/30'
+                : 'border-l-ink-accent'
+        } scroll-mt-24 ${focusCode === g.styleCode ? FOCUS_ROW : ''}`}
+        data-style-code={g.styleCode}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            {renderRowTags(g, isOverdue)}
+          </div>
+          <span className={`shrink-0 text-sm font-semibold tabular-nums text-ink-charcoal`}>
+            {g.doneFrames}/{g.totalFrames} khung
+          </span>
+        </div>
+
+        <div className="text-xs text-ink-muted">
+          {!backlog && selectedDay === 'WEEK' && g.requests[0]?.plannedDate && (
+            <span className={`mr-1.5 tabular-nums font-semibold text-ink-charcoal`}>
+              [{formatVnDateFull(g.requests[0].plannedDate)}]
+            </span>
+          )}
+          {g.customer} · {g.machines.join(', ')}
+        </div>
+        {renderColors(g)}
+        {renderConfirmationMeta(g)}
+
+        <div className="flex flex-wrap gap-1">
+          {g.sizeVariants.length > 1 ? (
+            <>
+              <span className="rounded-md bg-ink-well px-1.5 py-0.5 font-mono text-xs text-ink-charcoal">
+                {g.sizeFamilyBase}
+              </span>
+              {g.sizeVariants.map((v) => {
+                const vDone = v.doneFrames >= v.totalFrames && v.totalFrames > 0;
+                return (
+                  <button
+                    key={v.frameCode}
+                    type="button"
+                    onClick={() => canConfirmFrames && openConfirmGroupModal(g, v.frameCode)}
+                    className={`rounded-lg px-1.5 py-0.5 tabular-nums text-xs font-medium transition-colors ${
+                      vDone
+                        ? 'bg-emerald-100 text-emerald-900'
+                        : 'bg-amber-50 text-amber-950 border border-amber-200 hover:bg-amber-100'
+                    }`}
+                  >
+                    {vDone ? <StatusTile status="done" className="mr-1" /> : null}{v.sizeTag} ({v.doneFrames}/{v.totalFrames})
+                  </button>
+                );
+              })}
+            </>
+          ) : (
+            <>
+              {visibleReqs.map((req) => {
+                const reqDone = req.status === 'DA_XONG';
+                const sizeLabel = formatKehoachSizeSummary(req.nhomSize, req.sizes);
+                return (
+                  <React.Fragment key={req.id}>
+                    {!req.kehoachNoFrameCode && <span
+                      className={`max-w-full truncate rounded-md px-1.5 py-0.5 font-mono text-xs ${
+                        reqDone
+                          ? 'bg-emerald-100 text-emerald-900'
+                          : 'bg-ink-well text-slate-800'
+                      }`}
+                    >
+                      {reqDone ? <StatusTile status="done" className="mr-1" /> : null}
+                      {req.groupSize}
+                    </span>}
+                    {sizeLabel && (
+                      <span className="rounded-lg bg-ink-accent-soft border border-ink-border px-1.5 py-0.5 tabular-nums text-xs font-medium text-ink-accent">
+                        Size: {sizeLabel}
+                      </span>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+              {!isExpanded && uniqueFrameReqs.length > 4 && (
+                <button
+                  type="button"
+                  onClick={() => toggleExpandFrames(g.key)}
+                  className="rounded-lg border border-ink-border bg-white px-1.5 py-0.5 tabular-nums text-xs font-medium text-ink-accent"
+                >
+                  +{uniqueFrameReqs.length - 4} khung
+                </button>
+              )}
+            </>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {g.requests.some((r) => r.kehoachNoFrameCode) && <NoFrameCodeNote requests={g.requests} />}
+          {g.type !== 'AD_HOC' && <RegisterFrameTag refCodes={g.styleCodes} />}
+        </div>
+        <OtherMachineFrames requests={g.requests} />
+        <div className="flex items-center justify-end gap-2 pt-1.5">
+          {allDone ? (
+            <span className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-900">
+              <CheckCircle size={14} weight="fill" aria-hidden="true" /> Đã xong
+            </span>
+          ) : canConfirmFrames && firstPending ? (
+            <>
+              <button
+                type="button"
+                onClick={() => openConfirmGroupModal(g)}
+                className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-ink-accent px-3.5 py-2 text-xs font-semibold text-white"
+              >
+                <ListChecks size={16} weight="bold" aria-hidden="true" />
+                Kiểm &amp; duyệt
+              </button>
+              {goneRequests(g).length > 0 && renderRemoveButton(g)}
+{canManageSchedule && (!backlog || g.requests.every((q) => !q.id.startsWith('KCC-REQ:') && q.status === 'DA_XEP')) && (
+                <button
+                  type="button"
+                  onClick={() => handleUnscheduleGroup(g)}
+                  className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-ink-border bg-white px-3 py-2 text-xs font-medium text-slate-700"
+                >
+                  <ArrowUUpLeft size={14} aria-hidden="true" /> Đổi
+                </button>
+              )}
+            </>
+          ) : canReschedule && firstPending && !g.requests.some((q) => q.kehoachGone) ? (
+            <div className="flex w-full items-center gap-2">
+              <select
+                aria-label={`Dời ngày chụp mã ${g.styleCode}`}
+                value={draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY}
+                onChange={(e) => setDraftDateByReq((p) => ({ ...p, [`move:${g.key}`]: e.target.value }))}
+                className="min-h-11 min-w-0 flex-1 rounded-lg border border-ink-border bg-white px-2.5 tabular-nums text-xs"
+              >
+                {dayLoadSummaries.map((d) => (
+                  <option key={d.date} value={d.date}>
+                    {formatVnDateFull(d.date)} ({d.total}/{d.capacity})
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={(draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY) === g.requests[0]?.plannedDate}
+                onClick={() => handleMoveGroupDate(g, draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY)}
+                className="inline-flex min-h-11 shrink-0 items-center rounded-lg bg-ink-accent px-3.5 text-xs font-medium text-white disabled:opacity-45"
+              >
+                Dời ngày
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    );
+  };
+
+  const renderRow = (g: StyleRequestGroup, backlog = false) => {
+    const allDone = g.doneFrames >= g.totalFrames && g.totalFrames > 0;
+    const isOverdue = isGroupOverdue(g, allDone);
+    const isPartial = !allDone && g.doneFrames > 0;
+    const firstPending = g.requests.find((req) => req.status !== 'DA_XONG');
+    const isExpanded = Boolean(expandedReqIds[g.key]);
+    const uniqueFrameReqs = g.sharedFrameCode
+      ? [getRepresentativeSharedRequest(g.requests)]
+      : g.requests;
+    const visibleReqs = isExpanded ? uniqueFrameReqs : uniqueFrameReqs.slice(0, 5);
+    return (
+      <tr
+        key={g.key}
+        data-style-code={g.styleCode}
+        className={`scroll-mt-24 ${
+          allDone
+            ? 'bg-emerald-50/35'
+            : isOverdue
+              ? 'hover:bg-ink-paper/50'
+              : isPartial
+                ? 'bg-amber-50/35'
+                : 'hover:bg-ink-paper/50'
+        } ${focusCode === g.styleCode ? FOCUS_ROW : ''}`}
+      >
+        <td className={`px-3 py-2.5 align-middle ${isOverdue ? 'border-l-2 border-l-red-600' : ''}`}>
+          <div className="flex flex-wrap items-center gap-1">
+            {renderRowTags(g, isOverdue)}
+          </div>
+          <div
+            title={`${g.customer} · ${g.poNumber} · ${g.machines.join(', ')}`}
+            className="mt-1 truncate text-sm text-ink-muted"
+          >
+            {!backlog && selectedDay === 'WEEK' && g.requests[0]?.plannedDate && (
+              <span className={`mr-1.5 tabular-nums font-semibold text-ink-charcoal`}>
+                [{formatVnDateFull(g.requests[0].plannedDate)}]
+              </span>
+            )}
+            {g.customer} · {g.machines.join(', ')}
+          </div>
+          {renderColors(g)}
+          {renderConfirmationMeta(g)}
+        </td>
+        <td className="px-3 py-2.5 align-middle">
+          <div className="flex flex-wrap items-center gap-1.5 mb-1">
+            <span className="rounded-lg px-1.5 py-0.5 text-sm font-semibold tabular-nums bg-ink-well text-ink-charcoal">
+              {g.doneFrames}/{g.totalFrames} khung
+            </span>
+            {g.requests.length > 5 && (
+              <button
+                type="button"
+                onClick={() => toggleExpandFrames(g.key)}
+                className="text-xs font-medium text-ink-accent hover:underline"
+              >
+                {isExpanded ? 'Thu gọn' : `+${g.requests.length - 5} khung`}
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {g.sizeVariants.length > 1 ? (
+              <>
+                <span className="rounded-md bg-ink-well px-1.5 py-0.5 font-mono text-xs text-ink-charcoal">
+                  {g.sizeFamilyBase}
+                </span>
+                {g.sizeVariants.map((v) => {
+                  const vDone = v.doneFrames >= v.totalFrames && v.totalFrames > 0;
+                  return (
+                    <button
+                      key={v.frameCode}
+                      type="button"
+                      title={`Bấm để duyệt riêng ${v.frameCode}`}
+                      onClick={() => canConfirmFrames && openConfirmGroupModal(g, v.frameCode)}
+                      className={`rounded-lg px-1.5 py-0.5 tabular-nums text-xs font-medium transition-colors ${
+                        vDone
+                          ? 'bg-emerald-100 text-emerald-900'
+                          : 'border border-amber-200 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                      }`}
+                    >
+                      {vDone ? <StatusTile status="done" className="mr-1" /> : null}{v.sizeTag} ({v.doneFrames}/{v.totalFrames})
+                    </button>
+                  );
+                })}
+              </>
+            ) : (
+              visibleReqs.map((req) => {
+                const reqDone = req.status === 'DA_XONG';
+                const sizeLabel = formatKehoachSizeSummary(req.nhomSize, req.sizes);
+                return (
+                  <React.Fragment key={req.id}>
+                    {!req.kehoachNoFrameCode && <span
+                      title={req.groupSize}
+                      className={`max-w-full truncate rounded-md px-1.5 py-0.5 font-mono text-xs ${
+                        reqDone
+                          ? 'bg-emerald-100 text-emerald-900'
+                          : 'bg-ink-well text-slate-800'
+                      }`}
+                    >
+                      {reqDone ? <StatusTile status="done" className="mr-1" /> : null}
+                      {req.groupSize}
+                    </span>}
+                    {sizeLabel && (
+                      <span className="tabular-nums text-xs text-ink-muted">
+                        Size: {sizeLabel}
+                      </span>
+                    )}
+                  </React.Fragment>
+                );
+              })
+            )}
+          </div>
+          <OtherMachineFrames requests={g.requests} />
+        </td>
+        <td className="px-3 py-2.5 text-right align-middle">
+          {g.requests.some((r) => r.kehoachNoFrameCode) && <div className="mb-1"><NoFrameCodeNote requests={g.requests} /></div>}
+          {g.type !== 'AD_HOC' && <div className="mb-1"><RegisterFrameTag refCodes={g.styleCodes} /></div>}
+          {allDone ? (
+            <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-900">
+              <CheckCircle size={13} weight="fill" aria-hidden="true" /> Đã xong
+            </span>
+          ) : canConfirmFrames && firstPending ? (
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={() => openConfirmGroupModal(g)}
+                className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-white transition-colors ${
+                  'bg-ink-accent hover:bg-ink-accent-hover'
+                }`}
+              >
+                <ListChecks size={14} weight="bold" aria-hidden="true" />
+                Kiểm &amp; duyệt
+              </button>
+              {goneRequests(g).length > 0 && renderRemoveButton(g)}
+{canManageSchedule && (!backlog || g.requests.every((q) => !q.id.startsWith('KCC-REQ:') && q.status === 'DA_XEP')) && (
+                <button
+                  type="button"
+                  onClick={() => handleUnscheduleGroup(g)}
+                  title="Trả các khung chưa xong của mã này về hàng chờ"
+                  className="inline-flex h-9 items-center gap-1 rounded-lg border border-ink-border bg-white px-2 text-xs font-medium text-slate-700 transition-colors hover:bg-ink-well"
+                >
+                  <ArrowUUpLeft size={13} aria-hidden="true" /> Đổi
+                </button>
+              )}
+            </div>
+          ) : canReschedule && firstPending && !g.requests.some((q) => q.kehoachGone) ? (
+            <div className="flex flex-wrap items-center justify-end gap-1">
+              <select
+                aria-label={`Dời ngày chụp mã ${g.styleCode}`}
+                value={draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY}
+                onChange={(e) => setDraftDateByReq((p) => ({ ...p, [`move:${g.key}`]: e.target.value }))}
+                className="h-9 min-w-0 max-w-[144px] flex-1 rounded-lg border border-ink-border bg-white px-1.5 tabular-nums text-xs"
+              >
+                {dayLoadSummaries.map((d) => (
+                  <option key={d.date} value={d.date}>
+                    {formatVnDateFull(d.date)} ({d.total}/{d.capacity})
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={(draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY) === g.requests[0]?.plannedDate}
+                onClick={() => handleMoveGroupDate(g, draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY)}
+                className="inline-flex h-9 shrink-0 items-center rounded-lg bg-ink-accent px-2.5 text-xs font-medium text-white hover:bg-ink-accent-hover disabled:opacity-45"
+              >
+                Dời ngày
+              </button>
+            </div>
+          ) : (
+            <span className="text-xs text-ink-muted tabular-nums">
+              {g.doneFrames}/{g.totalFrames}
+            </span>
+          )}
+        </td>
+      </tr>
+    );
+  };
+
+  const TABLE_HEAD = (
+    <>
+      <colgroup>
+        <col className="w-[36%]" />
+        <col className="w-[40%]" />
+        <col className="w-[24%]" />
+      </colgroup>
+      <thead>
+        <tr className="border-b border-ink-border bg-ink-paper text-xs font-medium text-slate-700">
+          <th className="px-3 py-2.5">Mã hàng &amp; máy</th>
+          <th className="px-3 py-2.5">Khung cần chụp</th>
+          <th className="px-3 py-2.5 text-right">Xác nhận</th>
+        </tr>
+      </thead>
+    </>
+  );
 
   return (
     <div className="w-full min-w-0 max-w-full space-y-5 overflow-x-hidden">
@@ -1407,17 +1793,13 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
           />
 
           {!isSampleTeam && (
-            <BacklogMenu
-              groups={backlogGroups}
-              filtered={hasActiveFilters}
-              today={TODAY}
-              open={backlogOpen}
-              onToggle={() => setBacklogOpen((v) => !v)}
-              canConfirm={canConfirmFrames}
-              onConfirm={openConfirmGroupModal}
-              onRemove={setRemovingGroup}
-              rowClass={(g) => (focusCode && g.styleCodes.includes(focusCode) ? FOCUS_ROW : '')}
-            />
+            <BacklogMenu groups={backlogGroups} filtered={hasActiveFilters} open={backlogOpen} onToggle={() => setBacklogOpen((v) => !v)}>
+              <div className="divide-y divide-ink-border md:hidden">{backlogGroups.map((g) => renderCard(g, true))}</div>
+              <table className="hidden w-full table-fixed border-collapse text-left text-xs md:table lg:text-sm">
+                {TABLE_HEAD}
+                <tbody className="divide-y divide-ink-border">{backlogGroups.map((g) => renderRow(g, true))}</tbody>
+              </table>
+            </BacklogMenu>
           )}
 
           <section key={`day-${selectedDay}-${typeFilter}`} className="ink-panel-in min-w-0 max-w-full overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
@@ -1442,188 +1824,14 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                   )}
                 </div>
               ) : (
-                dayGroups.map((g) => {
-                  const allDone = g.doneFrames >= g.totalFrames && g.totalFrames > 0;
-                  const isOverdue = isGroupOverdue(g, allDone);
-                  const isPartial = !allDone && g.doneFrames > 0;
-                  const firstPending = g.requests.find((req) => req.status !== 'DA_XONG');
-                  const isExpanded = Boolean(expandedReqIds[g.key]);
-                  const uniqueFrameReqs = g.sharedFrameCode
-                    ? [getRepresentativeSharedRequest(g.requests)]
-                    : g.requests;
-                  const visibleReqs = isExpanded ? uniqueFrameReqs : uniqueFrameReqs.slice(0, 4);
-                  return (
-                    <div
-                      key={g.key}
-                      className={`p-3.5 space-y-2 border-l-2 ${
-                        allDone
-                          ? 'border-l-emerald-700 bg-emerald-50/30'
-                          : isOverdue
-                            ? 'border-l-red-600'
-                            : isPartial
-                              ? 'border-l-amber-500 bg-amber-50/30'
-                              : 'border-l-ink-accent'
-                      } scroll-mt-24 ${focusCode === g.styleCode ? FOCUS_ROW : ''}`}
-                      data-style-code={g.styleCode}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                          {renderRowTags(g, isOverdue)}
-                        </div>
-                        <span className={`shrink-0 text-sm font-semibold tabular-nums text-ink-charcoal`}>
-                          {g.doneFrames}/{g.totalFrames} khung
-                        </span>
-                      </div>
-
-                      <div className="text-xs text-ink-muted">
-                        {selectedDay === 'WEEK' && g.requests[0]?.plannedDate && (
-                          <span className={`mr-1.5 tabular-nums font-semibold text-ink-charcoal`}>
-                            [{formatVnDateFull(g.requests[0].plannedDate)}]
-                          </span>
-                        )}
-                        {g.customer} · {g.machines.join(', ')}
-                      </div>
-                      {renderColors(g)}
-                      {renderConfirmationMeta(g)}
-
-                      <div className="flex flex-wrap gap-1">
-                        {g.sizeVariants.length > 1 ? (
-                          <>
-                            <span className="rounded-md bg-ink-well px-1.5 py-0.5 font-mono text-xs text-ink-charcoal">
-                              {g.sizeFamilyBase}
-                            </span>
-                            {g.sizeVariants.map((v) => {
-                              const vDone = v.doneFrames >= v.totalFrames && v.totalFrames > 0;
-                              return (
-                                <button
-                                  key={v.frameCode}
-                                  type="button"
-                                  onClick={() => canConfirmFrames && openConfirmGroupModal(g, v.frameCode)}
-                                  className={`rounded-lg px-1.5 py-0.5 tabular-nums text-xs font-medium transition-colors ${
-                                    vDone
-                                      ? 'bg-emerald-100 text-emerald-900'
-                                      : 'bg-amber-50 text-amber-950 border border-amber-200 hover:bg-amber-100'
-                                  }`}
-                                >
-                                  {vDone ? <StatusTile status="done" className="mr-1" /> : null}{v.sizeTag} ({v.doneFrames}/{v.totalFrames})
-                                </button>
-                              );
-                            })}
-                          </>
-                        ) : (
-                          <>
-                            {visibleReqs.map((req) => {
-                              const reqDone = req.status === 'DA_XONG';
-                              const sizeLabel = formatKehoachSizeSummary(req.nhomSize, req.sizes);
-                              return (
-                                <React.Fragment key={req.id}>
-                                  {!req.kehoachNoFrameCode && <span
-                                    className={`max-w-full truncate rounded-md px-1.5 py-0.5 font-mono text-xs ${
-                                      reqDone
-                                        ? 'bg-emerald-100 text-emerald-900'
-                                        : 'bg-ink-well text-slate-800'
-                                    }`}
-                                  >
-                                    {reqDone ? <StatusTile status="done" className="mr-1" /> : null}
-                                    {req.groupSize}
-                                  </span>}
-                                  {sizeLabel && (
-                                    <span className="rounded-lg bg-ink-accent-soft border border-ink-border px-1.5 py-0.5 tabular-nums text-xs font-medium text-ink-accent">
-                                      Size: {sizeLabel}
-                                    </span>
-                                  )}
-                                </React.Fragment>
-                              );
-                            })}
-                            {!isExpanded && uniqueFrameReqs.length > 4 && (
-                              <button
-                                type="button"
-                                onClick={() => toggleExpandFrames(g.key)}
-                                className="rounded-lg border border-ink-border bg-white px-1.5 py-0.5 tabular-nums text-xs font-medium text-ink-accent"
-                              >
-                                +{uniqueFrameReqs.length - 4} khung
-                              </button>
-                            )}
-                          </>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        {g.requests.some((r) => r.kehoachNoFrameCode) && <NoFrameCodeNote requests={g.requests} />}
-                        {g.type !== 'AD_HOC' && <RegisterFrameTag refCodes={g.styleCodes} />}
-                      </div>
-                      <OtherMachineFrames requests={g.requests} />
-                      <div className="flex items-center justify-end gap-2 pt-1.5">
-                        {allDone ? (
-                          <span className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-900">
-                            <CheckCircle size={14} weight="fill" aria-hidden="true" /> Đã xong
-                          </span>
-                        ) : canConfirmFrames && firstPending ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => openConfirmGroupModal(g)}
-                              className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-ink-accent px-3.5 py-2 text-xs font-semibold text-white"
-                            >
-                              <ListChecks size={16} weight="bold" aria-hidden="true" />
-                              Kiểm &amp; duyệt
-                            </button>
-                            {canManageSchedule && (
-                              <button
-                                type="button"
-                                onClick={() => handleUnscheduleGroup(g)}
-                                className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-ink-border bg-white px-3 py-2 text-xs font-medium text-slate-700"
-                              >
-                                <ArrowUUpLeft size={14} aria-hidden="true" /> Đổi
-                              </button>
-                            )}
-                          </>
-                        ) : canReschedule && firstPending ? (
-                          <div className="flex w-full items-center gap-2">
-                            <select
-                              aria-label={`Dời ngày chụp mã ${g.styleCode}`}
-                              value={draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY}
-                              onChange={(e) => setDraftDateByReq((p) => ({ ...p, [`move:${g.key}`]: e.target.value }))}
-                              className="min-h-11 min-w-0 flex-1 rounded-lg border border-ink-border bg-white px-2.5 tabular-nums text-xs"
-                            >
-                              {dayLoadSummaries.map((d) => (
-                                <option key={d.date} value={d.date}>
-                                  {formatVnDateFull(d.date)} ({d.total}/{d.capacity})
-                                </option>
-                              ))}
-                            </select>
-                            <button
-                              type="button"
-                              disabled={(draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY) === g.requests[0]?.plannedDate}
-                              onClick={() => handleMoveGroupDate(g, draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY)}
-                              className="inline-flex min-h-11 shrink-0 items-center rounded-lg bg-ink-accent px-3.5 text-xs font-medium text-white disabled:opacity-45"
-                            >
-                              Dời ngày
-                            </button>
-                          </div>
-                        ) : null}
-                      </div>
-                    </div>
-                  );
-                })
+                dayGroups.map((g) => renderCard(g))
               )}
             </div>
 
             {/* Desktop Table (md+) - Clean 3-Column Full-Day Confirmation Schedule */}
             <div className="hidden md:block">
               <table className="w-full table-fixed border-collapse text-left text-xs lg:text-sm">
-                <colgroup>
-                  <col className="w-[36%]" />
-                  <col className="w-[40%]" />
-                  <col className="w-[24%]" />
-                </colgroup>
-                <thead>
-                  <tr className="border-b border-ink-border bg-ink-paper text-xs font-medium text-slate-700">
-                    <th className="px-3 py-2.5">Mã hàng &amp; máy</th>
-                    <th className="px-3 py-2.5">Khung cần chụp</th>
-                    <th className="px-3 py-2.5 text-right">Xác nhận</th>
-                  </tr>
-                </thead>
+                {TABLE_HEAD}
                 <tbody className="divide-y divide-ink-border">
                   {dayGroups.length === 0 ? (
                     <tr>
@@ -1646,179 +1854,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                       </td>
                     </tr>
                   ) : (
-                    dayGroups.map((g) => {
-                      const allDone = g.doneFrames >= g.totalFrames && g.totalFrames > 0;
-                      const isOverdue = isGroupOverdue(g, allDone);
-                      const isPartial = !allDone && g.doneFrames > 0;
-                      const firstPending = g.requests.find((req) => req.status !== 'DA_XONG');
-                      const isExpanded = Boolean(expandedReqIds[g.key]);
-                      const uniqueFrameReqs = g.sharedFrameCode
-                        ? [getRepresentativeSharedRequest(g.requests)]
-                        : g.requests;
-                      const visibleReqs = isExpanded ? uniqueFrameReqs : uniqueFrameReqs.slice(0, 5);
-                      return (
-                        <tr
-                          key={g.key}
-                          data-style-code={g.styleCode}
-                          className={`scroll-mt-24 ${
-                            allDone
-                              ? 'bg-emerald-50/35'
-                              : isOverdue
-                                ? 'hover:bg-ink-paper/50'
-                                : isPartial
-                                  ? 'bg-amber-50/35'
-                                  : 'hover:bg-ink-paper/50'
-                          } ${focusCode === g.styleCode ? FOCUS_ROW : ''}`}
-                        >
-                          <td className={`px-3 py-2.5 align-middle ${isOverdue ? 'border-l-2 border-l-red-600' : ''}`}>
-                            <div className="flex flex-wrap items-center gap-1">
-                              {renderRowTags(g, isOverdue)}
-                            </div>
-                            <div
-                              title={`${g.customer} · ${g.poNumber} · ${g.machines.join(', ')}`}
-                              className="mt-1 truncate text-sm text-ink-muted"
-                            >
-                              {selectedDay === 'WEEK' && g.requests[0]?.plannedDate && (
-                                <span className={`mr-1.5 tabular-nums font-semibold text-ink-charcoal`}>
-                                  [{formatVnDateFull(g.requests[0].plannedDate)}]
-                                </span>
-                              )}
-                              {g.customer} · {g.machines.join(', ')}
-                            </div>
-                            {renderColors(g)}
-                            {renderConfirmationMeta(g)}
-                          </td>
-                          <td className="px-3 py-2.5 align-middle">
-                            <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                              <span className="rounded-lg px-1.5 py-0.5 text-sm font-semibold tabular-nums bg-ink-well text-ink-charcoal">
-                                {g.doneFrames}/{g.totalFrames} khung
-                              </span>
-                              {g.requests.length > 5 && (
-                                <button
-                                  type="button"
-                                  onClick={() => toggleExpandFrames(g.key)}
-                                  className="text-xs font-medium text-ink-accent hover:underline"
-                                >
-                                  {isExpanded ? 'Thu gọn' : `+${g.requests.length - 5} khung`}
-                                </button>
-                              )}
-                            </div>
-                            <div className="flex flex-wrap gap-1">
-                              {g.sizeVariants.length > 1 ? (
-                                <>
-                                  <span className="rounded-md bg-ink-well px-1.5 py-0.5 font-mono text-xs text-ink-charcoal">
-                                    {g.sizeFamilyBase}
-                                  </span>
-                                  {g.sizeVariants.map((v) => {
-                                    const vDone = v.doneFrames >= v.totalFrames && v.totalFrames > 0;
-                                    return (
-                                      <button
-                                        key={v.frameCode}
-                                        type="button"
-                                        title={`Bấm để duyệt riêng ${v.frameCode}`}
-                                        onClick={() => canConfirmFrames && openConfirmGroupModal(g, v.frameCode)}
-                                        className={`rounded-lg px-1.5 py-0.5 tabular-nums text-xs font-medium transition-colors ${
-                                          vDone
-                                            ? 'bg-emerald-100 text-emerald-900'
-                                            : 'border border-amber-200 bg-amber-50 text-amber-950 hover:bg-amber-100'
-                                        }`}
-                                      >
-                                        {vDone ? <StatusTile status="done" className="mr-1" /> : null}{v.sizeTag} ({v.doneFrames}/{v.totalFrames})
-                                      </button>
-                                    );
-                                  })}
-                                </>
-                              ) : (
-                                visibleReqs.map((req) => {
-                                  const reqDone = req.status === 'DA_XONG';
-                                  const sizeLabel = formatKehoachSizeSummary(req.nhomSize, req.sizes);
-                                  return (
-                                    <React.Fragment key={req.id}>
-                                      {!req.kehoachNoFrameCode && <span
-                                        title={req.groupSize}
-                                        className={`max-w-full truncate rounded-md px-1.5 py-0.5 font-mono text-xs ${
-                                          reqDone
-                                            ? 'bg-emerald-100 text-emerald-900'
-                                            : 'bg-ink-well text-slate-800'
-                                        }`}
-                                      >
-                                        {reqDone ? <StatusTile status="done" className="mr-1" /> : null}
-                                        {req.groupSize}
-                                      </span>}
-                                      {sizeLabel && (
-                                        <span className="tabular-nums text-xs text-ink-muted">
-                                          Size: {sizeLabel}
-                                        </span>
-                                      )}
-                                    </React.Fragment>
-                                  );
-                                })
-                              )}
-                            </div>
-                            <OtherMachineFrames requests={g.requests} />
-                          </td>
-                          <td className="px-3 py-2.5 text-right align-middle">
-                            {g.requests.some((r) => r.kehoachNoFrameCode) && <div className="mb-1"><NoFrameCodeNote requests={g.requests} /></div>}
-                            {g.type !== 'AD_HOC' && <div className="mb-1"><RegisterFrameTag refCodes={g.styleCodes} /></div>}
-                            {allDone ? (
-                              <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-900">
-                                <CheckCircle size={13} weight="fill" aria-hidden="true" /> Đã xong
-                              </span>
-                            ) : canConfirmFrames && firstPending ? (
-                              <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => openConfirmGroupModal(g)}
-                                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-white transition-colors ${
-                                    'bg-ink-accent hover:bg-ink-accent-hover'
-                                  }`}
-                                >
-                                  <ListChecks size={14} weight="bold" aria-hidden="true" />
-                                  Kiểm &amp; duyệt
-                                </button>
-                                {canManageSchedule && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUnscheduleGroup(g)}
-                                    title="Trả các khung chưa xong của mã này về hàng chờ"
-                                    className="inline-flex h-9 items-center gap-1 rounded-lg border border-ink-border bg-white px-2 text-xs font-medium text-slate-700 transition-colors hover:bg-ink-well"
-                                  >
-                                    <ArrowUUpLeft size={13} aria-hidden="true" /> Đổi
-                                  </button>
-                                )}
-                              </div>
-                            ) : canReschedule && firstPending ? (
-                              <div className="flex flex-wrap items-center justify-end gap-1">
-                                <select
-                                  aria-label={`Dời ngày chụp mã ${g.styleCode}`}
-                                  value={draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY}
-                                  onChange={(e) => setDraftDateByReq((p) => ({ ...p, [`move:${g.key}`]: e.target.value }))}
-                                  className="h-9 min-w-0 max-w-[144px] flex-1 rounded-lg border border-ink-border bg-white px-1.5 tabular-nums text-xs"
-                                >
-                                  {dayLoadSummaries.map((d) => (
-                                    <option key={d.date} value={d.date}>
-                                      {formatVnDateFull(d.date)} ({d.total}/{d.capacity})
-                                    </option>
-                                  ))}
-                                </select>
-                                <button
-                                  type="button"
-                                  disabled={(draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY) === g.requests[0]?.plannedDate}
-                                  onClick={() => handleMoveGroupDate(g, draftDateByReq[`move:${g.key}`] || g.requests[0]?.plannedDate || days[0]?.date || TODAY)}
-                                  className="inline-flex h-9 shrink-0 items-center rounded-lg bg-ink-accent px-2.5 text-xs font-medium text-white hover:bg-ink-accent-hover disabled:opacity-45"
-                                >
-                                  Dời ngày
-                                </button>
-                              </div>
-                            ) : (
-                              <span className="text-xs text-ink-muted tabular-nums">
-                                {g.doneFrames}/{g.totalFrames}
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })
+                    dayGroups.map((g) => renderRow(g))
                   )}
                 </tbody>
               </table>
