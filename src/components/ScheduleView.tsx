@@ -13,6 +13,7 @@ import {
   X,
   CaretDown,
   WarningCircle,
+  WarningOctagon,
   Plus,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
@@ -28,6 +29,10 @@ import { PrepRequest, WorkOrderType } from '../types/khungban';
 import { exportScheduleToExcel } from '../utils/excelUtils';
 import { PageHeader } from './PageHeader';
 import { WorkIncidentStrip } from './WorkIncidentStrip';
+import { ErrorReportDialog, type ErrorReportTarget } from './ErrorReportDialog';
+import { ErrorReportList } from './ErrorReportList';
+import { errorReportText, errorReportsForCodes, openErrorReports, SIDE_LABEL } from '../utils/errorReports';
+import { registerFrameKey } from '../utils/registerFrame';
 import { ShotsNotInPlan } from './ShotsNotInPlan';
 import { BacklogMenu } from './BacklogMenu';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -131,7 +136,10 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     markRequestDone,
     reopenRequest,
     enrichRequestChecklist,
+    errorReports,
+    resolveErrorReport,
   } = useKhungBan();
+  const [errorTarget, setErrorTarget] = useState<ErrorReportTarget | null>(null);
 
   const [viewMode, setViewMode] = useState<'WAITING' | 'BY_DAY'>(() => {
     const tab = new URLSearchParams(window.location.search).get('tab');
@@ -628,8 +636,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const sizeNames = (tags: string[]) => tags.length < 2 ? tags.join('') : `${tags.slice(0, -1).join(', ')} và ${tags[tags.length - 1]}`;
 
   // Tích hoặc bỏ tích hết khung của một size. Phiếu đã xong không đổi ở đây, muốn sửa thì bỏ tích từng khung.
-  const toggleSizeFrames = (frameCode: string) => {
-    const keys = modalAllItems.filter((it) => it.frameCode === frameCode && it.reqStatus !== 'DA_XONG').map((it) => it.key);
+  const toggleFrames = (items: ModalFrameItem[]) => {
+    const keys = items.filter((it) => it.reqStatus !== 'DA_XONG').map((it) => it.key);
     setCheckedFrames((prev) => {
       const tick = sizeTickState(keys, prev) !== 'all';
       return { ...prev, ...Object.fromEntries(keys.map((k) => [k, tick])) };
@@ -988,6 +996,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
 
   const FOCUS_ROW = 'bg-amber-50 shadow-[inset_0_0_0_2px_var(--color-ink-charcoal)]';
   const ALERT_TAG = 'rounded-md bg-red-50 px-1.5 py-0.5 text-xs font-medium text-red-800 ring-1 ring-inset ring-red-200 whitespace-nowrap';
+  const ERROR_TAG = 'min-w-0 break-words rounded-md bg-red-50 px-1.5 py-0.5 text-xs font-medium text-red-800 ring-1 ring-inset ring-red-200';
   const overdueLabel = (g: StyleRequestGroup) => {
     const since = g.requests.filter((q) => q.status !== 'DA_XONG').map(backlogSince).sort()[0];
     if (!since || since >= TODAY) return 'Tồn';
@@ -1014,6 +1023,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         {typeBadge(g.type)}
         {renderStyleCode(g)}
         {renderEditedBadge(g)}
+        {renderErrorTags(g)}
         <span className="text-xs text-ink-muted">{g.machineTech}</span>
         {renderSeasonBadge(g)}
         {techs.length > 1 && (
@@ -1024,6 +1034,43 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       </>
     );
   };
+
+  const renderErrorTags = (g: StyleRequestGroup) => errorReportsForCodes(errorReports, g.styleCodes).map((r) => (
+    <span key={r.id} title={r.note} className={ERROR_TAG}>Đang báo lỗi: {errorReportText(r)}</span>
+  ));
+
+  /** Cùng quyền với xác nhận khung: Phòng Bảng và Admin. */
+  const renderErrorButton = (g: StyleRequestGroup) => canConfirmFrames && (
+    <button
+      type="button"
+      aria-label={`Báo lỗi mã ${g.styleCode}`}
+      aria-haspopup="dialog"
+      onClick={() => setErrorTarget({
+        scope: 'CODE',
+        day: g.requests[0]?.plannedDate || g.earliestNeededDate || TODAY,
+        codes: g.styleCodes,
+        totalFrames: g.totalFrames,
+        sizes: g.sizeVariants.map((v) => ({ frameCode: v.frameCode, label: v.sizeTag, frames: v.totalFrames })),
+      })}
+      className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg border border-ink-border bg-white px-2.5 text-xs font-medium text-red-800 transition-colors hover:bg-red-50 md:min-h-9"
+    >
+      <WarningOctagon size={14} aria-hidden="true" /> Báo lỗi
+    </button>
+  );
+
+  /** Bỏ lọc rồi chuyển tới chỗ mã đang nằm: chờ xếp, cả tuần, hoặc hàng tồn. */
+  const goToCode = (code: string, waiting: boolean, backlog: boolean) => {
+    clearAllFilters();
+    if (waiting && !backlog && canManageSchedule) setViewMode('WAITING');
+    else {
+      setViewMode('BY_DAY');
+      setSelectedDay('WEEK');
+      if (backlog) setBacklogOpen(true);
+    }
+    setFocusCode(null);
+    window.setTimeout(() => setFocusCode(code), 0);
+  };
+  const requestsOfCode = (ref: string) => requests.filter((r) => !r.orderCancelled && registerFrameKey(r.styleCode) === registerFrameKey(ref));
 
   /** Các mã khung Kế hoạch không còn trả về trong nhóm. */
   const goneRequests = (g: StyleRequestGroup) => g.requests.filter((q) => q.kehoachGone);
@@ -1154,9 +1201,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         <OtherMachineFrames requests={g.requests} />
         <div className="flex items-center justify-end gap-2 pt-1.5">
           {allDone ? (
+            <>
             <span className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-900">
               <CheckCircle size={14} weight="fill" aria-hidden="true" /> Đã xong
             </span>
+            {renderErrorButton(g)}
+            </>
           ) : canConfirmFrames && firstPending ? (
             <>
               <button
@@ -1167,6 +1217,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 <ListChecks size={16} weight="bold" aria-hidden="true" />
                 Kiểm &amp; duyệt
               </button>
+              {renderErrorButton(g)}
               {goneRequests(g).length > 0 && renderRemoveButton(g)}
 {canManageSchedule && (!backlog || g.requests.every((q) => !q.id.startsWith('KCC-REQ:') && q.status === 'DA_XEP')) && (
                 <button
@@ -1323,9 +1374,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
           {g.requests.some((r) => r.kehoachNoFrameCode) && <div className="mb-1"><NoFrameCodeNote requests={g.requests} /></div>}
           {g.type !== 'AD_HOC' && <div className="mb-1"><RegisterFrameTag refCodes={g.styleCodes} /></div>}
           {allDone ? (
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
             <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-900">
               <CheckCircle size={13} weight="fill" aria-hidden="true" /> Đã xong
             </span>
+            {renderErrorButton(g)}
+            </div>
           ) : canConfirmFrames && firstPending ? (
             <div className="flex flex-wrap items-center justify-end gap-1.5">
               <button
@@ -1338,6 +1392,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 <ListChecks size={14} weight="bold" aria-hidden="true" />
                 Kiểm &amp; duyệt
               </button>
+              {renderErrorButton(g)}
               {goneRequests(g).length > 0 && renderRemoveButton(g)}
 {canManageSchedule && (!backlog || g.requests.every((q) => !q.id.startsWith('KCC-REQ:') && q.status === 'DA_XEP')) && (
                 <button
@@ -1383,6 +1438,13 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     );
   };
 
+  const openErrors = openErrorReports(errorReports);
+  const errorSummary = (['KE_HOACH', 'PHONG_BAN'] as const).flatMap((side) => {
+    const n = openErrors.filter((r) => r.side === side).length;
+    return n ? [`${n} bên ${SIDE_LABEL[side]}`] : [];
+  });
+  const dayErrors = openErrors.filter((r) => r.scope === 'DAY' && (selectedDay === 'WEEK' ? days.some((d) => d.date === r.day) : r.day === selectedDay));
+
   const TABLE_HEAD = (
     <>
       <colgroup>
@@ -1419,20 +1481,33 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         incidents={workIncidents(requests, disposals, TODAY)}
         canOpenDisposal={perms.allowedTabs.includes('disposal')}
         onOpenDisposal={() => { window.location.hash = '#disposal'; }}
-        onGoToCode={(item) => {
-          // Lọc danh sách về đúng mã, ở chỗ mã đó đang nằm (chờ xếp, cả tuần, hoặc mã tồn).
-          // Bỏ lọc để chắc chắn mã đang hiện; chuyển tới chỗ mã nằm (chờ xếp, cả tuần, hoặc mã tồn).
-          clearAllFilters();
-          if (item.waiting && !item.backlog && canManageSchedule) setViewMode('WAITING');
-          else {
-            setViewMode('BY_DAY');
-            setSelectedDay('WEEK');
-            if (item.backlog) setBacklogOpen(true);
-          }
-          setFocusCode(null);
-          window.setTimeout(() => setFocusCode(item.code), 0);
-        }}
+        onGoToCode={(item) => goToCode(item.code, item.waiting, item.backlog)}
+        errors={errorReports?.length ? {
+          count: openErrorReports(errorReports).length,
+          summary: errorSummary,
+          panel: (
+            <ErrorReportList
+              reports={errorReports}
+              canResolve={canConfirmFrames}
+              hasCode={(ref) => requestsOfCode(ref).length > 0}
+              onResolve={resolveErrorReport}
+              onGoToCode={(ref) => {
+                const reqs = requestsOfCode(ref);
+                goToCode(reqs[0].styleCode, reqs.every((r) => r.status === 'CHO_XEP'), backlogRequests(reqs, TODAY).length > 0);
+              }}
+            />
+          ),
+        } : undefined}
       />
+
+      {errorTarget && (
+        <ErrorReportDialog
+          target={errorTarget}
+          days={days.map((d) => d.date)}
+          onClose={() => setErrorTarget(null)}
+          onSent={(text) => { setErrorTarget(null); setAlertMsg({ type: 'success', text }); }}
+        />
+      )}
 
       {alertMsg && (
         <div
@@ -1664,6 +1739,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                         >
                           Xếp lịch ({g.totalFrames} khung)
                         </button>
+                        {renderErrorButton(g)}
                       </div>
                     )}
                   </div>
@@ -1790,6 +1866,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                               >
                                 Xếp
                               </button>
+                              {renderErrorButton(g)}
                             </div>
                           ) : (
                             <span className="text-xs text-ink-muted">Chờ TT căng khung</span>
@@ -1836,6 +1913,28 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 <tbody className="divide-y divide-ink-border">{backlogGroups.map((g) => renderRow(g, true))}</tbody>
               </table>
             </BacklogMenu>
+          )}
+
+          {(canConfirmFrames || dayErrors.length > 0) && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <ul className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+                {dayErrors.map((r) => (
+                  <li key={r.id} title={r.note} className={ERROR_TAG}>
+                    {selectedDay === 'WEEK' && `${formatVnDateShort(r.day)}: `}{errorReportText(r)}{r.refs.length > 0 && ` (${r.refs.join(', ')})`}
+                  </li>
+                ))}
+              </ul>
+              {canConfirmFrames && (
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  onClick={() => setErrorTarget({ scope: 'DAY', day: selectedDay === 'WEEK' ? TODAY : selectedDay })}
+                  className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-ink-border bg-white px-3 text-xs font-medium text-red-800 transition-colors hover:bg-red-50 md:min-h-9"
+                >
+                  <WarningOctagon size={15} aria-hidden="true" /> {selectedDay === 'WEEK' ? 'Báo lỗi kế hoạch' : 'Báo lỗi ngày này'}
+                </button>
+              )}
+            </div>
           )}
 
           <section key={`day-${selectedDay}-${typeFilter}`} className="ink-panel-in min-w-0 max-w-full overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
@@ -1920,7 +2019,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                             <CheckCircle size={11} weight="fill" aria-hidden="true" /> Đã xong
                           </span>
                           {renderStyleCode(g)}
-{renderEditedBadge(g)}
+                          {renderEditedBadge(g)}
+                          {renderErrorTags(g)}
                           <span className="text-xs text-ink-muted">{g.machineTech}</span>
                           <span className="text-xs text-ink-muted tabular-nums">
                             {g.totalFrames} khung · {Array.from(new Set(g.requests.map((r) => r.groupSize))).join(', ')}
@@ -1938,6 +2038,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                       >
                         {canConfirmFrames ? 'Xem / sửa duyệt' : 'Xem chi tiết'}
                       </button>
+                      {renderErrorButton(g)}
                     </li>
                   );
                 })}
@@ -2002,6 +2103,22 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         const sharedNote = group.type !== 'AD_HOC' &&
           (group.styleCodes.length > 1 || sharedOthers > 0 || group.requests.some((r) => (r.note ?? '').includes('Chung khung:')));
 
+        /** Ô tích một lần cho cả nhóm khung (một size hoặc một mã khung). Khung đã xong chỉ bỏ tích từng cái để tránh sửa nhầm. */
+        const renderTickAll = (items: ModalFrameItem[], name: string) => {
+          const state = sizeTickState(items.map((it) => it.key), checkedFrames);
+          return (
+            <input
+              type="checkbox"
+              className={dialogCheckbox}
+              aria-label={`Tích cả ${items.length} khung ${name}`}
+              ref={(el) => { if (el) el.indeterminate = state === 'some'; }}
+              checked={state === 'all'}
+              disabled={!canConfirmFrames || items.every((it) => it.reqStatus === 'DA_XONG')}
+              onChange={() => toggleFrames(items)}
+            />
+          );
+        };
+
         const renderFrames = (items: ModalFrameItem[]) => items.map((item, i) => {
           const isChecked = Boolean(checkedFrames[item.key]);
           const isDoneItem = item.reqStatus === 'DA_XONG';
@@ -2012,10 +2129,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
           return (
             <React.Fragment key={item.key}>
               {showSection && (
-                <p className="flex items-baseline justify-between gap-3 border-b border-ink-border px-4 pb-1.5 pt-3 text-xs font-medium text-ink-muted sm:px-5">
-                  <span className="min-w-0 break-words">{section}</span>
+                <label className="flex min-h-11 cursor-pointer items-center gap-3 border-b border-ink-border bg-ink-paper px-4 py-1.5 text-xs font-medium text-ink-muted sm:px-5">
+                  {/* Mục trùng nguyên cả size thì ô tích trên hàng size đã đủ. */}
+                  {(!tag || inSection.length < items.length) && renderTickAll(inSection, section!)}
+                  <span className="min-w-0 flex-1 break-words">{section}</span>
                   <span className="shrink-0 tabular-nums">{inSection.filter((it) => checkedFrames[it.key]).length}/{inSection.length} khung</span>
-                </p>
+                </label>
               )}
               <label className={`flex min-h-13 cursor-pointer items-center gap-3 border-b border-ink-border px-4 py-1.5 sm:px-5 ${isDoneItem && isChecked ? 'bg-emerald-50' : 'bg-white hover:bg-ink-paper'}`}>
                 <input
@@ -2120,7 +2239,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                         aria-label={`Size ${v.sizeTag}, ${ticked}/${items.length} khung, ${word}`}
                         title={v.frameCode}
                         disabled={!canConfirmFrames || isDone || !items.length}
-                        onClick={() => { toggleSizeFrames(v.frameCode); setOpenSize(v.frameCode); }}
+                        onClick={() => { toggleFrames(items); setOpenSize(v.frameCode); }}
                         className={`flex min-h-24 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg border-2 px-1 py-2 text-center tabular-nums transition-colors disabled:cursor-default ${
                           isDone && state === 'all' ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
                             : state === 'some' || isDone ? 'border-amber-500 bg-amber-50 text-amber-950'
@@ -2213,11 +2332,15 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               const isOpen = openSize === v.frameCode;
               return (
                 <section key={v.frameCode}>
+                  <div className="flex items-center border-b border-ink-border bg-ink-paper">
+                  <label className="flex min-h-12 shrink-0 cursor-pointer items-center pl-4 pr-3 sm:pl-5">
+                    {renderTickAll(items, `size ${v.sizeTag}`)}
+                  </label>
                   <button
                     type="button"
                     aria-expanded={isOpen}
                     onClick={() => setOpenSize(isOpen ? null : v.frameCode)}
-                    className="flex min-h-12 w-full items-center gap-3 border-b border-ink-border bg-ink-paper px-4 py-2 text-left text-sm hover:bg-ink-well sm:px-5"
+                    className="flex min-h-12 min-w-0 flex-1 items-center gap-3 py-2 pr-4 text-left text-sm hover:bg-ink-well sm:pr-5"
                   >
                     <span className="min-w-0 flex-1 break-words">
                       <span className="font-semibold text-ink-charcoal">Size {v.sizeTag}</span>
@@ -2226,6 +2349,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                     <span className="shrink-0 text-xs tabular-nums text-ink-muted">{items.filter((it) => checkedFrames[it.key]).length}/{items.length} khung</span>
                     <CaretDown size={16} aria-hidden="true" className={`shrink-0 text-ink-muted transition-transform ${isOpen ? 'rotate-180' : ''}`} />
                   </button>
+                  </div>
                   {isOpen && <><FrameSpecHeader />{renderFrames(items)}</>}
                 </section>
               );

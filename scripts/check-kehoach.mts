@@ -757,6 +757,29 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(sizeTickState([], {}), 'none');
 }
 
+// Báo lỗi: hai máy báo cùng lúc giữ cả hai; đã sửa rồi mở lại được; lỗi đã sửa quá 1 tháng thì bỏ, chưa sửa thì giữ mãi.
+{
+  const { mergeStates } = await import('../src/utils/stateMerge');
+  const { errorReportProblem, errorReportText, errorReportsForCodes, parseRefs, pruneErrorReports, setErrorReportResolved } = await import('../src/utils/errorReports');
+  const report = (id: string, extra = {}) => ({ id, scope: 'CODE' as const, day: '2026-12-26', refs: ['VTS001'], kind: 'SAI_SO_KHUNG' as const, side: 'KE_HOACH' as const, shownFrames: 30, correctFrames: 18, reportedBy: 'A', reportedAt: '', ...extra });
+  const both = mergeStates({ errorReports: [] as ReturnType<typeof report>[] }, { errorReports: [report('1')] }, { errorReports: [report('2')] });
+  assert.deepEqual(both.errorReports.map((r) => r.id).sort(), ['1', '2']);
+
+  const fixed = setErrorReportResolved(both.errorReports, '1', { by: 'B', at: '', day: '2026-12-26' });
+  assert.deepEqual(errorReportsForCodes(fixed, [' vts001']).map((r) => r.id), ['2']);
+  assert.equal(errorReportsForCodes(setErrorReportResolved(fixed, '1', null), ['VTS001']).length, 2);
+  assert.equal(pruneErrorReports(fixed, '2027-01-26').length, 2, 'đúng 1 tháng vẫn còn');
+  assert.deepEqual(pruneErrorReports(fixed, '2027-01-27').map((r) => r.id), ['2']);
+
+  assert.equal(errorReportText(report('1')), 'Sai số khung: app 30, đúng 18, bên Kế hoạch');
+  assert.equal(errorReportProblem(report('1')), null);
+  assert.ok(errorReportProblem(report('1', { correctFrames: 30 })), 'số đúng trùng số app hiện');
+  assert.ok(errorReportProblem(report('1', { correctFrames: undefined })));
+  assert.ok(errorReportProblem(report('1', { kind: 'THIEU_MA', refs: [] })));
+  assert.ok(errorReportProblem(report('1', { kind: 'KHAC', note: ' ' })));
+  assert.deepEqual(parseRefs('TS201, ts201;VTS001\n'), ['TS201', 'VTS001']);
+}
+
 // Chi tiết khung trong hộp thoại: tách nhãn về đúng các cột tài liệu kỹ thuật.
 {
   const { buildChecklistFromRows, parseFrameLabel } = await import('../src/services/kehoachApi');

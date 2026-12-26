@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { CaretDown, Flask, Lightning, Recycle } from '@phosphor-icons/react';
+import { useState, type ReactNode } from 'react';
+import { CaretDown, Flask, Lightning, Recycle, WarningOctagon } from '@phosphor-icons/react';
 import { formatVnDateShort } from '../data/seedData';
 import { incidentMoreAction, type IncidentItem, type IncidentTag, type WorkIncident, type WorkIncidentId } from '../utils/workIncidents';
 import { WORK_TYPE_TONE } from './StatusTile';
@@ -14,36 +14,43 @@ const TAGS: Record<IncidentTag, { label: string; tone: string }> = {
   SX: { label: 'SX', tone: WORK_TYPE_TONE.SAN_XUAT.tag },
   MAU: { label: 'Mẫu', tone: WORK_TYPE_TONE.MAU.tag },
 };
-const LOOK: Record<WorkIncidentId, { icon: typeof Lightning; iconClass: string; figure: string }> = {
+const LOOK: Record<WorkIncidentId | 'errors', { icon: typeof Lightning; iconClass: string; figure: string }> = {
   urgent: { icon: Lightning, iconClass: 'text-red-800', figure: 'text-red-800' },
   sample: { icon: Flask, iconClass: 'text-violet-700', figure: 'text-violet-800' },
   dispose: { icon: Recycle, iconClass: 'text-amber-800', figure: 'text-amber-900' },
+  errors: { icon: WarningOctagon, iconClass: 'text-red-800', figure: 'text-red-800' },
 };
 const PAGE = 10;
 
 /** Việc phát sinh trên đầu Kế hoạch chụp: mỗi loại một thẻ chỉ số; bấm thẻ mở danh sách mã. Không có việc thì ẩn. */
-export function WorkIncidentStrip({ incidents, canOpenDisposal, onOpenDisposal, onGoToCode }: {
+export function WorkIncidentStrip({ incidents, errors, canOpenDisposal, onOpenDisposal, onGoToCode }: {
   incidents: WorkIncident[];
+  /** Thẻ "Lỗi chưa sửa" cùng hàng; panel là danh sách lỗi. */
+  errors?: { count: number; summary: string[]; panel: ReactNode };
   canOpenDisposal: boolean;
   onOpenDisposal: () => void;
   onGoToCode: (item: IncidentItem) => void;
 }) {
-  const [openId, setOpenId] = useState<WorkIncidentId | null>(null);
+  const [openId, setOpenId] = useState<WorkIncidentId | 'errors' | null>(null);
   const [expanded, setExpanded] = useState(false);
   const shown = incidents.filter((b) => b.items.length > 0);
-  if (shown.length === 0) return null;
+  const cards = [
+    ...shown.map((b) => ({ id: b.id, title: b.title, count: b.items.length, unit: `mã · ${b.frames} khung`, summary: b.summary })),
+    ...(errors ? [{ id: 'errors' as const, title: 'Lỗi chưa sửa', count: errors.count, unit: 'lỗi', summary: errors.summary }] : []),
+  ];
+  if (cards.length === 0) return null;
   const open = shown.find((b) => b.id === openId);
   const action = open ? incidentMoreAction(open, canOpenDisposal) : null;
   const rows = open ? (expanded ? open.items : open.items.slice(0, PAGE)) : [];
 
   return (
     <section aria-label="Việc phát sinh" className="flex flex-col gap-3">
-      <div className={`grid grid-cols-2 gap-2 sm:gap-3 ${shown.length === 3 ? 'lg:grid-cols-3' : ''}`}>
-        {shown.map((b, i) => {
+      <div className={`grid grid-cols-2 gap-2 sm:gap-3 ${cards.length === 3 ? 'lg:grid-cols-3' : cards.length === 4 ? 'lg:grid-cols-4' : ''}`}>
+        {cards.map((b, i) => {
           const active = openId === b.id;
           const { icon: Icon, iconClass, figure } = LOOK[b.id];
           // Số thẻ lẻ: thẻ cuối trên điện thoại chiếm cả hàng.
-          const span = shown.length % 2 === 1 && i === shown.length - 1 ? 'col-span-2 lg:col-span-1' : '';
+          const span = cards.length % 2 === 1 && i === cards.length - 1 ? 'col-span-2 lg:col-span-1' : '';
           return (
             <button
               key={b.id}
@@ -56,7 +63,7 @@ export function WorkIncidentStrip({ incidents, canOpenDisposal, onOpenDisposal, 
             >
               <span className="flex items-center justify-between gap-2">
                 <span className="inline-flex min-w-0 items-center gap-2 text-xs font-medium text-ink-muted">
-                  <Icon size={16} weight={b.id === 'urgent' ? 'fill' : 'regular'} className={`shrink-0 ${iconClass}`} aria-hidden="true" />
+                  <Icon size={16} weight={b.id === 'urgent' || b.id === 'errors' ? 'fill' : 'regular'} className={`shrink-0 ${iconClass}`} aria-hidden="true" />
                   {b.title}
                 </span>
                 <span className="hidden items-center gap-1 text-xs text-ink-muted sm:inline-flex">
@@ -65,8 +72,8 @@ export function WorkIncidentStrip({ incidents, canOpenDisposal, onOpenDisposal, 
                 </span>
               </span>
               <span className="mt-2 flex flex-wrap items-baseline gap-x-1.5">
-                <span className={`text-3xl font-semibold tabular-nums ${figure}`}>{b.items.length}</span>
-                <span className="text-xs text-ink-muted">mã · {b.frames} khung</span>
+                <span className={`text-3xl font-semibold tabular-nums ${figure}`}>{b.count}</span>
+                <span className="text-xs text-ink-muted">{b.unit}</span>
               </span>
               {b.summary.length > 0 && (
                 <span className="mt-2 flex flex-wrap gap-1.5">
@@ -79,6 +86,8 @@ export function WorkIncidentStrip({ incidents, canOpenDisposal, onOpenDisposal, 
           );
         })}
       </div>
+
+      {openId === 'errors' && errors?.panel}
 
       {open && (
         <div className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
