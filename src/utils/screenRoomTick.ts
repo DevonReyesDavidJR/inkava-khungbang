@@ -67,6 +67,22 @@ export function normalizeStyleKey(styleCode: string): string {
   return styleCode.trim().normalize('NFC').toUpperCase();
 }
 
+/**
+ * Mã hàng (theo công nghệ) có hơn một mã khung, vd. mỗi size một mã: dòng tô xanh không cho biết chắc mã khung nào đã chụp,
+ * nên không tự tích theo file mà tích trên app. Tính cả phiếu đã xong trong 30 ngày (khoảng ngày của việc tự tích), để phiếu mở
+ * cuối cùng không bị tự đóng.
+ */
+export function multiFrameKeys(requests: PrepRequest[]): (r: PrepRequest) => boolean {
+  const key = (r: PrepRequest) => `${normalizeStyleKey(r.styleCode)}|${getMachineTechnology(r.machine)}`;
+  const codes = new Map<string, Set<string>>();
+  const recentFrom = addIsoDays(TODAY, -30);
+  for (const r of requests) {
+    if (r.orderCancelled || (r.status === 'DA_XONG' && r.neededDate < recentFrom)) continue;
+    codes.set(key(r), (codes.get(key(r)) ?? new Set()).add(r.groupSize.trim().toUpperCase()));
+  }
+  return (r) => (codes.get(key(r))?.size ?? 0) > 1;
+}
+
 export function isDamagedFrameText(text?: string): boolean {
   if (!text) return false;
   return /hỏng|rách|tụt|vỡ|hư|\bng\b/i.test(text);
@@ -84,7 +100,6 @@ interface ShotEntry {
   tokens: string[];
   tech: string;
   date: string;
-  groupText: string;
   row: ScreenRoomPlanRow;
 }
 
@@ -96,7 +111,6 @@ export function getShotEntries(rows: ScreenRoomPlanRow[], cutoffIso: string): Sh
       tokens: row.ref.split(/[+,/]|\s+_\s+/).map((part) => normalizeStyleKey(part)).filter((part) => part.length >= 3),
       tech: row.technology ? getMachineTechnology(row.technology) : '',
       date: row.date,
-      groupText: normalizeStyleKey(`${row.groupSize} ${row.detail}`),
       row,
     }));
 }
@@ -227,10 +241,12 @@ export function getPlannedRequestProgress(
   const entries = getShotEntries(rows, cutoffIso);
   const rowsByRef = new Map<string, ScreenRoomPlanRow[]>();
   for (const row of rows) rowsByRef.set(refKey(row.ref), [...(rowsByRef.get(refKey(row.ref)) ?? []), row]);
-  return new Map(mapKhungCanChupToPrepRequests(resp).pendingRequests.map((incoming) => {
+  const incomingReqs = mapKhungCanChupToPrepRequests(resp).pendingRequests;
+  const needsAppTick = multiFrameKeys([...incomingReqs, ...requests]);
+  return new Map(incomingReqs.map((incoming) => {
     const previous = existing.get(incoming.id);
     const req = previous ? mergeKehoachRequestProgress(incoming, previous) : incoming;
-    if (req.status === 'DA_XONG' || req.screenTickManual || isDamagedOrReplacementRequest(req) || !entries.length) return [req.id, req];
+    if (req.status === 'DA_XONG' || req.screenTickManual || isDamagedOrReplacementRequest(req) || !entries.length || needsAppTick(req)) return [req.id, req];
     const byColor = tickRequestByScreenColors(req, rowsByRef, cutoffIso, '');
     return [req.id, byColor ? byColor.req : completeRequestByShot(req, entries, cutoffIso, '') ?? req];
   }));

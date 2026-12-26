@@ -665,4 +665,62 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(s.shotFrames, 4);
 }
 
+// Chung bộ khung: chỉ khi trùng mã khung. Size khác, PO khác thì không đóng thay nhau.
+{
+  const { sharesFrameSet } = await import('../src/utils/frameSet');
+  const r = (styleCode: string, groupSize: string, o: Record<string, unknown> = {}) => ({ styleCode, groupSize, machine: 'MTĐ (MTD5)', ...o }) as any;
+  const S = r('VTS001', '710M_G2_SIZE S');
+  assert.equal(sharesFrameSet(S, r('VTS001', '710M_G2_SIZE M')), false);
+  assert.equal(sharesFrameSet(S, r('VTS001', '77M_G2_SIZE S')), false);
+  assert.equal(sharesFrameSet(S, r('TS201', '710M_G2_SIZE S')), true);
+  assert.equal(sharesFrameSet(S, r('VTS001', '710M_G2_SIZE S', { machine: 'Bàn' })), false);
+  assert.equal(sharesFrameSet(S, r('TS201', '710M_G2_SIZE M', { note: 'Lịch · Chung khung: VTS001' })), false);
+  assert.equal(sharesFrameSet(r('VTS001', 'Không có mã khung'), r('VTS001', 'Không có mã khung')), true);
+  assert.equal(sharesFrameSet(S, r('VTS001', 'Không có mã khung')), false);
+}
+
+// Mã hàng có nhiều mã khung: file Phòng Bảng không tự tích, phải tích size trên app. Một mã khung thì vẫn tự tích.
+{
+  const tick = await import('../src/utils/screenRoomTick');
+  const { TODAY, addIsoDays } = await import('../src/data/seedData');
+  const day = addIsoDays(TODAY, 2);
+  const frame = (size: string) => item({
+    machineType: 'mtd', machineLabel: 'MTĐ', khung: `710M_G2_SIZE ${size}`, firstNeeded: day, sizes: [size], nhomSize: [size],
+    prints: [{ printId: 9496, print: 'NHAN CARE', ref: 'VTS001', season: 'S2', soKhung: 1, khungChiTiet: [row({})] }],
+    jobs: [job({ jobId: size, day, ref: 'VTS001', season: 'S2', machine: 'MTD5', machineType: 'mtd', model: `Black · ${size}`, printId: 9496, sizes: [size], nhomSize: [size] })],
+  });
+  const done = (sizes: string[], groupSize: string, color: string) => {
+    const resp = { ...base, from: TODAY, to: addIsoDays(TODAY, 13), today: TODAY, items: sizes.map(frame) } as any;
+    const green = { sheet: 'NANG-LUC-CHUP-BANG', ref: 'VTS001', customer: '', technology: 'MTĐ', color, groupSize, detail: '', frames: '6', date: TODAY, neededDate: '', shotDate: TODAY, shotCompleted: true };
+    const progress = [...tick.getPlannedRequestProgress(resp, [], [green] as any, addIsoDays(TODAY, -60)).values()];
+    assert.equal(progress.length, sizes.length);
+    return progress.filter((r) => r.status === 'DA_XONG' || r.completedFrameIndices?.length).length;
+  };
+  for (const color of ['Black', '']) {
+    for (const groupSize of ['S + L', 'S-2XL', '']) assert.equal(done(['S', 'M', 'L', 'XL', '2XL'], groupSize, color), 0);
+    assert.equal(done(['S'], '', color), 1);
+  }
+  // Còn một phiếu mở, các size kia đã xong: vẫn là mã nhiều mã khung.
+  const isMulti = tick.multiFrameKeys([
+    { styleCode: 'VTS001', machine: 'MTĐ (MTD5)', groupSize: '710M_G2_SIZE S', status: 'DA_XONG' },
+    { styleCode: 'VTS001', machine: 'MTĐ (MTD3)', groupSize: '710M_G2_SIZE M', status: 'DA_XEP' },
+    { styleCode: 'TS201', machine: 'MTĐ', groupSize: '79M_G2_SIZE S', status: 'DA_XEP' },
+  ] as any);
+  assert.equal(isMulti({ styleCode: 'VTS001', machine: 'MTĐ' } as any), true);
+  assert.equal(isMulti({ styleCode: 'TS201', machine: 'MTĐ' } as any), false);
+  // Mã khung của đợt đã xong từ lâu không tính.
+  const old = { styleCode: 'TS201', machine: 'MTĐ', groupSize: '72M_G2_SIZE S', status: 'DA_XONG', neededDate: addIsoDays(TODAY, -60) };
+  const now = { ...old, groupSize: '79M_G2_SIZE S', status: 'DA_XEP', neededDate: TODAY };
+  assert.equal(tick.multiFrameKeys([old, now] as any)(now as any), false);
+}
+
+// Ô tích theo size: đủ, một phần, chưa có.
+{
+  const { sizeTickState } = await import('../src/utils/scheduleGrouping');
+  assert.equal(sizeTickState(['a', 'b'], { a: true, b: true }), 'all');
+  assert.equal(sizeTickState(['a', 'b'], { a: true, b: false, c: true }), 'some');
+  assert.equal(sizeTickState(['a', 'b'], {}), 'none');
+  assert.equal(sizeTickState([], {}), 'none');
+}
+
 console.log('check-kehoach: OK');

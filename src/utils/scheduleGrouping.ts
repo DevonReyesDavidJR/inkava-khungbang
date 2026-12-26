@@ -290,6 +290,12 @@ export function groupRequestsByStyle(items: PrepRequest[], includeShift = false)
   });
 }
 
+/** Trạng thái ô tích của một size theo các khung thuộc size đó. */
+export function sizeTickState(keys: string[], checked: Record<string, boolean>): 'all' | 'some' | 'none' {
+  const ticked = keys.filter((k) => checked[k]).length;
+  return ticked === 0 ? 'none' : ticked === keys.length ? 'all' : 'some';
+}
+
 export function getItemizedFrames(req: PrepRequest): string[] {
   const groups = getFramesByGroupSize(req);
   if (groups.length === 1) {

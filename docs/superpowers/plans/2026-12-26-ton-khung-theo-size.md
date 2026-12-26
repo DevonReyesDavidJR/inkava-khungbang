@@ -42,7 +42,7 @@
   - `sameStyleAndTech(a: PrepRequest, b: PrepRequest): boolean`
   - `sharesFrameSet(a: PrepRequest, b: PrepRequest): boolean`
 
-- [ ] **Step 1: Viết kiểm tra, thêm trước dòng `console.log` cuối file**
+- [x] **Step 1: Viết kiểm tra, thêm trước dòng `console.log` cuối file**
 
 ```ts
 // Chung bộ khung: chỉ khi trùng mã khung. Size khác, PO khác thì không đóng thay nhau.
@@ -60,15 +60,15 @@
 }
 ```
 
-- [ ] **Step 2: Chạy `npm run check`.** Expected: FAIL, không tìm thấy `../src/utils/frameSet`.
-- [ ] **Step 3: Viết `src/utils/frameSet.ts`.** Thứ tự xét trong `sharesFrameSet`:
+- [x] **Step 2: Chạy `npm run check`.** Expected: FAIL, không tìm thấy `../src/utils/frameSet`.
+- [x] **Step 3: Viết `src/utils/frameSet.ts`.** Thứ tự xét trong `sharesFrameSet`:
   1. Khác công nghệ: `false`.
   2. Cả hai có mã khung: `true` khi trùng `groupSize` (bỏ khoảng trắng đầu cuối, viết hoa). Mã dạng `GS<số>` thì phải cùng mã hàng nữa.
   3. Cả hai không có mã khung: `true` khi cùng mã hàng.
   4. Còn lại: chỉ xét ghi chú "CHUNG KHUNG:" như code cũ.
-- [ ] **Step 4: Sửa store.** Import ba hàm. Ở chỗ `hasActiveDamage`, dùng `sharesFrameSet(d, r) || sameStyleAndTech(d, r)` để báo hỏng vẫn chặn rộng như cũ.
-- [ ] **Step 5: Chạy `node node_modules/typescript/bin/tsc --noEmit && npm run check`.** Expected: không lỗi, `check-kehoach: OK`, server 7/7.
-- [ ] **Step 6: Commit** "Tích khung: chỉ đóng thay phiếu trùng mã khung".
+- [x] **Step 4: Sửa store.** Import ba hàm. Ở chỗ `hasActiveDamage`, dùng `sharesFrameSet(d, r) || sameStyleAndTech(d, r)` để báo hỏng vẫn chặn rộng như cũ.
+- [x] **Step 5: Chạy `node node_modules/typescript/bin/tsc --noEmit && npm run check`.** Expected: không lỗi, `check-kehoach: OK`, server 7/7.
+- [x] **Step 6: Commit** "Tích khung: chỉ đóng thay phiếu trùng mã khung".
 
 ---
 
@@ -83,13 +83,13 @@ File Phòng Bảng sẽ bị bỏ, nên không viết phần đọc size từ fi
 **Interfaces:**
 - Produces: `multiFrameKeys(requests: PrepRequest[]): (r: PrepRequest) => boolean` trong `screenRoomTick.ts`: mã hàng + công nghệ của phiếu có hơn một mã khung, tính trên các phiếu chưa hủy, kể cả phiếu đã xong.
 
-- [ ] **Step 1: Viết kiểm tra** dùng `getPlannedRequestProgress`, mỗi ca chạy với dòng xanh có ghi màu và không ghi màu:
+- [x] **Step 1: Viết kiểm tra** dùng `getPlannedRequestProgress`, mỗi ca chạy với dòng xanh có ghi màu và không ghi màu:
   - Một mã hàng có 5 mã khung `710M_G2_SIZE S…2XL`, dòng xanh ghi `S + L`, `S-2XL` hoặc trống: 0 phiếu `DA_XONG`, không khung nào được tích.
   - Một mã hàng có một mã khung, dòng xanh trống size: 1 phiếu `DA_XONG`.
-- [ ] **Step 2: Chạy `npm run check`.** Expected: FAIL ở ca 5 mã khung, vì hiện cả 5 phiếu tự xong.
-- [ ] **Step 3: Viết `multiFrameKeys`** và bỏ qua các phiếu đó trong `getPlannedRequestProgress` và `applyMatches`. Trong `applyDemandChecks`, bỏ qua lệnh có hơn một `groupSizes`.
-- [ ] **Step 4: Chạy lại lệnh ở Task 1 Step 5.** Expected: như Task 1. Các khối kiểm tra cũ về tô xanh vẫn qua.
-- [ ] **Step 5: Commit** "Mã nhiều mã khung: chỉ xác nhận trên app, không tự tích theo file".
+- [x] **Step 2: Chạy `npm run check`.** Expected: FAIL ở ca 5 mã khung, vì hiện cả 5 phiếu tự xong.
+- [x] **Step 3: Viết `multiFrameKeys`** và bỏ qua các phiếu đó trong `getPlannedRequestProgress` và `applyMatches`. Trong `applyDemandChecks`, bỏ qua lệnh có hơn một `groupSizes`.
+- [x] **Step 4: Chạy lại lệnh ở Task 1 Step 5.** Expected: như Task 1. Các khối kiểm tra cũ về tô xanh vẫn qua.
+- [x] **Step 5: Commit** "Mã nhiều mã khung: chỉ xác nhận trên app, không tự tích theo file".
 
 ---
 
@@ -181,17 +181,17 @@ Tích size đã chụp:  [x] S 6/6   [ ] M 0/6   [x] L 6/6   [ ] XL 0/6   [ ] 2X
 **Interfaces:**
 - Produces: `sizeTickState(keys: string[], checked: Record<string, boolean>): 'all' | 'some' | 'none'` trong `scheduleGrouping.ts`. Danh sách rỗng là `'none'`.
 
-- [ ] **Step 1: Viết kiểm tra `sizeTickState`:** đủ 6/6 ra `all`, 2/6 ra `some`, 0/6 ra `none`, rỗng ra `none`.
-- [ ] **Step 2: Chạy `npm run check`.** Expected: FAIL, `sizeTickState is not a function`.
-- [ ] **Step 3: Viết hàm và chạy lại.** Expected: `check-kehoach: OK`.
-- [ ] **Step 4: Đổi hàng nút size thành ô tích.**
+- [x] **Step 1: Viết kiểm tra `sizeTickState`:** đủ 6/6 ra `all`, 2/6 ra `some`, 0/6 ra `none`, rỗng ra `none`.
+- [x] **Step 2: Chạy `npm run check`.** Expected: FAIL, `sizeTickState is not a function`.
+- [x] **Step 3: Viết hàm và chạy lại.** Expected: `check-kehoach: OK`.
+- [x] **Step 4: Đổi hàng nút size thành ô tích.**
   - Mỗi ô là `button role="checkbox"`, `aria-checked` là `true`, `false` hoặc `mixed`. Biểu tượng `CheckSquare`, `Square`, `MinusSquare` của bộ đang dùng. Cao tối thiểu 44 px trên điện thoại.
   - Bấm khi đang `all` thì bỏ tích cả size; còn lại thì tích cả size. Khung của phiếu `DA_XONG` không đổi khi bấm, sửa phiếu đã xong vẫn làm từng khung như cũ.
   - Hộp luôn hiện khung của mọi size, bỏ `selectedConfirmSize`. Mở từ nút của một size thì cuộn tới phần size đó.
-- [ ] **Step 5: Nút xác nhận.** Khi có size đủ khung và không size nào tích dở: nút chính là `Xác nhận size S, L (12 khung)`, gọi `markRequestDone` cho đúng các phiếu đủ khung, phiếu khác để nguyên. Có size tích dở thì dùng `Xác nhận tạm` như hiện nay, vốn đã đóng size đủ và lưu dở size còn lại. Đủ mọi size thì giữ nhãn cũ.
-- [ ] **Step 6: Sửa dòng "Cùng mã/bộ khung chỉ cần xác nhận 1 lần".** Đếm `sharedOthers` bằng `sharesFrameSet` (Task 1). Không còn phiếu nào chung mã khung thì ẩn dòng.
-- [ ] **Step 7: Chạy lệnh ở Task 1 Step 5, thêm `npx vite build`.** Expected: không lỗi.
-- [ ] **Step 8: Commit** "Hộp xác nhận: ô tích theo size".
+- [x] **Step 5: Nút xác nhận.** Khi có size đủ khung và không size nào tích dở: nút chính là `Xác nhận size S, L (12 khung)`, gọi `markRequestDone` cho đúng các phiếu đủ khung, phiếu khác để nguyên. Có size tích dở thì dùng `Xác nhận tạm` như hiện nay, vốn đã đóng size đủ và lưu dở size còn lại. Đủ mọi size thì giữ nhãn cũ.
+- [x] **Step 6: Sửa dòng "Cùng mã/bộ khung chỉ cần xác nhận 1 lần".** Đếm `sharedOthers` bằng `sharesFrameSet` (Task 1). Không còn phiếu nào chung mã khung thì ẩn dòng.
+- [x] **Step 7: Chạy lệnh ở Task 1 Step 5, thêm `npx vite build`.** Expected: không lỗi.
+- [x] **Step 8: Commit** "Hộp xác nhận: ô tích theo size".
 
 ---
 

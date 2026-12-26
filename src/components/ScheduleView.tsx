@@ -13,6 +13,7 @@ import {
   ListChecks,
   X,
   CheckSquare,
+  MinusSquare,
   Square,
   PauseCircle,
   WarningCircle,
@@ -41,11 +42,13 @@ import { getPermissions } from '../auth/permissions';
 import { useFocusTrap } from '../motion/motionTokens';
 import { getPrepPriority } from '../utils/prepSchedule';
 import { stampIsoDate } from '../utils/demandScope';
+import { sharesFrameSet } from '../utils/frameSet';
 import {
   getFramesByGroupSize,
   getItemizedFrames,
   getRepresentativeSharedRequest,
   groupRequestsByStyle,
+  sizeTickState,
   type StyleRequestGroup,
 } from '../utils/scheduleGrouping';
 import { extractChecklistFromKhungResponse, fetchKhungByRef, findKehoachAssignmentsForStyle, formatKehoachSizeSummary, getFrameApprovalVersion, getKehoachPlannedMachineLabel, getKehoachTechnology, isRequestListedOnDay, kehoachRequestDays, sortSizesNaturally } from '../services/kehoachApi';
@@ -174,7 +177,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const [alertMsg, setAlertMsg] = useState<{ type: 'error' | 'warning' | 'success'; text: string } | null>(null);
   const [expandedReqIds, setExpandedReqIds] = useState<Record<string, boolean>>({});
   const [confirmingGroup, setConfirmingGroup] = useState<StyleRequestGroup | null>(null);
-  const [selectedConfirmSize, setSelectedConfirmSize] = useState<string>('ALL');
+  // Mã khung của size vừa bấm ở danh sách: hộp duyệt mở ra thì cuộn tới phần size đó.
+  const [confirmStartSize, setConfirmStartSize] = useState<string | null>(null);
   const [enrichingChecklist, setEnrichingChecklist] = useState(false);
   const [mergedPrintLabel, setMergedPrintLabel] = useState<string | null>(null);
   const [frameList, setFrameList] = useState<{ group?: StyleRequestGroup; ref: string } | null>(null);
@@ -191,6 +195,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     setEnrichingChecklist(false);
   }, []);
   useFocusTrap(Boolean(confirmingGroup), confirmModalRef, closeApproval);
+  useEffect(() => {
+    if (!confirmStartSize) return;
+    [...(confirmModalRef.current?.querySelectorAll<HTMLElement>('[data-frame-code]') ?? [])]
+      .find((el) => el.dataset.frameCode === confirmStartSize)?.scrollIntoView({ block: 'start' });
+    setConfirmStartSize(null);
+  }, [confirmStartSize]);
   const closeFrameList = useCallback(() => setFrameList(null), []);
   const searchedAssignments = useMemo(() => findKehoachAssignmentsForStyle(kehoachAssignments, search), [kehoachAssignments, search]);
   const frameListGroup = frameList?.group;
@@ -416,18 +426,17 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     label: string;
     /** Tiêu đề nhóm (mã khung · màu · hình in) để chia mục trong hộp duyệt. */
     section?: string;
+    /** Mã khung của size chứa khung này (chỉ có khi nhóm chia theo size). */
+    frameCode?: string;
   }
 
   // Approval happens on the system; API only pulls data, never blocks approval of loaded requests.
   const approvalUnavailable = (req: PrepRequest) => req.framesCount <= 0;
 
-  const buildGroupModalItems = (group: StyleRequestGroup, sizeFilter = 'ALL'): ModalFrameItem[] => {
+  const buildGroupModalItems = (group: StyleRequestGroup): ModalFrameItem[] => {
     const items: ModalFrameItem[] = [];
     if (group.sizeVariants.length > 1) {
-      const targetVariants = sizeFilter === 'ALL'
-        ? group.sizeVariants
-        : group.sizeVariants.filter((v) => v.frameCode === sizeFilter);
-      for (const variant of targetVariants) {
+      for (const variant of group.sizeVariants) {
         const activeReqs = variant.requests.filter((req) => !req.orderCancelled && !approvalUnavailable(req));
         if (!activeReqs.length) continue;
         const rep = getRepresentativeSharedRequest(activeReqs);
@@ -440,6 +449,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               reqStatus: rep.status,
               globalIndex: frame.globalIndex,
               label: frame.label,
+              frameCode: variant.frameCode,
               section: sg.label === rep.groupSize ? variant.sizeTag : `${variant.sizeTag} · ${sg.label.slice(rep.groupSize.length + 3)}`,
             });
           }
@@ -470,15 +480,9 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     return items;
   };
 
-  const openConfirmGroupModal = (group: StyleRequestGroup, initialSize = 'ALL') => {
-    const defaultSize =
-      initialSize !== 'ALL'
-        ? initialSize
-        : group.sizeVariants.length > 1
-          ? (group.sizeVariants.find((v) => v.doneFrames < v.totalFrames)?.frameCode ?? group.sizeVariants[0].frameCode)
-          : 'ALL';
-    setSelectedConfirmSize(defaultSize);
-    const items = buildGroupModalItems(group, 'ALL');
+  const openConfirmGroupModal = (group: StyleRequestGroup, startSize?: string) => {
+    setConfirmStartSize(startSize ?? null);
+    const items = buildGroupModalItems(group);
     setConfirmingGroup(group);
     const initialChecked: Record<string, boolean> = {};
     for (const req of group.requests) {
@@ -545,14 +549,10 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     }
   };
 
-  const modalAllItems = confirmingGroup ? buildGroupModalItems(confirmingGroup, selectedConfirmSize) : [];
+  const modalAllItems = confirmingGroup ? buildGroupModalItems(confirmingGroup) : [];
   const totalConfirmFrames = modalAllItems.length;
   const checkedCount = modalAllItems.filter((it) => Boolean(checkedFrames[it.key])).length;
-  const scopedConfirmRequests = confirmingGroup
-    ? confirmingGroup.sizeVariants.length > 1 && selectedConfirmSize !== 'ALL'
-      ? confirmingGroup.sizeVariants.find((v) => v.frameCode === selectedConfirmSize)?.requests ?? []
-      : confirmingGroup.requests
-    : [];
+  const scopedConfirmRequests = confirmingGroup?.requests ?? [];
   const missingChecklists = scopedConfirmRequests.filter((req) =>
     !req.orderCancelled && req.status !== 'DA_XONG' && approvalUnavailable(req));
   const editableRequests = scopedConfirmRequests.filter((req) =>
@@ -575,6 +575,27 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   ).size;
   const canSavePartial = editableRequests.length > 0 && (checkedCount > 0 ||
     editableRequests.some((req) => (req.completedFrameIndices?.length ?? 0) > 0));
+
+  // Nhóm chia theo size: xác nhận riêng các size đã tích đủ khung, size chưa tích để nguyên. Có size tích dở thì dùng "Xác nhận tạm".
+  const sizeVariants = confirmingGroup && confirmingGroup.sizeVariants.length > 1 ? confirmingGroup.sizeVariants : [];
+  const tickStateOf = (req: PrepRequest) => sizeTickState(actualSourceItems(req).map((it) => it.key), checkedFrames);
+  const fullSizeRequests = sizeVariants.length ? editableRequests.filter((req) => tickStateOf(req) === 'all') : [];
+  const canConfirmSizes = !allFramesChecked && fullSizeRequests.length > 0 && editableRequests.every((req) =>
+    tickStateOf(req) === 'all' || (tickStateOf(req) === 'none' && !req.completedFrameIndices?.length));
+  const fullSizeIds = new Set(fullSizeRequests.map((req) => req.id));
+  const fullSizeTags = sizeVariants.filter((v) => v.requests.some((req) => fullSizeIds.has(req.id))).map((v) => v.sizeTag);
+  const openSizeTags = sizeVariants.filter((v) => v.requests.some((req) => req.status !== 'DA_XONG' && !fullSizeIds.has(req.id))).map((v) => v.sizeTag);
+  const fullSizeFrames = new Set(fullSizeRequests.flatMap((req) => actualSourceItems(req).map((it) => it.key))).size;
+  const canFinish = editableRequests.length > 0 && (allFramesChecked || canConfirmSizes);
+
+  // Tích hoặc bỏ tích hết khung của một size. Phiếu đã xong không đổi ở đây, muốn sửa thì bỏ tích từng khung.
+  const toggleSizeFrames = (frameCode: string) => {
+    const keys = modalAllItems.filter((it) => it.frameCode === frameCode && it.reqStatus !== 'DA_XONG').map((it) => it.key);
+    setCheckedFrames((prev) => {
+      const tick = sizeTickState(keys, prev) !== 'all';
+      return { ...prev, ...Object.fromEntries(keys.map((k) => [k, tick])) };
+    });
+  };
 
   const toggleAllModalFrames = () => {
     setCheckedFrames((prev) => {
@@ -677,8 +698,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   };
 
   const handleConfirmComplete = () => {
-    if (!confirmingGroup || !allFramesChecked || !editableRequests.length || !checkCurrentApproval()) return;
-    for (const req of editableRequests) {
+    if (!confirmingGroup || !canFinish || !checkCurrentApproval()) return;
+    for (const req of allFramesChecked ? editableRequests : fullSizeRequests) {
       markRequestDone(req.id, getFrameApprovalVersion(req));
     }
     const label = confirmingGroup.styleCodes.length > 1
@@ -686,7 +707,9 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       : `mã ${confirmingGroup.styleCode}`;
     setAlertMsg({
       type: 'success',
-      text: `Đã xác nhận hoàn tất đủ ${totalConfirmFrames}/${totalConfirmFrames} khung cho ${label}.`,
+      text: allFramesChecked
+        ? `Đã xác nhận hoàn tất đủ ${totalConfirmFrames}/${totalConfirmFrames} khung cho ${label}.`
+        : `Đã xác nhận size ${fullSizeTags.join(', ')} (${fullSizeFrames} khung) cho ${label}. Còn size ${openSizeTags.join(', ')} chưa chụp.`,
     });
     closeApproval();
   };
@@ -1880,7 +1903,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
             ref={confirmModalRef}
             className="ink-modal-in flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-ink-border bg-white shadow-2xl sm:rounded-2xl"
           >
-            <div className="flex max-h-[38dvh] items-start justify-between gap-2 overflow-y-auto border-b border-ink-border bg-white px-4 py-3.5 sm:px-5 sm:py-4">
+            <div className="flex max-h-[28dvh] sm:max-h-[38dvh] shrink-0 items-start justify-between gap-2 overflow-y-auto border-b border-ink-border bg-white px-4 py-3.5 sm:px-5 sm:py-4">
               <div className="min-w-0">
                 <h2 id="confirm-frames-title" className="flex flex-wrap items-center gap-2 text-lg font-semibold text-ink-charcoal">
                   <FeatureIcon name="inspection" size="section" />
@@ -1909,17 +1932,13 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 )}
                 {confirmingGroup.type !== 'AD_HOC' && (() => {
                   const groupReqIds = new Set(confirmingGroup.requests.map((r) => r.id));
-                  const styleKey = confirmingGroup.styleCode.trim().toUpperCase();
                   const sharedOthers = syncedRequests.filter(
                     (r) =>
                       !groupReqIds.has(r.id) &&
                       r.status !== 'DA_XONG' &&
                       !r.orderCancelled &&
                       r.type !== 'AD_HOC' &&
-                      getMachineTechnology(r.machine) === confirmingGroup.machineTech &&
-                      (r.styleCode.trim().toUpperCase() === styleKey ||
-                        (confirmingGroup.sharedFrameCode && r.groupSize.trim().toUpperCase() === confirmingGroup.sharedFrameCode.toUpperCase()) ||
-                        (r.note ?? '').toUpperCase().includes(styleKey))
+                      confirmingGroup.requests.some((own) => sharesFrameSet(own, r))
                   ).length;
                   const hasMultipleStyles = confirmingGroup.styleCodes.length > 1;
                   const hasSharedNote = confirmingGroup.requests.some((r) => (r.note ?? '').includes('Chung khung:'));
@@ -1985,43 +2004,40 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               </button>
             </div>
 
-            {confirmingGroup.sizeVariants.length > 1 && (
-              <div className="flex flex-wrap items-center gap-1.5 border-b border-ink-border bg-amber-50/50 px-4 py-2 text-xs">
-                <span className="font-semibold text-amber-950">Chọn size cần duyệt:</span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedConfirmSize('ALL')}
-                  className={`rounded-lg px-2 py-1 tabular-nums text-xs font-medium transition-colors ${
-                    selectedConfirmSize === 'ALL'
-                      ? 'bg-ink-accent text-white'
-                      : 'border border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
-                  }`}
-                >
-                  Tất cả ({confirmingGroup.sizeVariants.length} size)
-                </button>
-                {confirmingGroup.sizeVariants.map((v) => {
-                  const vDone = v.doneFrames >= v.totalFrames && v.totalFrames > 0;
-                  const active = selectedConfirmSize === v.frameCode;
+            {sizeVariants.length > 0 && (
+              <div role="group" aria-label="Tích size đã chụp" className="flex flex-wrap items-center gap-1.5 border-b border-ink-border bg-ink-paper px-4 py-2 text-xs">
+                <span className="mr-1 font-medium text-ink-charcoal">Tích size đã chụp:</span>
+                {sizeVariants.map((v) => {
+                  const items = modalAllItems.filter((it) => it.frameCode === v.frameCode);
+                  const state = sizeTickState(items.map((it) => it.key), checkedFrames);
+                  const Icon = state === 'all' ? CheckSquare : state === 'some' ? MinusSquare : Square;
                   return (
                     <button
                       key={v.frameCode}
                       type="button"
-                      onClick={() => setSelectedConfirmSize(v.frameCode)}
-                      className={`rounded-lg px-2 py-1 tabular-nums text-xs font-medium transition-colors ${
-                        active
-                          ? 'bg-ink-accent text-white'
-                          : vDone
-                            ? 'bg-emerald-100 text-emerald-900'
-                            : 'border border-amber-300 bg-white text-amber-950 hover:bg-amber-100'
+                      role="checkbox"
+                      aria-checked={state === 'all' ? true : state === 'some' ? 'mixed' : false}
+                      disabled={!canConfirmFrames || !items.some((it) => it.reqStatus !== 'DA_XONG')}
+                      onClick={() => toggleSizeFrames(v.frameCode)}
+                      className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-2.5 text-sm font-medium tabular-nums transition-colors disabled:cursor-default disabled:opacity-70 sm:min-h-9 ${
+                        state === 'all'
+                          ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
+                          : state === 'some'
+                            ? 'border-amber-300 bg-amber-50 text-amber-950'
+                            : 'border-ink-border bg-white text-ink-charcoal enabled:hover:bg-ink-well'
                       }`}
                     >
-                      {vDone ? <StatusTile status="done" className="mr-1" /> : null}{v.sizeTag} ({v.doneFrames}/{v.totalFrames})
+                      <Icon size={18} weight={state === 'none' ? 'regular' : 'fill'} className="shrink-0" aria-hidden="true" />
+                      {v.sizeTag}
+                      <span className="text-xs font-normal">{items.filter((it) => checkedFrames[it.key]).length}/{items.length}</span>
                     </button>
                   );
                 })}
               </div>
             )}
 
+            {/* Điện thoại: cả phần giữa cuộn để nút xác nhận luôn thấy. Màn hình lớn: chỉ danh sách khung cuộn. */}
+            <div className="min-h-0 flex-1 overflow-y-auto sm:flex sm:flex-col sm:overflow-hidden">
             {confirmingGroup.type !== 'AD_HOC' && (
               <div className="flex flex-col gap-1 border-b border-ink-border px-4 py-2">
                 {Array.from(new Set(confirmingGroup.styleCodes.map((c) => c.trim()).filter(Boolean))).map((code) => (
@@ -2060,7 +2076,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 API chưa xác nhận lịch máy hoặc chưa có chi tiết khớp số khung cho {missingChecklists.map((req) => req.groupSize).join(', ')}.
               </p>
             )}
-            <div className="min-h-0 divide-y divide-ink-border overflow-y-auto">
+            <div className="min-h-0 divide-y divide-ink-border sm:overflow-y-auto">
               {modalAllItems.map((item, localIdx) => {
                 const isChecked = Boolean(checkedFrames[item.key]);
                 const isDoneItem = item.reqStatus === 'DA_XONG';
@@ -2071,7 +2087,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 return (
                   <React.Fragment key={item.key}>
                   {showSection && (
-                    <div className="sticky top-0 z-10 flex items-baseline justify-between gap-2 bg-ink-accent-soft px-4 py-1.5 text-xs font-medium text-ink-accent">
+                    <div data-frame-code={item.frameCode} className="sticky top-0 z-10 flex items-baseline justify-between gap-2 bg-ink-accent-soft px-4 py-1.5 text-xs font-medium text-ink-accent">
                       <span className="min-w-0 break-words">{item.section}</span>
                       <span className="shrink-0 tabular-nums">
                         {sectionItems.filter((it) => checkedFrames[it.key]).length}/{sectionItems.length} khung
@@ -2121,7 +2137,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               })}
             </div>
 
-            {!allFramesChecked && editableRequests.length > 0 && (
+            {!allFramesChecked && !canConfirmSizes && editableRequests.length > 0 && (
               <div className="border-t border-ink-border bg-amber-50/40 px-4 py-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <label htmlFor="partial-pause-note" className="text-xs font-medium text-ink-charcoal">
@@ -2156,7 +2172,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               const liveReqs = scopedConfirmRequests
                 .map((r) => requests.find((x) => x.id === r.id) ?? r)
                 .filter((r) => !r.orderCancelled);
-              const target = liveReqs[0];
+              const target = liveReqs.find((r) => r.status !== 'DA_XONG') ?? liveReqs[0];
               const extras = liveReqs.flatMap((r) => (r.extraShotFrames ?? []).map((f) => ({ ...f, reqId: r.id })));
               const dropped = [...new Set(liveReqs.flatMap((r) => r.droppedShotKeys ?? []))];
               if (!target || (!canConfirmFrames && extras.length === 0 && dropped.length === 0)) return null;
@@ -2216,7 +2232,9 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               );
             })()}
 
-            <div className="grid grid-cols-2 gap-2 border-t border-ink-border bg-ink-paper px-4 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:flex sm:flex-wrap sm:items-center sm:justify-end">
+            </div>
+
+            <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-ink-border bg-ink-paper px-4 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:flex sm:flex-wrap sm:items-center sm:justify-end">
               <button
                 type="button"
                 onClick={closeApproval}
@@ -2233,7 +2251,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                   Lưu sửa duyệt ({editedDoneRequests.length} bộ)
                 </button>
               )}
-              {!allFramesChecked && editableRequests.length > 0 && (
+              {!allFramesChecked && !canConfirmSizes && editableRequests.length > 0 && (
                 <>
                   <button
                     type="button"
@@ -2258,12 +2276,14 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               )}
               <button
                 type="button"
-                disabled={!allFramesChecked || !editableRequests.length}
+                disabled={!canFinish}
                 onClick={handleConfirmComplete}
                 className="col-span-2 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-ink-accent px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-ink-accent-hover disabled:bg-slate-300 disabled:text-slate-500 sm:col-span-1"
               >
                 <CheckCircle size={16} weight="fill" aria-hidden="true" />
-                Xác nhận đã xong ({checkedCount}/{totalConfirmFrames})
+                {canConfirmSizes
+                  ? `Xác nhận size ${fullSizeTags.join(', ')} (${fullSizeFrames} khung)`
+                  : `Xác nhận đã xong (${checkedCount}/${totalConfirmFrames})`}
               </button>
             </div>
           </div>
