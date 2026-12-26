@@ -18,6 +18,7 @@ import {
   RegisterFrameStatus,
   VerifiedFrameRecord,
   ErrorReport,
+  SupportRequest,
   ExtraShotConfirm,
   OffPlanNote,
 } from '../types/khungban';
@@ -70,11 +71,12 @@ import { isNoFrameCodeRequest, sameStyleAndTech, sharesFrameSet } from '../utils
 import { completeRequestByShot, confirmExtraShot as confirmExtraShotRecord, EXTRA_SHOT_CONFIRMER, type ShotNotInPlan, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, multiFrameKeys, normalizeStyleKey, tickRequestByScreenColors } from '../utils/screenRoomTick';
 import { getPermissions } from '../auth/permissions';
 import { offPlanNoteProblem, saveOffPlanNotes } from '../utils/offPlanNotes';
+import { dropUnshotSupportTickets, isOpenSupport, pruneSupportRequests, resolveSupport, supportDone, supportFrames, supportProblem, supportSummary, supportTicket, type SupportDraft } from '../utils/supportRequests';
 import { errorReportProblem, errorReportText, pruneErrorReports, setErrorReportResolved, type ErrorReportDraft } from '../utils/errorReports';
 import { useAuth } from '../auth/authStore';
 import { getDataSourceInfo, withDefaultImportSourceUrls } from '../services/dataAdapter';
 import { isServerApiMode, serverApiRequest } from '../services/serverSync';
-import { getVietnamDate } from '../utils/prepSchedule';
+import { getVietnamDate, getVietnamNow } from '../utils/prepSchedule';
 import { diffState } from '../../server/stateDelta.mjs';
 
 const STORAGE_KEY = 'ink_p2_khung_ban_v08_live_data';
@@ -112,6 +114,7 @@ interface KhungBanState {
   offPlanNotes?: OffPlanNote[];
   /** Lỗi Phòng Bảng báo cho mã hàng hoặc kế hoạch trong ngày. */
   errorReports?: ErrorReport[];
+  supportRequests?: SupportRequest[];
 }
 
 function upsertVerifiedFrames(
@@ -214,21 +217,11 @@ interface KhungBanContextValue extends KhungBanState {
   toggleDayOvertime: (date: string) => void;
   updateSettings: (patch: Partial<SystemSettings>) => void;
   // F-KB-05: Ad-hoc
-  createAdHocRequest: (params: {
-    styleCode: string;
-    poNumber: string;
-    customer: string;
-    artworkCode: string;
-    machine: string;
-    groupSize: string;
-    selectedLayers: string[];
-    framesCount: number;
-    neededDate: string;
-    neededTime: string;
-    urgent: boolean;
-    adHocReason: string;
-    note?: string;
-  }) => void;
+  addSupportRequest: (draft: SupportDraft) => void;
+  /** Phòng Bảng nhận (kèm giờ dự kiến xong) hoặc báo không kịp (kèm lý do). */
+  answerSupportRequest: (id: string, answer: { readyDate: string; readyTime: string } | { cannot: string }) => void;
+  /** Người gửi rút lại, hoặc gửi lại đề nghị không kịp với giờ cần mới. */
+  changeSupportRequest: (id: string, change: 'RUT' | { neededDate: string; neededTime: string }) => void;
   // F-KB-06: Disposal & Frame shortage alert
   reportFrameShortageToPlanner: (params: {
     machineTech: string;
@@ -1823,99 +1816,128 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
-  const createAdHocRequest: KhungBanContextValue['createAdHocRequest'] = (params) => {
+  const supportNotif = (sr: SupportRequest, title: string, message: string, severity: AppNotification['severity'], toSender: boolean) =>
+    ({ title, message, severity, targetRoles: [...new Set<UserRole>([toSender ? sr.requestedRole : 'CANH_KHUNG_LEAD', 'ADMIN'])], category: 'AD_HOC' as const });
+  const supportText = (sr: SupportRequest) =>
+    `${supportSummary(sr)}. Cần lúc ${sr.neededTime} ngày ${formatVnDateFull(sr.neededDate)}. ${sr.reason}${sr.note ? `: ${sr.note}` : ''}`;
+
+  const addSupportRequest: KhungBanContextValue['addSupportRequest'] = (draft) => {
     setState((prev) => {
-      const id = newRecordId('ADH');
-      const newReq: PrepRequest = {
-        id,
-        styleCode: params.styleCode,
-        poNumber: params.poNumber || 'AD-HOC',
-        customer: params.customer || 'Nội bộ',
-        artworkCode: params.artworkCode,
-        machine: params.machine,
-        type: 'AD_HOC',
-        groupSize: params.groupSize,
-        selectedLayers: params.selectedLayers.length > 0 ? params.selectedLayers : [`${params.framesCount} khung`],
-        framesCount: params.framesCount,
-        productionDate: params.neededDate,
-        neededDate: params.neededDate,
-        neededTime: params.neededTime,
-        urgent: params.urgent,
-        adHocReason: params.adHocReason,
-        note: params.note,
-        status: 'DA_XEP',
-        plannedDate: params.urgent ? prev.days[0]?.date ?? params.neededDate : params.neededDate || prev.days[0]?.date,
-        plannedShift: 'CA_1',
-        createdBy: actorLabel(prev.currentRole),
-        createdAt: nowFullStr(),
-        artworkLocked: true,
-      };
-
-      const isDamaged = isDamagedFrameText(params.adHocReason) || isDamagedFrameText(params.note);
-      const autoDisposal: DisposalRequest | null = isDamaged
-        ? {
-            id: newRecordId('HUY'),
-            styleCode: params.styleCode,
-            customer: params.customer || 'Nội bộ',
-            artworkCode: params.artworkCode,
-            groupSize: params.groupSize,
-            colorLayer: newReq.selectedLayers.join(', '),
-            machineTech: getMachineTechnology(params.machine),
-            framesCount: params.framesCount,
-            condition: 'NG',
-            reason: `Sản xuất báo hỏng khung: ${params.adHocReason}${params.note ? ` (${params.note})` : ''}`,
-            requestedBy: actorLabel(prev.currentRole),
-            requestedRole: prev.currentRole,
-            requestedAt: nowFullStr(),
-            status: 'CHO_DUYET_NG',
-            lastRunDate: params.neededDate || nowStr(),
-            openPOs: [],
-            reorderForecast3M: 'Khung hỏng do sản xuất báo',
-          }
-        : null;
-
+      if (!getPermissions(prev.currentRole).canCreateAdHoc || supportProblem(draft, prev.supportRequests, getVietnamNow())) return prev;
+      const by = actorLabel(prev.currentRole);
+      const sr: SupportRequest = { ...draft, id: newRecordId('HT'), status: 'CHO', requestedBy: by, requestedRole: prev.currentRole, requestedAt: nowFullStr() };
+      const damaged = isDamagedFrameText(sr.reason) || isDamagedFrameText(sr.note);
+      const disposals: DisposalRequest[] = !damaged ? [] : sr.items.map((item) => ({
+        id: newRecordId('HUY'),
+        styleCode: sr.styleCode,
+        customer: sr.customer,
+        artworkCode: item.print,
+        groupSize: item.frameCode || item.print,
+        colorLayer: item.picked.map((i) => item.labels[i]).join(', '),
+        machineTech: item.technology,
+        framesCount: item.picked.length,
+        condition: 'NG',
+        reason: `Sản xuất báo hỏng khung: ${sr.reason}${sr.note ? ` (${sr.note})` : ''}`,
+        requestedBy: by,
+        requestedRole: prev.currentRole,
+        requestedAt: nowFullStr(),
+        status: 'CHO_DUYET_NG',
+        lastRunDate: sr.neededDate,
+        openPOs: [],
+        reorderForecast3M: 'Khung hỏng do sản xuất báo',
+      }));
       const extra = pushLogAndNotif(
         prev,
-        {
-          action: params.urgent ? 'Tạo yêu cầu đột xuất KHẨN (Máy đang chờ)' : 'Tạo yêu cầu đột xuất',
-          entity: `${id} / ${params.styleCode}`,
-          detail: `${params.framesCount} khung (${params.groupSize}) - Lý do: ${params.adHocReason}. Cần lúc ${params.neededTime} ngày ${params.neededDate}.${autoDisposal ? ` Đã tạo phiếu hủy khung hỏng ${autoDisposal.id}, chờ duyệt.` : ''}`,
-        },
-        {
-          title: params.urgent
-            ? `KHẨN - Máy ${params.machine} đang chờ: ${params.styleCode}`
-            : `Yêu cầu đột xuất mới: ${params.styleCode}`,
-          message: `Lý do: ${params.adHocReason}. Cần ${params.framesCount} khung (${params.groupSize}) trước ${params.neededTime} ngày ${params.neededDate}.`,
-          severity: params.urgent ? 'CRITICAL' : 'WARNING',
-          targetRoles: ['CANH_KHUNG_LEAD', 'PLANNER'],
-          category: 'AD_HOC',
-        }
+        { action: 'Đề nghị chụp hỗ trợ', entity: `${sr.id} / ${sr.styleCode}`, detail: `${supportText(sr)}.${disposals.length ? ` Đã tạo phiếu hủy khung hỏng ${disposals.map((d) => d.id).join(', ')}, chờ duyệt.` : ''}` },
+        supportNotif(sr, `Cần hỗ trợ chụp mã ${sr.styleCode}`, `${by}: ${supportText(sr)}`, 'CRITICAL', false)
       );
-
-      const damagedNotif: AppNotification[] = autoDisposal
-        ? [
-            {
-              id: newRecordId('NOTIF'),
-              createdAt: nowStr(),
-              read: false,
-              title: `Khung hỏng chờ duyệt hủy: ${params.styleCode} (${params.framesCount} khung)`,
-              message: `${ROLES[prev.currentRole].userName} báo hỏng khung (${params.adHocReason}). Đã tạo phiếu hủy ${autoDisposal.id}, chờ duyệt.`,
-              severity: 'WARNING',
-              targetRoles: ['CANH_KHUNG_LEAD', 'PLANNER'],
-              category: 'DISPOSAL',
-            },
-          ]
-        : [];
-
+      const damagedNotifs: AppNotification[] = disposals.length ? [{
+        id: newRecordId('NOTIF'),
+        createdAt: nowStr(),
+        read: false,
+        title: `Khung hỏng chờ duyệt hủy: ${sr.styleCode} (${supportFrames(sr)} khung)`,
+        message: `${by} báo hỏng khung (${sr.reason}). Đã tạo phiếu hủy ${disposals.map((d) => d.id).join(', ')}, chờ duyệt.`,
+        severity: 'WARNING',
+        targetRoles: ['CANH_KHUNG_LEAD', 'PLANNER'],
+        category: 'DISPOSAL',
+      }] : [];
       return {
         ...prev,
-        requests: [newReq, ...prev.requests],
-        disposals: autoDisposal ? [autoDisposal, ...prev.disposals] : prev.disposals,
+        supportRequests: [sr, ...pruneSupportRequests(prev.supportRequests, TODAY)],
+        disposals: [...disposals, ...prev.disposals],
         auditLogs: extra.auditLogs,
-        notifications: [...damagedNotif, ...extra.notifications],
+        notifications: [...damagedNotifs, ...extra.notifications],
       };
     });
   };
+
+  const answerSupportRequest: KhungBanContextValue['answerSupportRequest'] = (id, answer) => {
+    setState((prev) => {
+      const sr = prev.supportRequests?.find((q) => q.id === id);
+      if (!sr || !isOpenSupport(sr) || !getPermissions(prev.currentRole).canConfirmPrep) return prev;
+      const by = actorLabel(prev.currentRole);
+      const answered = { answeredBy: by, answeredAt: nowFullStr() };
+      const save = (next: SupportRequest, requests: PrepRequest[], action: string, title: string, message: string, severity: AppNotification['severity']) => ({
+        ...prev,
+        requests,
+        supportRequests: prev.supportRequests!.map((q) => (q.id === id ? next : q)),
+        ...pushLogAndNotif(prev, { action, entity: `${sr.id} / ${sr.styleCode}`, detail: message }, supportNotif(sr, title, `${by}: ${message}`, severity, true)),
+      });
+      if ('cannot' in answer) {
+        const answerNote = answer.cannot.trim();
+        if (!answerNote) return prev;
+        return save({ ...sr, ...answered, status: 'KHONG_KIP', answerNote, links: undefined, readyDate: undefined, readyTime: undefined }, dropUnshotSupportTickets(sr, prev.requests),
+          'Không kịp chụp hỗ trợ', `Không kịp chụp mã ${sr.styleCode}`, `${supportSummary(sr)}. Lý do: ${answerNote}`, 'CRITICAL');
+      }
+      if (sr.status !== 'CHO' || !answer.readyDate || !answer.readyTime) return prev;
+      const { links, fresh } = resolveSupport(sr, prev.requests);
+      // Id theo đề nghị: hai máy cùng bấm Nhận thì vẫn chỉ có một phiếu.
+      const ticketId = (n: number) => (prev.requests.some((q) => q.id === `ADH-${sr.id}-${n}`) ? newRecordId('ADH') : `ADH-${sr.id}-${n}`);
+      const tickets = fresh.map((item, n) => supportTicket(sr, item, ticketId(n), TODAY, nowFullStr()));
+      return save({ ...sr, ...answered, status: 'NHAN', ...answer, links: [...links, ...tickets.map((t) => ({ requestId: t.id, keys: t.frameApprovalKeys, created: true }))] }, [...tickets, ...prev.requests],
+        'Nhận chụp hỗ trợ', `Phòng Bảng nhận chụp mã ${sr.styleCode}`, `${supportSummary(sr)}. Dự kiến xong ${answer.readyTime} ngày ${formatVnDateFull(answer.readyDate)}`, 'SUCCESS');
+    });
+  };
+
+  const changeSupportRequest: KhungBanContextValue['changeSupportRequest'] = (id, change) => {
+    setState((prev) => {
+      const sr = prev.supportRequests?.find((q) => q.id === id);
+      if (!sr || !getPermissions(prev.currentRole).canCreateAdHoc || (sr.status !== 'CHO' && sr.status !== 'KHONG_KIP')) return prev;
+      const by = actorLabel(prev.currentRole);
+      const withdraw = change === 'RUT';
+      if (!withdraw && (sr.status !== 'KHONG_KIP' || supportProblem({ ...sr, ...change }, prev.supportRequests, getVietnamNow()))) return prev;
+      const next: SupportRequest = withdraw
+        ? { ...sr, status: 'RUT' }
+        : { ...sr, ...change, status: 'CHO', requestedBy: by, requestedRole: prev.currentRole, requestedAt: nowFullStr(), answeredBy: undefined, answeredAt: undefined, answerNote: undefined };
+      const action = withdraw ? 'Rút đề nghị chụp hỗ trợ' : 'Gửi lại đề nghị chụp hỗ trợ';
+      return {
+        ...prev,
+        supportRequests: prev.supportRequests!.map((q) => (q.id === id ? next : q)),
+        ...pushLogAndNotif(prev, { action, entity: `${sr.id} / ${sr.styleCode}`, detail: supportText(next) },
+          supportNotif(next, withdraw ? `Đã rút đề nghị mã ${sr.styleCode}` : `Cần hỗ trợ chụp mã ${sr.styleCode}`, `${by}: ${supportText(next)}`, withdraw ? 'INFO' : 'CRITICAL', false)),
+      };
+    });
+  };
+
+  // Khung được tích từ nhiều đường (xác nhận tay, file Phòng Bảng, API): nhìn vào phiếu để biết đề nghị đã xong.
+  useEffect(() => {
+    if (!(state.supportRequests ?? []).some((sr) => supportDone(sr, state.requests))) return;
+    setState((prev) => {
+      const done = (prev.supportRequests ?? []).filter((sr) => supportDone(sr, prev.requests));
+      if (!done.length) return prev;
+      const ids = new Set(done.map((sr) => sr.id));
+      const known = new Set(prev.notifications.map((n) => n.id));
+      return {
+        ...prev,
+        supportRequests: prev.supportRequests!.map((sr) => (ids.has(sr.id) ? { ...sr, status: 'XONG' as const } : sr)),
+        // Id cố định: nhiều máy cùng thấy xong thì vẫn chỉ có một thông báo.
+        notifications: [
+          ...done.map((sr) => ({ id: `NOTIF-${sr.id}-XONG`, createdAt: nowStr(), read: false, ...supportNotif(sr, `Đã chụp xong mã ${sr.styleCode}`, supportText(sr), 'SUCCESS', true) })).filter((n) => !known.has(n.id)),
+          ...prev.notifications,
+        ],
+      };
+    });
+  }, [state.supportRequests, state.requests]);
 
   const approveNgDisposal = (disposalId: string, approve: boolean, note?: string) => {
     setState((prev) => {
@@ -2567,7 +2589,9 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     reopenRequest,
     toggleDayOvertime,
     updateSettings,
-    createAdHocRequest,
+    addSupportRequest,
+    answerSupportRequest,
+    changeSupportRequest,
     reportFrameShortageToPlanner,
     approveShortageProposal,
     resolveShortageAlert,

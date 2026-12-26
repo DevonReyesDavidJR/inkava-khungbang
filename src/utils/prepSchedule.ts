@@ -19,3 +19,8 @@ export function getPrepPriority(request: PrepRequest, todayIso?: string): number
 export function getVietnamDate(): string {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
 }
+
+/** Giờ Việt Nam hiện tại, dạng "YYYY-MM-DDTHH:mm". */
+export function getVietnamNow(at: Date = new Date()): string {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' }).format(at).replace(' ', 'T');
+}

@@ -168,8 +168,8 @@ const AppContent: React.FC = () => {
         </ViewStage>
       </Layout>
 
-      {perms.canCreateAdHoc && (
-        <AdHocModal open={adHocOpen} onClose={() => setAdHocOpen(false)} />
+      {perms.canCreateAdHoc && adHocOpen && (
+        <AdHocModal onClose={() => setAdHocOpen(false)} />
       )}
     </>
   );

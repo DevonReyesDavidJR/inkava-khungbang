@@ -355,7 +355,7 @@ export function normalizeKhungCanChupTotals(response: KhungCanChupResponse): Khu
   };
 }
 
-interface KehoachKhungItem {
+export interface KehoachKhungItem {
   customer: string;
   ref: string;
   color: string;
@@ -1086,6 +1086,24 @@ export function parseFrameLabel(label: string): FrameSpec | null {
   return spec;
 }
 
+/** Danh sách khung của một hình in cho một công nghệ, đủ số khung theo TLKT. */
+export function khungItemChecklist(item: KehoachKhungItem, technology: KehoachTechnology, frameCode?: string): { keys: string[]; labels: string[] } {
+  const summary = item.soKhung?.[technology];
+  const techTotal = positiveFrameCount(summary?.soKhung);
+  const rows = (summary?.khungChiTiet ?? []).filter((row) => getDetailFrameCount(row) > 0);
+  // Nhãn có màu + hình in để duyệt theo nhóm màu như danh sách từ khung-can-chup.
+  const tag = `${item.color ? `Màu ${item.color}` : 'Màu chưa rõ'} · ${item.print} #${item.printId}`;
+  const { keys, labels } = buildChecklistFromRows(tag, rows, techTotal);
+  const targetCount = techTotal ?? keys.length;
+  if (keys.length < targetCount) {
+    for (let slot = keys.length + 1; slot <= targetCount; slot += 1) {
+      keys.push(`KCC-SLOT:${technology}:${frameCode || item.ref}:${slot}/${targetCount}`);
+      labels.push(`${tag} · Khung ${slot}/${targetCount}`);
+    }
+  }
+  return { keys, labels };
+}
+
 export function extractChecklistFromKhungResponse(
   response: KehoachKhungResponse,
   technology: KehoachTechnology,
@@ -1145,19 +1163,7 @@ export function extractChecklistFromKhungResponse(
   const chosen = pool.find((it) => isMerged(it)) ?? pool[0];
   if (!chosen) return null;
 
-  const summary = chosen.soKhung?.[technology];
-  const techTotal = positiveFrameCount(summary?.soKhung);
-  const rows = (summary?.khungChiTiet ?? []).filter((row) => getDetailFrameCount(row) > 0);
-  // Nhãn có màu + hình in để duyệt theo nhóm màu như danh sách từ khung-can-chup.
-  const tag = `${chosen.color ? `Màu ${chosen.color}` : 'Màu chưa rõ'} · ${chosen.print} #${chosen.printId}`;
-  const { keys, labels } = buildChecklistFromRows(tag, rows, techTotal);
-  const targetCount = techTotal ?? keys.length;
-  if (keys.length < targetCount) {
-    for (let slot = keys.length + 1; slot <= targetCount; slot += 1) {
-      keys.push(`KCC-SLOT:${technology}:${frameCode || chosen.ref}:${slot}/${targetCount}`);
-      labels.push(`${tag} · Khung ${slot}/${targetCount}`);
-    }
-  }
+  const { keys, labels } = khungItemChecklist(chosen, technology, frameCode);
   if (!keys.length) return null;
   return {
     keys,
@@ -1949,7 +1955,7 @@ export async function fetchKhungByRef(
   const abort = () => controller.abort();
   signal?.throwIfAborted();
   signal?.addEventListener('abort', abort, { once: true });
-  const timer = window.setTimeout(() => controller.abort(), 12_000);
+  const timer = window.setTimeout(() => controller.abort(), 40_000); // lần đầu tra một mã API mất khoảng 15 giây
   try {
     const useBackendProxy = isServerApiMode();
     const { apiBaseUrl } = getDataSourceInfo();
