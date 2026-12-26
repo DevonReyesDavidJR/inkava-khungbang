@@ -757,6 +757,39 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(sizeTickState([], {}), 'none');
 }
 
+// Chi tiết khung trong hộp thoại: tách nhãn về đúng các cột tài liệu kỹ thuật.
+{
+  const { buildChecklistFromRows, parseFrameLabel } = await import('../src/services/kehoachApi');
+  const row = { bangFilm: '1/6', codeMuc: 'MÀU 1', lua: '1500', mesh: null, khungXeo: true, khungDp: '1 xéo', tieuChuanChup: 'TPL/HV', doDayKhung: '30-35', soLanGat: '2', soLanIn: 1, soKhung: 2 };
+  const { labels } = buildChecklistFromRows('Màu Black · NHAN CARE #1', [row]);
+  assert.deepEqual(parseFrameLabel(labels[1]), { head: 'Màu Black · NHAN CARE #1', film: '1/6', ink: 'MÀU 1', mesh: '1500, khung xéo', dp: '1 xéo', standard: 'TPL/HV', thickness: '30-35', strokes: '2', prints: '1', copy: '2/2' });
+  // Thiếu mã mực: không lấy nhầm hình in làm mực.
+  assert.equal(parseFrameLabel(buildChecklistFromRows('Màu Black · NHAN CARE #1', [{ ...row, codeMuc: null }]).labels[0])?.ink, '');
+  assert.equal(parseFrameLabel('415B_L · AW0103 (Chưa có chi tiết số khung từ API)'), null);
+}
+
+// Gộp khung (VTS001 PO02): M+L và XL+2XL chụp chung, S riêng. Mỗi size vẫn đủ 6/6, cả mã 30 khung, khung thật 18.
+{
+  const { groupRequestsByStyle, mergedSizeSets, realFrameCount } = await import('../src/utils/scheduleGrouping');
+  const { mergeKehoachRequestProgress } = await import('../src/services/kehoachApi');
+  const code = (s: string) => `710M_G2_SIZE ${s}`;
+  const req = (s: string, set?: string[], o = {}) => ({ id: `KCC-REQ:${s}`, styleCode: 'VTS001', customer: '', machine: 'MTĐ', groupSize: code(s), type: 'SAN_XUAT', status: 'DA_XONG',
+    framesCount: 6, selectedLayers: ['1', '2', '3', '4', '5', '6'], frameApprovalKeys: ['1', '2', '3', '4', '5', '6'], completedFrameIndices: [0, 1, 2, 3, 4, 5], neededDate: '2026-12-28', mergedFrameCodes: set?.map(code), ...o }) as any;
+  const all = [req('S'), req('M', ['M', 'L']), req('L', ['M', 'L']), req('XL', ['XL', '2XL']), req('2XL', ['XL', '2XL'])];
+  const real = (reqs: any[]) => {
+    const [g] = groupRequestsByStyle(reqs);
+    return [g.doneFrames, realFrameCount(Object.fromEntries(g.sizeVariants.map((v) => [v.frameCode, v.doneFrames])), mergedSizeSets(g.sizeVariants))];
+  };
+  assert.deepEqual(real(all), [30, 18]);
+  // L mở lại: bộ M + L hết hiệu lực dù phiếu M còn ghi; xác nhận L riêng cũng vậy.
+  assert.deepEqual(real(all.map((r) => (r.groupSize === code('L') ? req('L', undefined, { status: 'DA_XEP', completedFrameIndices: [] }) : r))), [24, 18]);
+  assert.deepEqual(real(all.map((r) => (r.groupSize === code('L') ? req('L') : r))), [30, 24]);
+  // Đồng bộ API giữ dấu gộp của phiếu đã xong, bỏ khi phiếu bị mở lại vì đổi mã khung.
+  const incoming = req('M', undefined, { status: 'DA_XEP', completedFrameIndices: undefined });
+  assert.deepEqual(mergeKehoachRequestProgress(incoming, all[1]).mergedFrameCodes, ['M', 'L'].map(code));
+  assert.equal(mergeKehoachRequestProgress({ ...incoming, frameApprovalKeys: ['1', '2', '3', '4', '5', '7'] }, all[1]).mergedFrameCodes, undefined);
+}
+
 // Giữ tồn: phiếu chưa chụp không mất khi API thôi trả về, ngày tồn không bị dời, giữ tối đa 1 tháng.
 {
   const { backlogRequests, retainMissingRequests, withBacklogFlag } = await import('../src/utils/backlog');

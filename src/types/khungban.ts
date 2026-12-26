@@ -133,6 +133,8 @@ export interface PrepRequest {
   partialUpdatedBy?: string;        // Tài khoản lưu xác nhận tạm gần nhất
   completedAt?: string;
   completedBy?: string;
+  /** Phòng Bảng tích gộp: các mã khung (size) chụp chung 1 bộ, gồm cả mã của phiếu này. Số khung từng size vẫn giữ nguyên. */
+  mergedFrameCodes?: string[];
   artworkLocked: boolean;
   artworkChangedWarning?: boolean;
   orderCancelled?: boolean; // EC-KB-09: giữ dòng đã canh để xem xét

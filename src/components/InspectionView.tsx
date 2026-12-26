@@ -1,17 +1,12 @@
 import { countStyles, getInspectionWeekRange, getOpenShootKeys, getWeekPlannedStyles, inInspectionScope, isGroupSizeWaitingShoot, isUnchecked, styleKey } from '../utils/demandScope';
-import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   CheckCircle,
-  Wrench,
   Warning,
   MagnifyingGlass,
   LockKeyOpen,
-  Siren,
   ListChecks,
   X,
-  CheckSquare,
-  Square,
 } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
 import {
@@ -22,8 +17,7 @@ import {
 } from '../data/seedData';
 import { DemandOrder, GroupSizeDemand } from '../types/khungban';
 import { getPermissions } from '../auth/permissions';
-import { useFocusTrap } from '../motion/motionTokens';
-import { FeatureIcon } from './FeatureIcon';
+import { Dialog, dialogBtn, dialogCheckbox, dialogInput, FrameLabel } from './Dialog';
 import { PageHeader } from './PageHeader';
 import { FrameWarehouseView } from './FrameWarehouseView';
 import { DayStrip, dayTitle } from './DayStrip';
@@ -176,9 +170,6 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
   const [urgent, setUrgent] = useState(false);
   const [frameDamaged, setFrameDamaged] = useState(false);
   const [note, setNote] = useState('');
-  const modalRef = useRef<HTMLDivElement | null>(null);
-
-  useFocusTrap(Boolean(inspectingGroup), modalRef, () => setInspectingGroup(null));
 
   const perms = getPermissions(currentRole);
   const canInspect = perms.canInspectWarehouse;
@@ -1038,240 +1029,101 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
       )}
       </>)}
 
-      {/* Checklist Popup Modal (Same clean UX as Screen Room confirmation popup) */}
-      {inspectingGroup && createPortal(
-        <div
-          className="ink-backdrop-in fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/55 p-0 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="inspect-modal-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setInspectingGroup(null);
-          }}
-        >
-          <div
-            ref={modalRef}
-            className="ink-modal-in flex max-h-[94dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-ink-border bg-white shadow-2xl"
+      {inspectingGroup && (() => {
+        const group = inspectingGroup;
+        const activeSets = group.demands.filter((d) => !d.orderCancelled).flatMap((d) => d.groupSizes);
+        const inspected = activeSets.filter((g) => g.inspectedBy || g.inspectedAt);
+        const inspectedBy = Array.from(new Set(inspected.map((g) => g.inspectedBy).filter(Boolean))).join(', ');
+        const inspectedAt = inspected.map((g) => g.inspectedAt).filter(Boolean).sort().reverse()[0];
+        const nhomSizes = Array.from(new Set(activeSets.flatMap((g) => g.nhomSize ?? []).filter(Boolean)));
+        const sizes = sortSizesNaturally(activeSets.flatMap((g) => g.sizes ?? []));
+        const techs = Array.from(styleTechMap.get(group.styleCode) ?? []);
+        const info = [
+          nhomSizes.length ? `Nhóm size: ${nhomSizes.join(', ')}.` : '',
+          sizes.length ? `Size: ${sizes.join(', ')}.` : '',
+          techs.length > 1 ? `Mã chạy ${techs.join(' và ')}, hộp này chỉ kiểm khung ${inspectingTech}.` : '',
+          inspected.length ? `Kiểm gần nhất: ${[inspectedBy, inspectedAt].filter(Boolean).join(', ')}.` : '',
+        ].filter(Boolean);
+        return (
+          <Dialog
+            width="md"
+            title="Kiểm khung tại kho"
+            subtitle={
+              <>
+                <strong className="font-semibold text-ink-charcoal">{group.styleCode}</strong>
+                {[group.customers.join(' / '), group.machines.join(', ') || inspectingTech].filter(Boolean).map((x) => `, ${x}`).join('')}
+              </>
+            }
+            onClose={() => setInspectingGroup(null)}
+            footer={
+              <>
+                <button type="button" onClick={() => setInspectingGroup(null)} className={dialogBtn.secondary}>Hủy</button>
+                <button
+                  type="button"
+                  disabled={totalModalFrames === 0}
+                  onClick={allChecked ? handleConfirmAllReady : handleReportMissingFrames}
+                  className={`${dialogBtn.primary} flex-1 sm:flex-none`}
+                >
+                  {allChecked ? `Xác nhận đủ ${totalModalFrames} khung` : `Báo thiếu ${missingCount} khung`}
+                </button>
+              </>
+            }
           >
-            <div className="flex max-h-[38dvh] items-start justify-between gap-2 overflow-y-auto border-b border-ink-border bg-white px-4 py-3.5 sm:px-5 sm:py-4">
-              <div className="min-w-0">
-                <h2 id="inspect-modal-title" className="flex flex-wrap items-center gap-2 text-lg font-semibold text-ink-charcoal">
-                  <FeatureIcon name="inspection" size="section" />
-                  <span>Kiểm khung tại kho ({inspectingGroup.styleCode})</span>
-                  {inspectingTech && (
-                    <span className="rounded-md bg-ink-accent-soft px-2 py-0.5 text-xs font-medium text-ink-accent">
-                      {inspectingTech}
-                    </span>
-                  )}
-                </h2>
-                <p className="mt-0.5 truncate text-xs text-ink-muted">
-                  {inspectingGroup.customers.join(' / ')} · {inspectingGroup.machines.join(', ')} · Tổng{' '}
-                  <strong className="tabular-nums text-ink-accent">{totalModalFrames} khung</strong>
-                </p>
-                {(styleTechMap.get(inspectingGroup.styleCode)?.size ?? 0) > 1 && (
-                  <p className="mt-1 text-xs font-medium text-ink-accent">
-                    Đa công nghệ ({Array.from(styleTechMap.get(inspectingGroup.styleCode) ?? []).join(' + ')}) - đang kiểm loại khung của {inspectingTech}.
-                  </p>
-                )}
-                {(() => {
-                  const inspected = inspectingGroup.demands
-                    .filter((d) => !d.orderCancelled)
-                    .flatMap((d) => d.groupSizes)
-                    .filter((g) => g.inspectedBy || g.inspectedAt);
-                  if (inspected.length === 0) return null;
-                  const by = Array.from(new Set(inspected.map((g) => g.inspectedBy).filter(Boolean))).join(', ');
-                  const at = inspected.map((g) => g.inspectedAt).filter(Boolean).sort().reverse()[0];
-                  return (
-                    <p className="mt-1 text-xs text-emerald-800">
-                      Xác nhận gần nhất: <strong className="font-medium">{by || '—'}</strong>
-                      {at ? <span className="tabular-nums"> · {at}</span> : null}
-                    </p>
-                  );
-                })()}
-                {(() => {
-                  const activeGs = inspectingGroup.demands.filter((d) => !d.orderCancelled).flatMap((d) => d.groupSizes);
-                  const allNhom = Array.from(new Set(activeGs.flatMap((g) => g.nhomSize ?? []).filter(Boolean)));
-                  const allSizes = sortSizesNaturally(activeGs.flatMap((g) => g.sizes ?? []));
-                  if (allNhom.length === 0 && allSizes.length === 0) return null;
-                  return (
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1 text-xs">
-                      {allNhom.length > 0 && (
-                        <span className="rounded-md border border-ink-border bg-ink-accent-soft px-1.5 py-0.5 tabular-nums font-semibold text-ink-accent">
-                          Nhóm size lệnh: {allNhom.join(', ')}
-                        </span>
-                      )}
-                      {allSizes.length > 0 && (
-                        <span className="inline-flex flex-wrap items-center gap-1 text-slate-700">
-                          <span className="font-semibold">Đủ size ({allSizes.length}):</span>
-                          {allSizes.map((sz) => (
-                            <span
-                              key={sz}
-                              className="rounded-md bg-slate-100 px-1.5 py-0.5 tabular-nums text-xs font-medium text-ink-charcoal"
-                            >
-                              {sz}
-                            </span>
-                          ))}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })()}
-              </div>
-              <button
-                type="button"
-                aria-label="Đóng hộp kiểm khung"
-                onClick={() => setInspectingGroup(null)}
-                className="rounded-lg p-1.5 text-ink-muted hover:bg-ink-well hover:text-ink-charcoal"
-              >
-                <X size={18} aria-hidden="true" />
+            <div className="flex items-center justify-between gap-3 border-b border-ink-border px-4 pb-4 sm:px-5">
+              <p aria-live="polite" className="flex gap-6 text-sm tabular-nums">
+                <span><strong className="text-xl font-semibold text-emerald-800">{checkedCount}</strong> đủ</span>
+                <span><strong className={`text-xl font-semibold ${missingCount ? 'text-amber-800' : 'text-ink-muted'}`}>{missingCount}</strong> thiếu</span>
+              </p>
+              <button type="button" onClick={toggleAllModalFrames} className={dialogBtn.secondary}>
+                {allChecked ? 'Bỏ chọn hết' : `Đủ cả ${totalModalFrames} khung`}
               </button>
             </div>
+            {info.length > 0 && <p className="border-b border-ink-border px-4 py-2.5 text-xs text-ink-muted sm:px-5">{info.join(' ')}</p>}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-border bg-ink-paper px-5 py-2.5 text-xs">
-              <span className="font-semibold text-ink-charcoal">
-                Đạt tại kho:{' '}
-                <strong className="text-emerald-700 tabular-nums">
-                  {checkedCount}/{totalModalFrames}
-                </strong>{' '}
-                khung
-                {missingCount > 0 && (
-                  <span className="ml-1.5 tabular-nums text-amber-800">
-                    (thiếu {missingCount})
-                  </span>
-                )}
-              </span>
-              <button
-                type="button"
-                onClick={toggleAllModalFrames}
-                className="tap-target font-semibold text-ink-accent hover:underline"
-              >
-                {allChecked ? 'Bỏ tích tất cả' : `Tích đủ tất cả (${totalModalFrames} khung)`}
-              </button>
-            </div>
-
-            <div className="max-h-[46vh] divide-y divide-ink-border overflow-y-auto">
-              {modalItems.map((item, idx) => {
+            <ul>
+              {modalItems.map((item) => {
                 const isOk = Boolean(checkedOkMap[item.key]);
+                const set = (ok: boolean) => setCheckedOkMap((prev) => ({ ...prev, [item.key]: ok }));
+                const side = 'min-h-11 min-w-16 rounded-lg border px-3 text-sm font-semibold transition-colors sm:min-w-19';
+                const off = 'border-ink-border bg-white text-ink-muted hover:bg-ink-well';
                 return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    aria-pressed={isOk}
-                    onClick={() =>
-                      setCheckedOkMap((prev) => ({
-                        ...prev,
-                        [item.key]: !prev[item.key],
-                      }))
-                    }
-                    className={`flex min-h-11 w-full items-center gap-3 px-5 py-2.5 text-left text-sm transition-colors ${
-                      isOk ? 'bg-emerald-50/70 text-emerald-950' : 'bg-white text-ink-charcoal hover:bg-ink-paper'
-                    }`}
-                  >
-                    {isOk ? (
-                      <CheckSquare size={20} weight="fill" className="shrink-0 text-emerald-700" aria-hidden="true" />
-                    ) : (
-                      <Square size={20} className="shrink-0 text-ink-muted" aria-hidden="true" />
-                    )}
-                    <span className="text-xs font-medium text-ink-muted w-6 shrink-0 tabular-nums">
-                      #{String(idx + 1).padStart(2, '0')}
-                    </span>
-                    <span className={`min-w-0 flex-1 break-words text-sm ${isOk ? 'font-semibold' : 'font-medium'}`}>
-                      {item.label}
-                    </span>
-                    <span
-                      className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-medium ${
-                        isOk ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'
-                      }`}
-                    >
-                      {isOk ? 'Đủ' : 'Thiếu / Cần căng'}
-                    </span>
-                  </button>
+                  <li key={item.key} role="group" aria-label={item.label} className="flex items-center gap-2 border-b border-ink-border px-4 py-2 sm:px-5">
+                    <FrameLabel label={item.label} />
+                    <button type="button" aria-pressed={isOk} onClick={() => set(true)} className={`${side} ${isOk ? 'border-emerald-600 bg-emerald-100 text-emerald-950' : off}`}>Đủ</button>
+                    <button type="button" aria-pressed={!isOk} onClick={() => set(false)} className={`${side} ${isOk ? off : 'border-amber-600 bg-amber-100 text-amber-950'}`}>Thiếu</button>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
 
             {missingCount > 0 && (
-              <div className="border-t border-ink-border bg-amber-50/45 px-5 py-3 space-y-2.5">
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="inspect-needed-date" className="mb-1 block text-xs font-medium text-slate-700">
-                      Ngày cần khung
-                    </label>
-                    <input
-                      id="inspect-needed-date"
-                      type="date"
-                      value={neededDate}
-                      onChange={(e) => setNeededDate(e.target.value)}
-                      className="h-9 w-full rounded-lg border border-ink-border bg-white px-2.5 tabular-nums text-xs"
-                    />
-                  </div>
-                  <div className="flex items-end">
-                    <label className="flex h-9 w-full items-center justify-between rounded-lg border border-red-200 bg-white px-3 text-xs font-medium text-red-700">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Siren size={14} weight="fill" aria-hidden="true" />
-                        Khẩn - Máy chờ
-                      </span>
-                      <input
-                        type="checkbox"
-                        checked={urgent}
-                        onChange={(e) => setUrgent(e.target.checked)}
-                        className="h-4 w-4 accent-red-600"
-                      />
-                    </label>
-                  </div>
+              <div className="space-y-3 bg-ink-paper px-4 py-4 sm:px-5">
+                <h3 className="text-sm font-semibold text-ink-charcoal">Gửi Phòng Bảng căng {missingCount} khung</h3>
+                <div className="grid gap-3 sm:grid-cols-[11rem_1fr]">
+                  <label className="space-y-1.5 text-sm font-medium text-ink-charcoal">
+                    <span className="block">Cần ngày</span>
+                    <input type="date" value={neededDate} onChange={(e) => setNeededDate(e.target.value)} className={dialogInput} />
+                  </label>
+                  <label className="space-y-1.5 text-sm font-medium text-ink-charcoal">
+                    <span className="block">Ghi chú</span>
+                    <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Vd: rách lụa, thiếu màu trắng lót" className={dialogInput} />
+                  </label>
                 </div>
-                <label className="flex min-h-9 items-center justify-between gap-2 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-amber-950">
-                  <span>Khung cũ bị hỏng / rách (tạo phiếu hủy, chờ duyệt)</span>
-                  <input
-                    type="checkbox"
-                    checked={frameDamaged}
-                    onChange={(e) => setFrameDamaged(e.target.checked)}
-                    className="h-4 w-4 shrink-0 accent-amber-700"
-                  />
-                </label>
-                <input
-                  type="text"
-                  aria-label="Ghi chú gửi Phòng Bảng"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="Ghi chú gửi Phòng Bảng (vd: rách lụa, hỏng khung, thiếu màu trắng lót...)"
-                  className="h-9 w-full rounded-lg border border-ink-border bg-white px-3 text-xs text-ink-charcoal"
-                />
+                <div className="flex flex-wrap gap-x-7">
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-ink-charcoal">
+                    <input type="checkbox" checked={urgent} onChange={(e) => setUrgent(e.target.checked)} className="size-5 shrink-0 accent-red-700" />
+                    Khẩn, máy đang chờ
+                  </label>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-ink-charcoal">
+                    <input type="checkbox" checked={frameDamaged} onChange={(e) => setFrameDamaged(e.target.checked)} className={dialogCheckbox} />
+                    Khung cũ hỏng, tạo phiếu hủy chờ duyệt
+                  </label>
+                </div>
               </div>
             )}
-
-            <div className="grid grid-cols-2 gap-2 border-t border-ink-border bg-ink-paper px-4 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:flex sm:flex-wrap sm:items-center sm:justify-end sm:px-5">
-              <button
-                type="button"
-                onClick={() => setInspectingGroup(null)}
-                className="min-h-11 rounded-lg border border-ink-border bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-ink-well sm:min-h-9"
-              >
-                Hủy
-              </button>
-              {allChecked ? (
-                <button
-                  type="button"
-                  onClick={handleConfirmAllReady}
-                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-ink-accent px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-ink-accent-hover sm:min-h-9"
-                >
-                  <CheckCircle size={16} weight="fill" aria-hidden="true" />
-                  Xác nhận đủ tất cả ({totalModalFrames}/{totalModalFrames})
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleReportMissingFrames}
-                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-ink-accent px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-ink-accent-hover sm:min-h-9"
-                >
-                  <Wrench size={15} weight="bold" aria-hidden="true" />
-                  Báo Phòng Bảng thiếu {missingCount} khung
-                </button>
-              )}
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
+          </Dialog>
+        );
+      })()}
     </div>
   );
 };

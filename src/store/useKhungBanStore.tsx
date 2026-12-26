@@ -197,7 +197,8 @@ interface KhungBanContextValue extends KhungBanState {
   markRequestDone: (
     requestId: string,
     expectedVersion: string,
-    actualOverride?: { checkedIndices?: number[]; siblingIndices?: Record<string, number[]>; actualNote?: string }
+    actualOverride?: { checkedIndices?: number[]; siblingIndices?: Record<string, number[]>; actualNote?: string },
+    mergedFrameCodes?: string[]
   ) => void;
   /** Sửa duyệt phiếu đã xong: mở lại, giữ các khung còn tích; không tự tích theo file Phòng Bảng nữa. */
   reopenRequest: (requestId: string, keepIndices: number[]) => void;
@@ -1582,6 +1583,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         completedFrameIndices: indices,
         completedAt: undefined,
         completedBy: undefined,
+        mergedFrameCodes: undefined,
         partialNote: `Đã chỉnh sửa: bỏ tích ${req.framesCount - indices.length} khung, tính lại là chưa chụp`,
         partialUpdatedAt: ts,
         partialUpdatedBy: actor,
@@ -1613,7 +1615,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
-  const markRequestDone: KhungBanContextValue['markRequestDone'] = (requestId, expectedVersion, actualOverride) => {
+  const markRequestDone: KhungBanContextValue['markRequestDone'] = (requestId, expectedVersion, actualOverride, mergedFrameCodes) => {
     setState((prev) => {
       const req = prev.requests.find((r) => r.id === requestId);
       if (!req || req.status === 'DA_XONG' || req.orderCancelled || !getPermissions(prev.currentRole).canConfirmPrep ||
@@ -1682,6 +1684,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             partialNote: undefined,
             completedAt: completedAtTs,
             completedBy: reduced ? `${actorName} (Thực tế ${reduced.framesCount} khung)` : actorName,
+            mergedFrameCodes,
           };
         }
         if (sharedSiblingIds.has(r.id)) {
@@ -1702,6 +1705,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             partialNote: undefined,
             completedAt: completedAtTs,
             completedBy: `${actorName} (Dùng chung bộ khung ${req.styleCode}${reduced ? ` · thực tế ${reduced.framesCount} khung` : ''})`,
+            mergedFrameCodes,
           };
         }
         return r;
@@ -1751,7 +1755,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         {
           action: 'Báo Đã xong căng khung',
           entity: `${req.id} / ${req.styleCode} (${req.groupSize})`,
-          detail: `Hoàn tất ${finalFramesCount} khung${actualTag ? ` (${actualTag})` : ''}.${siblingNote} Đã tự động tích Đủ khung trên Kiểm kho.`,
+          detail: `Hoàn tất ${finalFramesCount} khung${actualTag ? ` (${actualTag})` : ''}.${mergedFrameCodes ? ` Gộp khung, chụp chung 1 bộ: ${mergedFrameCodes.join(', ')}.` : ''}${siblingNote} Đã tự động tích Đủ khung trên Kiểm kho.`,
         },
         {
           title: `Đã căng xong: ${req.styleCode} (${req.groupSize})`,

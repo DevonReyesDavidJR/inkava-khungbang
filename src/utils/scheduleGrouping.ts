@@ -290,6 +290,29 @@ export function groupRequestsByStyle(items: PrepRequest[], includeShift = false)
   });
 }
 
+/** Các bộ size chụp chung đã xác nhận (theo mã khung). Bộ có size mở lại hoặc xác nhận lại kiểu khác thì không còn tính. */
+export function mergedSizeSets(variants: SizeVariantBucket[]): string[][] {
+  const setOf = (code: string) => {
+    const reqs = variants.find((v) => v.frameCode === code)?.requests.filter((r) => !r.orderCancelled) ?? [];
+    return reqs.length && reqs.every((r) => r.status === 'DA_XONG') ? reqs.find((r) => r.mergedFrameCodes)?.mergedFrameCodes : undefined;
+  };
+  const sets = new Map<string, string[]>();
+  for (const v of variants) {
+    const set = setOf(v.frameCode);
+    if (set && set.length > 1 && set.every((code) => setOf(code)?.join('|') === set.join('|'))) sets.set(set.join('|'), set);
+  }
+  return [...sets.values()];
+}
+
+/** Số khung thật phải chụp: mỗi bộ gộp chỉ tính size nhiều khung nhất. */
+export function realFrameCount(framesByCode: Record<string, number>, sets: string[][]): number {
+  const total = Object.values(framesByCode).reduce((s, n) => s + n, 0);
+  return sets.reduce((left, set) => {
+    const frames = set.map((code) => framesByCode[code] ?? 0);
+    return left - frames.reduce((s, n) => s + n, 0) + Math.max(...frames);
+  }, total);
+}
+
 /** Trạng thái ô tích của một size theo các khung thuộc size đó. */
 export function sizeTickState(keys: string[], checked: Record<string, boolean>): 'all' | 'some' | 'none' {
   const ticked = keys.filter((k) => checked[k]).length;

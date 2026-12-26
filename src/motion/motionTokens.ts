@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -19,6 +19,10 @@ export function useFocusTrap(
   containerRef: React.RefObject<HTMLElement | null>,
   onEscape?: () => void
 ) {
+  // Giữ hàm đóng mới nhất trong ref: gõ chữ làm hàm đổi mỗi lần vẽ lại thì con trỏ không bị giật về nút đầu hộp.
+  const escapeRef = useRef(onEscape);
+  escapeRef.current = onEscape;
+
   useEffect(() => {
     if (!active) return;
     const previousFocus = document.activeElement as HTMLElement | null;
@@ -38,9 +42,9 @@ export function useFocusTrap(
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && onEscape) {
+      if (e.key === 'Escape' && escapeRef.current) {
         e.preventDefault();
-        onEscape();
+        escapeRef.current();
         return;
       }
       if (e.key !== 'Tab') return;
@@ -69,5 +73,5 @@ export function useFocusTrap(
         previousFocus.focus({ preventScroll: true });
       }
     };
-  }, [active, containerRef, onEscape]);
+  }, [active, containerRef]);
 }

@@ -1047,6 +1047,45 @@ export function buildChecklistFromRows(
   return { keys, labels };
 }
 
+export interface FrameSpec {
+  /** Phần trước chi tiết: size, màu, hình in. */
+  head: string;
+  film: string;
+  ink: string;
+  mesh: string;
+  dp: string;
+  standard: string;
+  thickness: string;
+  strokes: string;
+  prints: string;
+  /** Khung thứ mấy khi một dòng tài liệu kỹ thuật có nhiều khung, vd. "1/2". */
+  copy: string;
+}
+
+const FRAME_SPEC_PREFIXES: Array<[Exclude<keyof FrameSpec, 'head' | 'ink'>, RegExp]> = [
+  ['film', /^Film (.+)$/], ['mesh', /^Lụa (.+)$/], ['mesh', /^(Khung xéo)$/], ['dp', /^Khung DP (.+)$/], ['standard', /^TC (.+)$/],
+  ['thickness', /^Độ dày (.+)$/], ['strokes', /^Gạt (.+)$/], ['prints', /^In (\d.*)$/], ['copy', /^Khung (\d+\/\d+)$/],
+];
+
+/** Tách nhãn khung do buildChecklistFromRows ghép về từng cột tài liệu kỹ thuật. Nhãn không có chi tiết (chỉ có tên) trả null. */
+export function parseFrameLabel(label: string): FrameSpec | null {
+  const spec: FrameSpec = { head: '', film: '', ink: '', mesh: '', dp: '', standard: '', thickness: '', strokes: '', prints: '', copy: '' };
+  const loose: Array<{ text: string; afterFilm: boolean }> = [];
+  for (const part of label.split(' · ')) {
+    const hit = FRAME_SPEC_PREFIXES.find(([, re]) => re.test(part));
+    if (!hit) loose.push({ text: part, afterFilm: Boolean(spec.film) });
+    else {
+      const value = part.match(hit[1])![1];
+      spec[hit[0]] = spec[hit[0]] ? `${spec[hit[0]]}, ${value.toLowerCase()}` : value;
+    }
+  }
+  if (!spec.film && !spec.mesh && !spec.standard && !spec.thickness) return null;
+  const ink = spec.film ? loose.filter((p) => p.afterFilm) : loose.slice(-1);
+  spec.ink = ink.map((p) => p.text).join(' · ');
+  spec.head = loose.filter((p) => !ink.includes(p)).map((p) => p.text).join(' · ');
+  return spec;
+}
+
 export function extractChecklistFromKhungResponse(
   response: KehoachKhungResponse,
   technology: KehoachTechnology,
@@ -1390,6 +1429,7 @@ export function mergeKehoachRequestProgress(incoming: PrepRequest, previous: Pre
     partialUpdatedAt: previous.partialUpdatedAt,
     completedAt: reopened ? undefined : previous.completedAt,
     completedBy: reopened ? undefined : previous.completedBy,
+    mergedFrameCodes: reopened ? undefined : previous.mergedFrameCodes,
     kehoachDueDays: carryDueDays(previous, request, today),
     // Phiếu tồn đã bấm bỏ mà Kế hoạch trả lại thì mở lại.
     orderCancelled: previous.kehoachGone ? undefined : previous.orderCancelled,

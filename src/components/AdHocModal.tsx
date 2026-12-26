@@ -1,17 +1,8 @@
-import React, { useMemo, useRef, useState } from 'react';
-import {
-  Siren,
-  X,
-  CheckCircle,
-  MagnifyingGlass,
-  CheckSquare,
-  Square,
-  Warning,
-} from '@phosphor-icons/react';
+import React, { useMemo, useState } from 'react';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { FACTORY_MACHINE_GROUPS, getMachineTechnologies, TODAY } from '../data/seedData';
 import { DemandOrder } from '../types/khungban';
-import { useFocusTrap } from '../motion/motionTokens';
+import { Dialog, dialogBtn, dialogCheckbox, dialogInput, FrameLabel } from './Dialog';
 import { isDamagedFrameText } from '../utils/screenRoomTick';
 
 interface AdHocModalProps {
@@ -84,10 +75,6 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
   const [manualMachine, setManualMachine] = useState('Oval');
   const [manualCount, setManualCount] = useState(1);
   const [adHocReason, setAdHocReason] = useState(AD_HOC_REASONS[0]);
-
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-
-  useFocusTrap(open, dialogRef, onClose);
 
   const styleOptions = useMemo<StyleOption[]>(() => {
     const map = new Map<string, StyleOption>();
@@ -226,243 +213,143 @@ export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
   };
 
   return (
-    <div
-      className="ink-backdrop-in fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/55 p-0 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="adhoc-modal-title"
-    >
-      <div
-        ref={dialogRef}
-        className="ink-modal-in w-full max-w-xl overflow-hidden rounded-t-2xl sm:rounded-2xl border border-ink-border bg-white shadow-2xl"
-      >
-        <div className="flex items-center justify-between border-b border-ink-border bg-white px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <Siren size={20} weight="fill" className="shrink-0 text-red-600" aria-hidden="true" />
-            <div>
-              <h2 id="adhoc-modal-title" className="text-lg font-semibold text-ink-charcoal">
-                Đề nghị căng khung gấp
-              </h2>
-              <p className="text-xs text-ink-muted">
-                Chọn mã hàng · Tích khung cần căng lại · Chọn lý do rồi gửi ngay sang Phòng bản
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Đóng hộp thoại"
-            className="rounded-lg p-2 text-ink-muted transition-colors hover:bg-ink-well hover:text-ink-charcoal"
-          >
-            <X size={18} aria-hidden="true" />
+    <Dialog
+      width="md"
+      title="Báo căng khung gấp"
+      subtitle="Phòng Bảng nhận thông báo ngay khi gửi."
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={dialogBtn.secondary}>Hủy</button>
+          <button type="submit" form="adhoc-form" disabled={!canSubmit} className={`${canSubmit ? dialogBtn.danger : dialogBtn.primary} flex-1 sm:flex-none`}>
+            {canSubmit ? `Gửi báo gấp ${effectiveCount} khung` : selectedStyleCode.trim() ? 'Chọn khung cần căng' : 'Chọn mã hàng'}
           </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="max-h-[82vh] space-y-4 overflow-y-auto px-5 py-4">
-          {/* Step 1: Choose Style Code */}
-          <div className="space-y-2">
-            <label htmlFor="adhoc-style-search" className="block text-xs font-medium text-ink-charcoal">
-              1. Chọn mã hàng *
-            </label>
-            <div className="relative">
-              <MagnifyingGlass
-                size={15}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted"
-                aria-hidden="true"
-              />
+        </>
+      }
+    >
+      <form id="adhoc-form" onSubmit={handleSubmit} className="space-y-5 px-4 pb-5 sm:px-5">
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold text-ink-charcoal">Mã hàng</h3>
+          {selectedStyleCode ? (
+            <div className="flex min-h-14 items-center gap-3 rounded-lg border-2 border-ink-accent px-3.5 py-1.5">
+              <span className="min-w-0 flex-1 break-words">
+                <span className="block text-base font-semibold text-ink-charcoal">{selectedStyleCode}</span>
+                <span className="block text-xs text-ink-muted">
+                  {activeStyle ? [activeStyle.customer, activeStyle.techs.join(' và '), `${activeStyle.totalFrames} khung`].filter(Boolean).join(', ') : 'Mã không có trong kế hoạch, nhập khung bên dưới'}
+                </span>
+              </span>
+              <button type="button" onClick={() => handleSelectStyle('')} className={dialogBtn.link}>Đổi mã</button>
+            </div>
+          ) : (
+            <>
               <input
-                id="adhoc-style-search"
-                type="text"
+                type="search"
+                aria-label="Tìm mã hàng hoặc khách hàng"
                 value={searchStyle}
                 onChange={(e) => setSearchStyle(e.target.value)}
-                placeholder="Tìm mã hàng hoặc khách hàng..."
-                className="h-9 w-full rounded-lg border border-ink-border bg-white pl-9 pr-3 text-sm text-ink-charcoal"
+                onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
+                placeholder="Tìm mã hoặc khách hàng"
+                className={dialogInput}
               />
-            </div>
+              <div className="max-h-56 overflow-y-auto rounded-lg border border-ink-border">
+                {filteredStyles.map((s) => (
+                  <button
+                    key={s.styleCode}
+                    type="button"
+                    onClick={() => handleSelectStyle(s.styleCode)}
+                    className="flex min-h-12 w-full items-center gap-3 border-b border-ink-border px-3.5 py-1.5 text-left text-sm last:border-b-0 hover:bg-ink-well"
+                  >
+                    <span className="min-w-0 flex-1 break-words">
+                      <span className="font-semibold text-ink-charcoal">{s.styleCode}</span>
+                      <span className="ml-2 text-ink-muted">{s.customer}</span>
+                    </span>
+                    <span className="shrink-0 text-xs tabular-nums text-ink-muted">{s.techs.join(', ')}, {s.totalFrames} khung</span>
+                  </button>
+                ))}
+                {filteredStyles.length === 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-sm text-ink-muted">
+                    <span>{searchStyle.trim() ? `Không thấy mã ${searchStyle.trim()} trong kế hoạch.` : 'Chưa có mã nào trong kế hoạch. Nhập mã cần báo.'}</span>
+                    {searchStyle.trim() && (
+                      <button type="button" onClick={() => handleSelectStyle(searchStyle.trim())} className={dialogBtn.secondary}>Dùng mã này</button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </section>
 
-            <div className="max-h-32 overflow-y-auto rounded-lg border border-ink-border bg-ink-paper/50 p-2">
-              {filteredStyles.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {filteredStyles.map((s) => {
-                    const isPicked = selectedStyleCode === s.styleCode;
-                    return (
-                      <button
-                        key={s.styleCode}
-                        type="button"
-                        onClick={() => handleSelectStyle(s.styleCode)}
-                        className={`rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors ${
-                          isPicked
-                            ? 'border-ink-accent bg-ink-accent text-white font-medium'
-                            : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
-                        }`}
-                      >
-                        <span className="tabular-nums font-semibold">{s.styleCode}</span>
-                        <span className={`ml-1.5 ${isPicked ? 'text-white/70' : 'text-ink-muted'}`}>
-                          ({s.techs.join(' + ')} · {s.totalFrames}k)
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="flex items-center justify-between gap-2 px-1 py-1 text-xs text-ink-muted">
-                  <span>Không thấy mã &ldquo;{searchStyle.trim()}&rdquo; trong KHSX.</span>
-                  {searchStyle.trim() && (
-                    <button
-                      type="button"
-                      onClick={() => handleSelectStyle(searchStyle.trim())}
-                      className="shrink-0 rounded-md bg-ink-accent px-2.5 py-1 text-xs font-medium text-white hover:bg-ink-accent-hover"
-                    >
-                      Dùng mã này
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Step 2: Select Frames to Re-stretch */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-ink-charcoal">
-                2. Chọn khung cần căng lại *
-              </span>
+        {selectedStyleCode && (
+          <section className="space-y-1">
+            <div className="flex min-h-11 items-center justify-between gap-3">
+              <h3 className="text-sm font-semibold text-ink-charcoal">Khung cần căng lại</h3>
               {activeStyle && styleFrames.length > 0 && (
-                <button
-                  type="button"
-                  onClick={toggleAllFrames}
-                  className="text-xs font-medium text-ink-accent hover:underline"
-                >
-                  {tickedFrames.length === styleFrames.length
-                    ? 'Bỏ chọn tất cả'
-                    : `Chọn tất cả (${styleFrames.length} khung)`}
+                <button type="button" onClick={toggleAllFrames} className={dialogBtn.link}>
+                  {tickedFrames.length === styleFrames.length ? 'Bỏ chọn hết' : 'Chọn tất cả'}
                 </button>
               )}
             </div>
-
-            {!selectedStyleCode ? (
-              <div className="rounded-lg border border-dashed border-ink-border bg-ink-paper/40 px-4 py-5 text-center text-xs text-ink-muted">
-                Vui lòng chọn mã hàng ở bước 1 để hiện danh sách khung.
-              </div>
-            ) : activeStyle ? (
-              <div className="max-h-48 divide-y divide-ink-border overflow-y-auto rounded-lg border border-ink-border bg-white">
-                {styleFrames.map((frame, idx) => {
+            {activeStyle ? (
+              <div className="max-h-72 overflow-y-auto rounded-lg border border-ink-border">
+                {styleFrames.map((frame) => {
                   const checked = Boolean(selectedFrameKeys[frame.key]);
                   return (
-                    <button
-                      key={frame.key}
-                      type="button"
-                      aria-pressed={checked}
-                      onClick={() =>
-                        setSelectedFrameKeys((prev) => ({
-                          ...prev,
-                          [frame.key]: !prev[frame.key],
-                        }))
-                      }
-                      className={`flex min-h-11 w-full items-center gap-3 px-3.5 py-2 text-left text-xs transition-colors ${
-                        checked ? 'bg-red-50/75 text-red-950' : 'hover:bg-ink-paper'
-                      }`}
-                    >
-                      {checked ? (
-                        <CheckSquare size={18} weight="fill" className="shrink-0 text-red-600" aria-hidden="true" />
-                      ) : (
-                        <Square size={18} className="shrink-0 text-ink-muted" aria-hidden="true" />
-                      )}
-                      <span className="text-xs font-medium text-ink-muted w-6 shrink-0 tabular-nums">
-                        #{String(idx + 1).padStart(2, '0')}
-                      </span>
-                      <span className={`min-w-0 flex-1 break-words ${checked ? 'font-semibold' : 'font-medium'}`}>
-                        {frame.label}
-                      </span>
-                      <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
-                        {frame.techLabel}
-                      </span>
-                    </button>
+                    <label key={frame.key} className={`flex min-h-13 cursor-pointer items-center gap-3 border-b border-ink-border px-3.5 py-1.5 last:border-b-0 ${checked ? 'bg-ink-well' : 'hover:bg-ink-paper'}`}>
+                      <input
+                        type="checkbox"
+                        className={dialogCheckbox}
+                        checked={checked}
+                        onChange={() => setSelectedFrameKeys((prev) => ({ ...prev, [frame.key]: !prev[frame.key] }))}
+                      />
+                      <FrameLabel label={frame.label} />
+                      <span className="shrink-0 text-xs text-ink-muted">{frame.techLabel}</span>
+                    </label>
                   );
                 })}
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_170px_90px]">
-                <input
-                  type="text"
-                  aria-label="Tên khung hoặc màu cần căng lại"
-                  value={manualFrameName}
-                  onChange={(e) => setManualFrameName(e.target.value)}
-                  placeholder="Tên khung / màu cần căng lại (vd: Trắng lót, Màu 1...)"
-                  className="h-9 rounded-lg border border-ink-border bg-white px-3 text-xs text-ink-charcoal"
-                />
-                <select
-                  value={manualMachine}
-                  onChange={(e) => setManualMachine(e.target.value)}
-                  aria-label="Chọn bộ máy in"
-                  className="h-9 rounded-lg border border-ink-border bg-white px-2.5 text-xs font-medium text-ink-charcoal"
-                >
-                  {FACTORY_MACHINE_GROUPS.map((g) => (
-                    <option key={g.id} value={g.label}>
-                      {g.label} ({g.machines.join(', ')})
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={manualCount}
-                  onChange={(e) => setManualCount(Math.max(1, Number(e.target.value) || 1))}
-                  aria-label="Số khung cần căng lại"
-                  className="h-9 rounded-lg border border-ink-border bg-white px-3 tabular-nums text-sm font-semibold text-ink-charcoal"
-                />
+              <div className="grid gap-3 sm:grid-cols-[1fr_10rem_6rem]">
+                <label className="space-y-1.5 text-sm font-medium text-ink-charcoal">
+                  <span className="block">Tên khung hoặc màu</span>
+                  <input type="text" value={manualFrameName} onChange={(e) => setManualFrameName(e.target.value)} placeholder="Vd: trắng lót" className={dialogInput} />
+                </label>
+                <label className="space-y-1.5 text-sm font-medium text-ink-charcoal">
+                  <span className="block">Máy in</span>
+                  <select value={manualMachine} onChange={(e) => setManualMachine(e.target.value)} className={dialogInput}>
+                    {FACTORY_MACHINE_GROUPS.map((g) => (
+                      <option key={g.id} value={g.label}>{g.label} ({g.machines.join(', ')})</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1.5 text-sm font-medium text-ink-charcoal">
+                  <span className="block">Số khung</span>
+                  <input type="number" min={1} max={50} value={manualCount} onChange={(e) => setManualCount(Math.max(1, Number(e.target.value) || 1))} className={dialogInput} />
+                </label>
               </div>
             )}
-          </div>
+          </section>
+        )}
 
-          {/* Step 3: Select Reason */}
-          <div className="space-y-2">
-            <span className="block text-xs font-medium text-ink-charcoal">3. Lý do căng gấp *</span>
-            <div className="flex flex-wrap gap-1.5">
-              {AD_HOC_REASONS.map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  aria-pressed={adHocReason === r}
-                  onClick={() => setAdHocReason(r)}
-                  className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
-                    adHocReason === r
-                      ? 'border-red-600 bg-red-700 text-white'
-                      : 'border-ink-border bg-white text-slate-700 hover:bg-ink-well'
-                  }`}
-                >
-                  {r}
-                </button>
-              ))}
-            </div>
-            {isDamagedReason && (
-              <div className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-950">
-                <Warning size={15} weight="fill" className="shrink-0 text-amber-700" aria-hidden="true" />
-                Hệ thống sẽ tạo phiếu hủy khung hỏng, chờ duyệt.
-              </div>
-            )}
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold text-ink-charcoal">Lý do</h3>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {AD_HOC_REASONS.map((r) => (
+              <button
+                key={r}
+                type="button"
+                aria-pressed={adHocReason === r}
+                onClick={() => setAdHocReason(r)}
+                className={`min-h-12 rounded-lg border px-2 py-1.5 text-sm font-medium transition-colors ${
+                  adHocReason === r ? 'border-ink-accent bg-ink-accent text-white' : 'border-slate-300 bg-white text-ink-charcoal hover:bg-ink-well'
+                }`}
+              >
+                {r}
+              </button>
+            ))}
           </div>
-
-          <div className="flex items-center justify-end gap-2 border-t border-ink-border pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-9 rounded-lg border border-ink-border bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-ink-well"
-            >
-              Đóng
-            </button>
-            <button
-              type="submit"
-              disabled={!canSubmit}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-red-700 px-5 py-2 text-xs font-medium text-white transition-colors hover:bg-red-800 disabled:opacity-45"
-            >
-              <CheckCircle size={16} weight="bold" aria-hidden="true" />
-              Gửi đề nghị căng gấp{effectiveCount > 0 ? ` (${effectiveCount} khung)` : ''}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+          {isDamagedReason && <p role="status" className="text-xs text-ink-muted">Gửi xong, app tạo phiếu hủy cho khung hỏng để chờ duyệt.</p>}
+        </section>
+      </form>
+    </Dialog>
   );
 };
