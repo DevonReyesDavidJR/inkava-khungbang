@@ -1,354 +1,351 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useKhungBan } from '../store/useKhungBanStore';
-import { FACTORY_MACHINE_GROUPS, getMachineTechnologies, TODAY } from '../data/seedData';
-import { DemandOrder } from '../types/khungban';
-import { Dialog, dialogBtn, dialogCheckbox, dialogInput, FrameLabel } from './Dialog';
+import { FACTORY_TECH_LABELS, formatVnDateShort, getMachineTechnologies, getMachineTechnology, TODAY } from '../data/seedData';
+import type { SupportItem } from '../types/khungban';
+import { fetchKhungByRef, formatKehoachSizeSummary, type KehoachKhungResponse } from '../services/kehoachApi';
+import { styleKey } from '../utils/demandScope';
+import { getVietnamNow } from '../utils/prepSchedule';
 import { isDamagedFrameText } from '../utils/screenRoomTick';
+import { colorsOf, seasonsOf, SUPPORT_REASONS, supportFrames, supportProblem, tlktFrameSets, type SupportDraft } from '../utils/supportRequests';
+import { Dialog, dialogBtn, dialogCheckbox, DialogChoices, dialogInput, FrameLabel } from './Dialog';
 
-interface AdHocModalProps {
-  open: boolean;
-  onClose: () => void;
+const field = 'block text-sm font-medium text-ink-charcoal';
+const setId = (s: SupportItem) => [s.color, s.technology, s.frameCode, s.print].join('|');
+
+interface StyleOption { code: string; customer: string; techs: string[]; day: string }
+
+/** Nhóm nút chọn nhiều, kèm dòng phụ (tên màu, đang có lệnh in). */
+function MultiChoices({ legend, options, value, onToggle }: {
+  legend: string;
+  options: { id: string; hint?: string }[];
+  value: string[];
+  onToggle: (id: string) => void;
+}) {
+  return (
+    <fieldset>
+      <legend className="mb-1.5 text-sm font-medium text-ink-charcoal">{legend}</legend>
+      <div className="flex flex-wrap gap-2">
+        {options.map((o) => {
+          const on = value.includes(o.id);
+          return (
+            <label key={o.id} className={`inline-flex min-h-11 max-w-full cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-1.5 text-sm ${on ? 'border-ink-accent bg-ink-well' : 'border-ink-border bg-white hover:bg-ink-well'}`}>
+              <input type="checkbox" className={dialogCheckbox} checked={on} onChange={() => onToggle(o.id)} />
+              <span className="min-w-0 break-words">
+                <span className="font-medium text-ink-charcoal">{o.id}</span>
+                {o.hint && <span className="block text-xs text-ink-muted">{o.hint}</span>}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
 }
 
-const AD_HOC_REASONS = [
-  'Khung rách giữa ca',
-  'Khung hỏng / Tụt độ căng',
-  'Kiểm phát hiện thiếu',
-  'Đổi rập phút chót',
-  'Mẫu gấp',
-  'Đổi kế hoạch máy',
-];
+/** Đề nghị Phòng Bảng chụp gấp: mã, mùa, màu, công nghệ, rồi khung theo TLKT. */
+export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const { addSupportRequest, demands, kehoachAssignments, supportRequests } = useKhungBan();
+  const [search, setSearch] = useState('');
+  const [listOpen, setListOpen] = useState(false);
+  const [code, setCode] = useState('');
+  const [tlkt, setTlkt] = useState<KehoachKhungResponse | null>(null);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [seasonPick, setSeasonPick] = useState<string>();
+  const [colorPicks, setColorPicks] = useState<string[]>([]);
+  const [techPicks, setTechPicks] = useState<string[]>([]);
+  const [picked, setPicked] = useState<Record<string, number[]>>({});
+  const [manual, setManual] = useState(false);
+  const [manualTech, setManualTech] = useState('');
+  const [manualName, setManualName] = useState('');
+  const [manualCount, setManualCount] = useState('1');
+  const [manualSeason, setManualSeason] = useState('');
+  const [manualColor, setManualColor] = useState('');
+  const [neededDate, setNeededDate] = useState(TODAY);
+  const [neededTime, setNeededTime] = useState('');
+  const [reason, setReason] = useState(SUPPORT_REASONS[0]);
+  const [note, setNote] = useState('');
+  const [tried, setTried] = useState(false);
 
-interface StyleOption {
-  styleCode: string;
-  customer: string;
-  techs: string[];
-  demands: DemandOrder[];
-  totalFrames: number;
-}
-
-interface SelectableFrame {
-  key: string;
-  demand: DemandOrder;
-  groupSize: string;
-  techLabel: string;
-  label: string;
-}
-
-function buildFramesForDemands(list: DemandOrder[]): SelectableFrame[] {
-  const frames: SelectableFrame[] = [];
-  for (const dm of list) {
-    const techLabel = getMachineTechnologies(dm.machine).join(' / ');
-    for (const gs of dm.groupSizes) {
-      const layers =
-        gs.colorLayers.length > 0
-          ? gs.colorLayers
-          : Array.from({ length: Math.max(1, gs.framesRequired) }, (_, i) => `Khung #${String(i + 1).padStart(2, '0')}`);
-      layers.forEach((layer, idx) => {
-        const displayLabel = gs.groupSize && !layer.includes(gs.groupSize) ? `${gs.groupSize} · ${layer}` : layer;
-        frames.push({
-          key: `${dm.id}::${gs.id}::${idx}`,
-          demand: dm,
-          groupSize: gs.groupSize,
-          techLabel,
-          label: displayLabel,
-        });
-      });
-    }
-  }
-  return frames;
-}
-
-function defaultUrgentTime(): string {
-  const d = new Date(Date.now() + 2 * 60 * 60 * 1000);
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${hh}:${mm}`;
-}
-
-export const AdHocModal: React.FC<AdHocModalProps> = ({ open, onClose }) => {
-  const { createAdHocRequest, demands } = useKhungBan();
-  const [searchStyle, setSearchStyle] = useState('');
-  const [selectedStyleCode, setSelectedStyleCode] = useState('');
-  const [selectedFrameKeys, setSelectedFrameKeys] = useState<Record<string, boolean>>({});
-  const [manualFrameName, setManualFrameName] = useState('');
-  const [manualMachine, setManualMachine] = useState('Oval');
-  const [manualCount, setManualCount] = useState(1);
-  const [adHocReason, setAdHocReason] = useState(AD_HOC_REASONS[0]);
-
-  const styleOptions = useMemo<StyleOption[]>(() => {
+  const styles = useMemo<StyleOption[]>(() => {
     const map = new Map<string, StyleOption>();
     for (const d of demands) {
       if (d.orderCancelled) continue;
-      const key = d.styleCode.trim();
-      const techs = getMachineTechnologies(d.machine);
-      const frames = d.groupSizes.reduce((s, g) => s + Math.max(1, g.colorLayers.length || g.framesRequired || 1), 0);
-      const existing = map.get(key);
-      if (!existing) {
-        map.set(key, {
-          styleCode: key,
-          customer: d.customer,
-          techs: [...techs],
-          demands: [d],
-          totalFrames: frames,
-        });
-      } else {
-        existing.demands.push(d);
-        existing.totalFrames += frames;
-        techs.forEach((t) => {
-          if (!existing.techs.includes(t)) existing.techs.push(t);
-        });
-      }
+      const day = d.productionDate || d.neededDate || ''; // ngày cần của lệnh API lùi 1 ngày, phiếu chụp thì theo ngày lên máy
+      const s = map.get(styleKey(d.styleCode)) ?? { code: d.styleCode.trim(), customer: d.customer.split(' · ')[0], techs: [], day: '' };
+      getMachineTechnologies(d.machine).forEach((t) => { if (!s.techs.includes(t)) s.techs.push(t); });
+      if (day >= TODAY && (s.day < TODAY || day < s.day)) s.day = day;
+      else if (s.day < TODAY && day > s.day) s.day = day;
+      map.set(styleKey(d.styleCode), s);
     }
-    return Array.from(map.values());
+    // Mã sắp cần lên trước, mã đã qua ngày xuống dưới (gần nhất trước).
+    return [...map.values()].sort((a, b) => Number(a.day < TODAY) - Number(b.day < TODAY) || (a.day < TODAY ? b.day.localeCompare(a.day) : a.day.localeCompare(b.day)) || a.code.localeCompare(b.code));
   }, [demands]);
+  const q = styleKey(search);
+  const suggestions = styles.filter((s) => !q || [s.code, s.customer, ...s.techs].some((t) => styleKey(t).includes(q)));
 
-  const filteredStyles = useMemo(() => {
-    const q = searchStyle.trim().toLowerCase();
-    if (!q) return styleOptions;
-    return styleOptions.filter(
-      (s) =>
-        s.styleCode.toLowerCase().includes(q) ||
-        s.customer.toLowerCase().includes(q) ||
-        s.techs.some((t) => t.toLowerCase().includes(q))
-    );
-  }, [styleOptions, searchStyle]);
-
-  const activeStyle = useMemo(
-    () => styleOptions.find((s) => s.styleCode === selectedStyleCode) ?? null,
-    [styleOptions, selectedStyleCode]
-  );
-
-  const styleFrames = useMemo(
-    () => (activeStyle ? buildFramesForDemands(activeStyle.demands) : []),
-    [activeStyle]
-  );
-
-  const tickedFrames = useMemo(
-    () => styleFrames.filter((f) => Boolean(selectedFrameKeys[f.key])),
-    [styleFrames, selectedFrameKeys]
-  );
-
-  if (!open) return null;
-
-  const isManualMode = !activeStyle && selectedStyleCode.trim().length > 0;
-  const isDamagedReason = isDamagedFrameText(adHocReason);
-  const effectiveCount = activeStyle ? tickedFrames.length : isManualMode ? Math.max(1, manualCount) : 0;
-  const canSubmit = Boolean(selectedStyleCode.trim()) && effectiveCount > 0;
-
-  const handleSelectStyle = (code: string) => {
-    setSelectedStyleCode(code);
-    setSelectedFrameKeys({});
-    setManualFrameName('');
-    setManualCount(1);
-  };
-
-  const toggleAllFrames = () => {
-    if (tickedFrames.length === styleFrames.length) {
-      setSelectedFrameKeys({});
-    } else {
-      const next: Record<string, boolean> = {};
-      styleFrames.forEach((f) => {
-        next[f.key] = true;
+  useEffect(() => {
+    if (!code) return;
+    const controller = new AbortController();
+    fetchKhungByRef(code, undefined, controller.signal)
+      .then((data) => { if (!controller.signal.aborted) setTlkt(data); })
+      .catch((e: unknown) => {
+        if (!controller.signal.aborted) setError(e instanceof Error && e.name !== 'AbortError' ? e.message : 'API Kế hoạch chưa trả lời.');
       });
-      setSelectedFrameKeys(next);
-    }
+    return () => controller.abort();
+  }, [code, attempt]);
+
+  const chooseCode = (next: string) => {
+    setCode(next.trim());
+    setTlkt(null); setError(''); setSeasonPick(undefined); setColorPicks([]); setTechPicks([]); setPicked({}); setManual(false); setListOpen(false); setTried(false);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!canSubmit) return;
+  const customer = styles.find((s) => styleKey(s.code) === styleKey(code))?.customer ?? tlkt?.items[0]?.customer ?? 'Nội bộ';
+  const running = kehoachAssignments.filter((a) => styleKey(a.ref) === styleKey(code) && a.day >= TODAY);
+  const seasons = tlkt ? seasonsOf(tlkt) : [];
+  const season = seasons.length === 1 ? seasons[0] : seasonPick;
+  const inSeason = running.filter((a) => styleKey(a.season) === styleKey(season ?? ''));
+  const allColors = tlkt && season ? colorsOf(tlkt, season) : [];
+  const colors = allColors.length === 1 ? allColors : colorPicks;
+  const sets = tlkt && season ? colors.flatMap((c) => tlktFrameSets(tlkt, season, c)) : [];
+  const allTechs = FACTORY_TECH_LABELS.filter((t) => sets.some((s) => s.technology === t));
+  const techs = allTechs.length === 1 ? allTechs : techPicks.filter((t) => allTechs.includes(t));
+  const shownSets = sets.filter((s) => techs.includes(s.technology));
+  const colorName = (c: string) => running.flatMap((a) => a.models ?? []).find((m) => styleKey(m.model) === styleKey(c) && m.name)?.name ?? undefined;
+  const noFrames = Boolean(tlkt) && (seasons.length === 0 || (Boolean(season) && colors.length > 0 && sets.length === 0));
 
-    const neededTime = defaultUrgentTime();
+  const count = Number(manualCount);
+  const items: SupportItem[] = !manual
+    ? shownSets.filter((s) => picked[setId(s)]?.length).map((s) => ({ ...s, picked: picked[setId(s)] }))
+    : manualTech && manualName.trim() && Number.isInteger(count) && count > 0 && count <= 50
+      ? [{
+          technology: manualTech, frameCode: manualName.trim(), sizes: [], color: manualColor.trim(), print: manualName.trim(),
+          keys: Array.from({ length: count }, (_, i) => `TAY:${i + 1}/${count}`),
+          labels: Array.from({ length: count }, (_, i) => `${manualName.trim()}${count > 1 ? ` · Khung ${i + 1}/${count}` : ''}`),
+          picked: Array.from({ length: count }, (_, i) => i),
+        }]
+      : [];
+  const draft: SupportDraft = { styleCode: code, customer, season: manual ? manualSeason.trim() : season ?? '', items, neededDate, neededTime, reason, note: note.trim() || undefined };
+  const total = supportFrames(draft);
+  const problem = code && manual && !items.length ? 'Nhập công nghệ, tên khung và số khung (1 đến 50).' : supportProblem(draft, supportRequests, getVietnamNow());
 
-    if (activeStyle) {
-      // Group ticked frames by demand so multi-tech styles keep exact machine & artwork metadata
-      const byDemand = new Map<string, SelectableFrame[]>();
-      for (const f of tickedFrames) {
-        const list = byDemand.get(f.demand.id) ?? [];
-        list.push(f);
-        byDemand.set(f.demand.id, list);
-      }
-      for (const [, frames] of byDemand) {
-        const dm = frames[0].demand;
-        const uniqueGroups = Array.from(new Set(frames.map((f) => f.groupSize))).join(', ');
-        createAdHocRequest({
-          styleCode: dm.styleCode,
-          poNumber: dm.poNumber || 'GẤP',
-          customer: dm.customer,
-          artworkCode: dm.artworkCode,
-          machine: dm.machine,
-          groupSize: uniqueGroups || dm.groupSizes[0]?.groupSize || 'Gấp',
-          selectedLayers: frames.map((f) => f.label),
-          framesCount: frames.length,
-          neededDate: TODAY,
-          neededTime,
-          urgent: true,
-          adHocReason,
-        });
-      }
-    } else {
-      createAdHocRequest({
-        styleCode: selectedStyleCode.trim(),
-        poNumber: 'GẤP',
-        customer: 'Nội bộ',
-        artworkCode: manualFrameName.trim() || selectedStyleCode.trim(),
-        machine: manualMachine,
-        groupSize: manualFrameName.trim() || 'Khung gấp',
-        selectedLayers: [manualFrameName.trim() || `${manualCount} khung cần căng lại`],
-        framesCount: Math.max(1, manualCount),
-        neededDate: TODAY,
-        neededTime,
-        urgent: true,
-        adHocReason,
-      });
-    }
-
-    setSearchStyle('');
-    setSelectedStyleCode('');
-    setSelectedFrameKeys({});
-    setManualFrameName('');
-    setManualCount(1);
-    onClose();
-  };
+  const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+  const dropPicks = (gone: (s: SupportItem) => boolean) => setPicked((prev) => {
+    const next = { ...prev };
+    sets.filter(gone).forEach((s) => delete next[setId(s)]);
+    return next;
+  });
+  const setFrames = (s: SupportItem, frames: number[]) => setPicked((prev) => ({ ...prev, [setId(s)]: frames }));
 
   return (
     <Dialog
-      width="md"
-      title="Báo căng khung gấp"
-      subtitle="Phòng Bảng nhận thông báo ngay khi gửi."
+      width="lg"
+      title="Báo in khẩn"
+      subtitle="Phòng Bảng nhận đề nghị và trả lời có kịp hay không."
       onClose={onClose}
       footer={
         <>
+          {tried && problem && <p role="alert" className="basis-full rounded-lg bg-red-50 px-3 py-2.5 text-sm font-medium text-red-900">{problem}</p>}
           <button type="button" onClick={onClose} className={dialogBtn.secondary}>Hủy</button>
-          <button type="submit" form="adhoc-form" disabled={!canSubmit} className={`${canSubmit ? dialogBtn.danger : dialogBtn.primary} flex-1 sm:flex-none`}>
-            {canSubmit ? `Gửi báo gấp ${effectiveCount} khung` : selectedStyleCode.trim() ? 'Chọn khung cần căng' : 'Chọn mã hàng'}
+          <button type="submit" form="adhoc-form" className={`${dialogBtn.danger} flex-1 sm:flex-none`}>
+            {total > 0 ? `Gửi đề nghị ${total} khung` : 'Gửi đề nghị'}
           </button>
         </>
       }
     >
-      <form id="adhoc-form" onSubmit={handleSubmit} className="space-y-5 px-4 pb-5 sm:px-5">
-        <section className="space-y-2">
-          <h3 className="text-sm font-semibold text-ink-charcoal">Mã hàng</h3>
-          {selectedStyleCode ? (
-            <div className="flex min-h-14 items-center gap-3 rounded-lg border-2 border-ink-accent px-3.5 py-1.5">
-              <span className="min-w-0 flex-1 break-words">
-                <span className="block text-base font-semibold text-ink-charcoal">{selectedStyleCode}</span>
-                <span className="block text-xs text-ink-muted">
-                  {activeStyle ? [activeStyle.customer, activeStyle.techs.join(' và '), `${activeStyle.totalFrames} khung`].filter(Boolean).join(', ') : 'Mã không có trong kế hoạch, nhập khung bên dưới'}
+      <form
+        id="adhoc-form"
+        noValidate
+        className="space-y-5 px-4 pb-5 sm:px-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setTried(true);
+          if (problem) return;
+          addSupportRequest(draft);
+          onClose();
+        }}
+      >
+        <section>
+          {code ? (
+            <>
+              <h3 className="mb-1.5 text-sm font-medium text-ink-charcoal">Mã hàng</h3>
+              <div className="flex min-h-14 items-center gap-3 rounded-lg border-2 border-ink-accent px-3.5 py-1.5">
+                <span className="min-w-0 flex-1 break-words">
+                  <span className="block text-base font-semibold text-ink-charcoal">{code}</span>
+                  <span className="block text-xs text-ink-muted">{customer}</span>
                 </span>
-              </span>
-              <button type="button" onClick={() => handleSelectStyle('')} className={dialogBtn.link}>Đổi mã</button>
-            </div>
+                <button type="button" onClick={() => chooseCode('')} className={dialogBtn.link}>Đổi mã</button>
+              </div>
+            </>
           ) : (
             <>
-              <input
-                type="search"
-                aria-label="Tìm mã hàng hoặc khách hàng"
-                value={searchStyle}
-                onChange={(e) => setSearchStyle(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
-                placeholder="Tìm mã hoặc khách hàng"
-                className={dialogInput}
-              />
-              <div className="max-h-56 overflow-y-auto rounded-lg border border-ink-border">
-                {filteredStyles.map((s) => (
-                  <button
-                    key={s.styleCode}
-                    type="button"
-                    onClick={() => handleSelectStyle(s.styleCode)}
-                    className="flex min-h-12 w-full items-center gap-3 border-b border-ink-border px-3.5 py-1.5 text-left text-sm last:border-b-0 hover:bg-ink-well"
-                  >
-                    <span className="min-w-0 flex-1 break-words">
-                      <span className="font-semibold text-ink-charcoal">{s.styleCode}</span>
-                      <span className="ml-2 text-ink-muted">{s.customer}</span>
-                    </span>
-                    <span className="shrink-0 text-xs tabular-nums text-ink-muted">{s.techs.join(', ')}, {s.totalFrames} khung</span>
-                  </button>
-                ))}
-                {filteredStyles.length === 0 && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-sm text-ink-muted">
-                    <span>{searchStyle.trim() ? `Không thấy mã ${searchStyle.trim()} trong kế hoạch.` : 'Chưa có mã nào trong kế hoạch. Nhập mã cần báo.'}</span>
-                    {searchStyle.trim() && (
-                      <button type="button" onClick={() => handleSelectStyle(searchStyle.trim())} className={dialogBtn.secondary}>Dùng mã này</button>
-                    )}
-                  </div>
-                )}
-              </div>
+              <label className={field}>Mã hàng
+                <input
+                  type="search"
+                  value={search}
+                  autoComplete="off"
+                  onFocus={() => setListOpen(true)}
+                  onClick={() => setListOpen(true)}
+                  onChange={(e) => { setSearch(e.target.value); setListOpen(true); }}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter') return;
+                    e.preventDefault();
+                    if (search.trim()) chooseCode(styles.find((s) => styleKey(s.code) === q)?.code ?? search);
+                  }}
+                  placeholder="Nhấn để chọn, hoặc gõ mã, khách hàng"
+                  className={`${dialogInput} mt-1.5`}
+                />
+              </label>
+              {listOpen && (
+                <div className="mt-2 max-h-64 overflow-y-auto rounded-lg border border-ink-border">
+                  {suggestions.map((s) => (
+                    <button
+                      key={s.code}
+                      type="button"
+                      onClick={() => chooseCode(s.code)}
+                      className="flex min-h-12 w-full items-center gap-3 border-b border-ink-border px-3.5 py-1.5 text-left text-sm last:border-b-0 hover:bg-ink-well"
+                    >
+                      <span className="min-w-0 flex-1 break-words">
+                        <span className="font-semibold text-ink-charcoal">{s.code}</span>
+                        <span className="block text-xs text-ink-muted">{s.customer}, {s.techs.join(', ')}</span>
+                      </span>
+                      {s.day && <span className="shrink-0 text-xs tabular-nums text-ink-muted">Cần {formatVnDateShort(s.day)}</span>}
+                    </button>
+                  ))}
+                  {q && !styles.some((s) => styleKey(s.code) === q) && (
+                    <button type="button" onClick={() => chooseCode(search)} className="flex min-h-12 w-full items-center px-3.5 text-left text-sm font-medium text-ink-charcoal hover:bg-ink-well">
+                      Tra mã {search.trim()} trong TLKT
+                    </button>
+                  )}
+                  {!q && styles.length === 0 && <p className="px-3.5 py-3 text-sm text-ink-muted">Chưa có mã trong kế hoạch. Gõ mã cần báo.</p>}
+                </div>
+              )}
             </>
           )}
         </section>
 
-        {selectedStyleCode && (
-          <section className="space-y-1">
-            <div className="flex min-h-11 items-center justify-between gap-3">
-              <h3 className="text-sm font-semibold text-ink-charcoal">Khung cần căng lại</h3>
-              {activeStyle && styleFrames.length > 0 && (
-                <button type="button" onClick={toggleAllFrames} className={dialogBtn.link}>
-                  {tickedFrames.length === styleFrames.length ? 'Bỏ chọn hết' : 'Chọn tất cả'}
-                </button>
-              )}
-            </div>
-            {activeStyle ? (
-              <div className="max-h-72 overflow-y-auto rounded-lg border border-ink-border">
-                {styleFrames.map((frame) => {
-                  const checked = Boolean(selectedFrameKeys[frame.key]);
-                  return (
-                    <label key={frame.key} className={`flex min-h-13 cursor-pointer items-center gap-3 border-b border-ink-border px-3.5 py-1.5 last:border-b-0 ${checked ? 'bg-ink-well' : 'hover:bg-ink-paper'}`}>
-                      <input
-                        type="checkbox"
-                        className={dialogCheckbox}
-                        checked={checked}
-                        onChange={() => setSelectedFrameKeys((prev) => ({ ...prev, [frame.key]: !prev[frame.key] }))}
-                      />
-                      <FrameLabel label={frame.label} />
-                      <span className="shrink-0 text-xs text-ink-muted">{frame.techLabel}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="grid gap-3 sm:grid-cols-[1fr_10rem_6rem]">
-                <label className="space-y-1.5 text-sm font-medium text-ink-charcoal">
-                  <span className="block">Tên khung hoặc màu</span>
-                  <input type="text" value={manualFrameName} onChange={(e) => setManualFrameName(e.target.value)} placeholder="Vd: trắng lót" className={dialogInput} />
-                </label>
-                <label className="space-y-1.5 text-sm font-medium text-ink-charcoal">
-                  <span className="block">Máy in</span>
-                  <select value={manualMachine} onChange={(e) => setManualMachine(e.target.value)} className={dialogInput}>
-                    {FACTORY_MACHINE_GROUPS.map((g) => (
-                      <option key={g.id} value={g.label}>{g.label} ({g.machines.join(', ')})</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="space-y-1.5 text-sm font-medium text-ink-charcoal">
-                  <span className="block">Số khung</span>
-                  <input type="number" min={1} max={50} value={manualCount} onChange={(e) => setManualCount(Math.max(1, Number(e.target.value) || 1))} className={dialogInput} />
-                </label>
+        {code && !manual && (
+          <>
+            {!tlkt && !error && <p role="status" className="rounded-lg bg-ink-well px-3 py-2.5 text-sm text-ink-charcoal">Đang tra TLKT mã {code}. Lần đầu có thể mất khoảng 15 giây.</p>}
+            {(error || noFrames) && (
+              <div role="alert" className="rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-950">
+                <p>{error || `TLKT chưa có khung cho mã ${code}${season ? ` mùa ${season}` : ''}${colors.length ? ` màu ${colors.join(', ')}` : ''}.`}</p>
+                {error && <button type="button" onClick={() => { setError(''); setAttempt((n) => n + 1); }} className={`${dialogBtn.link} mr-4`}>Tra lại</button>}
               </div>
             )}
+            {seasons.length > 0 && (
+              <DialogChoices
+                legend="Mùa"
+                options={seasons}
+                labels={Object.fromEntries(seasons.map((s) => [s, `${s}${running.some((a) => styleKey(a.season) === styleKey(s)) ? ', đang có lệnh in' : ''}`]))}
+                value={season}
+                onChange={(s) => { if (s === season) return; setSeasonPick(s); setColorPicks([]); setTechPicks([]); setPicked({}); }}
+              />
+            )}
+            {allColors.length > 0 && (
+              <MultiChoices
+                legend="Màu"
+                options={allColors.map((c) => ({ id: c, hint: colorName(c) }))}
+                value={colors}
+                onToggle={(c) => { if (allColors.length === 1) return; setColorPicks((l) => toggle(l, c)); dropPicks((s) => s.color === c); }}
+              />
+            )}
+            {allTechs.length > 0 && (
+              <MultiChoices
+                legend="Công nghệ"
+                options={allTechs.map((t) => ({ id: t, hint: inSeason.some((a) => getMachineTechnology(a.machine || a.technologyLabel) === t) ? 'Đang có lệnh in' : undefined }))}
+                value={techs}
+                onToggle={(t) => { if (allTechs.length === 1) return; setTechPicks((l) => toggle(l, t)); dropPicks((s) => s.technology === t); }}
+              />
+            )}
+            {shownSets.length > 0 && (
+              <section className="space-y-3">
+                <h3 className="text-sm font-medium text-ink-charcoal">Khung cần chụp</h3>
+                {shownSets.map((s) => {
+                  const on = picked[setId(s)] ?? [];
+                  const all = on.length === s.keys.length;
+                  const size = formatKehoachSizeSummary(undefined, s.sizes);
+                  return (
+                    <div key={setId(s)} className="overflow-hidden rounded-lg border border-ink-border">
+                      <label className="flex min-h-13 cursor-pointer items-center gap-3 border-b border-ink-border bg-ink-paper px-3.5 py-2">
+                        <input
+                          type="checkbox"
+                          className={dialogCheckbox}
+                          checked={all}
+                          ref={(el) => { if (el) el.indeterminate = on.length > 0 && !all; }}
+                          onChange={() => setFrames(s, all ? [] : s.keys.map((_, i) => i))}
+                        />
+                        <span className="min-w-0 flex-1 break-words text-sm">
+                          <span className="font-semibold text-ink-charcoal">{s.technology}, {s.frameCode || 'chưa có mã khung'}</span>
+                          <span className="block text-xs text-ink-muted">{[size && `Size ${size}`, colors.length > 1 && `màu ${s.color}`, s.print].filter(Boolean).join(', ')}</span>
+                        </span>
+                        <span className="shrink-0 text-xs tabular-nums text-ink-muted">{on.length}/{s.keys.length} khung</span>
+                      </label>
+                      {s.labels.map((label, i) => (
+                        <label key={s.keys[i]} className={`flex min-h-12 cursor-pointer items-center gap-3 border-b border-ink-border px-3.5 py-1.5 last:border-b-0 ${on.includes(i) ? 'bg-ink-well' : 'hover:bg-ink-paper'}`}>
+                          <input
+                            type="checkbox"
+                            className={dialogCheckbox}
+                            checked={on.includes(i)}
+                            onChange={() => setFrames(s, on.includes(i) ? on.filter((x) => x !== i) : [...on, i].sort((a, b) => a - b))}
+                          />
+                          <FrameLabel label={label} />
+                        </label>
+                      ))}
+                    </div>
+                  );
+                })}
+              </section>
+            )}
+            <button type="button" onClick={() => setManual(true)} className={dialogBtn.link}>Không thấy khung cần chụp? Nhập tay</button>
+          </>
+        )}
+
+        {code && manual && (
+          <section>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className={field}>Công nghệ
+                <select value={manualTech} onChange={(e) => setManualTech(e.target.value)} className={`${dialogInput} mt-1.5`}>
+                  <option value="">Chọn công nghệ</option>
+                  {FACTORY_TECH_LABELS.map((t) => <option key={t}>{t}</option>)}
+                </select>
+              </label>
+              <label className={field}>Mã khung hoặc tên khung
+                <input value={manualName} onChange={(e) => setManualName(e.target.value)} placeholder="Vd: 249B_G4_YULEX" className={`${dialogInput} mt-1.5`} />
+              </label>
+              <label className={field}>Mùa (không bắt buộc)
+                <input value={manualSeason} onChange={(e) => setManualSeason(e.target.value)} placeholder="Vd: FW26" className={`${dialogInput} mt-1.5`} />
+              </label>
+              <label className={field}>Màu (không bắt buộc)
+                <input value={manualColor} onChange={(e) => setManualColor(e.target.value)} className={`${dialogInput} mt-1.5`} />
+              </label>
+              <label className={field}>Số khung
+                <input type="number" inputMode="numeric" min={1} max={50} value={manualCount} onChange={(e) => setManualCount(e.target.value)} className={`${dialogInput} mt-1.5 tabular-nums`} />
+              </label>
+            </div>
+            <button type="button" onClick={() => setManual(false)} className={dialogBtn.link}>Chọn theo TLKT</button>
           </section>
         )}
 
-        <section className="space-y-2">
-          <h3 className="text-sm font-semibold text-ink-charcoal">Lý do</h3>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {AD_HOC_REASONS.map((r) => (
-              <button
-                key={r}
-                type="button"
-                aria-pressed={adHocReason === r}
-                onClick={() => setAdHocReason(r)}
-                className={`min-h-12 rounded-lg border px-2 py-1.5 text-sm font-medium transition-colors ${
-                  adHocReason === r ? 'border-ink-accent bg-ink-accent text-white' : 'border-slate-300 bg-white text-ink-charcoal hover:bg-ink-well'
-                }`}
-              >
-                {r}
-              </button>
-            ))}
-          </div>
-          {isDamagedReason && <p role="status" className="text-xs text-ink-muted">Gửi xong, app tạo phiếu hủy cho khung hỏng để chờ duyệt.</p>}
-        </section>
+        {code && (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <label className={field}>Ngày cần
+                <input type="date" min={TODAY} value={neededDate} onChange={(e) => setNeededDate(e.target.value)} className={`${dialogInput} mt-1.5`} />
+              </label>
+              <label className={field}>Giờ cần
+                <input type="time" value={neededTime} onChange={(e) => setNeededTime(e.target.value)} className={`${dialogInput} mt-1.5`} />
+              </label>
+            </div>
+            <div>
+              <DialogChoices legend="Lý do" options={SUPPORT_REASONS} value={reason} onChange={setReason} />
+              {(isDamagedFrameText(reason) || isDamagedFrameText(note)) && <p role="status" className="mt-2 text-xs text-ink-muted">Gửi xong, app tạo phiếu hủy cho khung hỏng để chờ duyệt.</p>}
+            </div>
+            <label className={field}>Ghi chú (không bắt buộc)
+              <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Vd: máy OV18M chờ khung từ 13 giờ" className={`${dialogInput} mt-1.5`} />
+            </label>
+          </>
+        )}
       </form>
     </Dialog>
   );

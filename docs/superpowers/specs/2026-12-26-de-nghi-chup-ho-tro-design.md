@@ -1,6 +1,6 @@
 # Đề nghị chụp hỗ trợ và báo in khẩn theo TLKT
 
-Ngày: 2026-12-26 · Trạng thái: chờ duyệt
+Ngày: 2026-12-26 · Trạng thái: đã duyệt, đã làm
 
 ## Vì sao
 
@@ -34,7 +34,8 @@ Bước nào chỉ có một lựa chọn thì app chọn sẵn. Đổi bước 
 **Trên Kế hoạch chụp**
 - Gửi xong, đề nghị hiện ngay ở đầu danh sách, nhãn "Cần hỗ trợ" nháy đỏ tới khi Phòng Bảng trả lời. Mã đã có trong danh sách cũng có nhãn này. Dòng đề nghị ghi mùa, màu, công nghệ, mã khung, số khung, giờ cần, lý do và người gửi.
 - Phòng Bảng bấm "Nhận" (nhập giờ dự kiến xong) hoặc "Không kịp" (bắt buộc lý do).
-- Đã nhận: nhãn đỏ đứng yên "Hỗ trợ, xong lúc 15:30", mã lên đầu danh sách hôm nay.
+- Đã nhận: nhãn đỏ đứng yên "Hỗ trợ, xong lúc 15:30", đề nghị nằm trong khung "Đề nghị chụp hỗ trợ" ở đầu trang, xem ngày nào cũng thấy. Phiếu của nó lên đầu ngày đã xếp, không bị dời ngày.
+- Trong hộp xác nhận chụp, khung được đề nghị có nhãn "Hỗ trợ". Đã nhận mà không làm được thì vẫn bấm "Không kịp" được.
 - Không kịp: đề nghị rời danh sách, người gửi thấy lý do và gửi lại được.
 - Chụp đủ các khung đã chọn thì đề nghị tự xong, báo cho người gửi.
 

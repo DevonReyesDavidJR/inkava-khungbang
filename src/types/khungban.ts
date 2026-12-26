@@ -249,6 +249,44 @@ export interface ErrorReport {
   resolvedDay?: string;   // YYYY-MM-DD; có giá trị là đã sửa
 }
 
+/** Một bộ khung trong đề nghị chụp hỗ trợ: cả danh sách khung TLKT và vị trí các khung được chọn. */
+export interface SupportItem {
+  technology: string;     // Oval, Bàn in tay...
+  frameCode: string;      // rỗng khi TLKT chưa có mã khung
+  sizes: string[];
+  color: string;
+  print: string;
+  keys: string[];
+  labels: string[];
+  picked: number[];
+}
+
+/** CHO: Phòng Bảng chưa trả lời. */
+export type SupportStatus = 'CHO' | 'NHAN' | 'KHONG_KIP' | 'RUT' | 'XONG';
+
+export interface SupportRequest {
+  id: string;
+  styleCode: string;
+  customer: string;
+  season: string;
+  items: SupportItem[];
+  neededDate: string;     // YYYY-MM-DD
+  neededTime: string;     // HH:mm
+  reason: string;
+  note?: string;
+  status: SupportStatus;
+  requestedBy: string;
+  requestedRole: UserRole;
+  requestedAt: string;
+  answeredBy?: string;
+  answeredAt?: string;
+  answerNote?: string;    // lý do không kịp
+  readyDate?: string;     // dự kiến xong
+  readyTime?: string;
+  /** Phiếu chụp của đề nghị đã nhận. Không có keys: tính theo cả phiếu. created: phiếu do đề nghị tạo ra. */
+  links?: { requestId: string; keys?: string[]; created?: boolean }[];
+}
+
 type NotificationSeverity = 'INFO' | 'WARNING' | 'CRITICAL' | 'SUCCESS';
 
 export interface AppNotification {

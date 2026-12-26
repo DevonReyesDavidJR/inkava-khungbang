@@ -892,4 +892,63 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(shared.reduce((n, g) => n + g.totalFrames - g.doneFrames, 0), 4);
 }
 
+// Đề nghị chụp hỗ trợ
+{
+  const sup = await import('../src/utils/supportRequests');
+  const { mergeStates } = await import('../src/utils/stateMerge');
+  const row = (codeMuc: string, soKhung = 1) => ({ bangFilm: '1', lua: '1000', mesh: null, khungDp: null, tieuChuanChup: '15', doDayKhung: null, soLanGat: null, soLanIn: 1, soKhung, codeMuc });
+  const print = (o: any) => ({ customer: 'DEC', ref: 'M1', color: 'C1', sku: 'x', than: null, khungChung: [], khungNhomKhac: [],
+    sizeGroups: o.code ? [{ groupSizeId: 1, groupSize: 'S-M', sizes: ['S', 'M'], khung: [{ rowId: 1, note: null, khung: { oval: o.code } }] }] : [],
+    soKhung: { oval: { soKhung: o.rows.reduce((n: number, q: any) => n + q.soKhung, 0), khungChiTiet: o.rows } }, ...o });
+  const resp = { seasonsForRef: [], machines: {}, items: [
+    print({ season: 'FW26', printId: 1, print: 'YULEX', code: 'OV1', rows: [row('LOT'), row('MAU', 2)] }),
+    print({ season: 'FW26', printId: 2, print: 'YULEX + 2MM', rows: [row('LOT'), row('MAU', 2)] }),
+    print({ season: 'SS27', printId: 3, print: 'YULEX', code: 'OV1', rows: [row('LOT'), row('MAU', 3)] }),
+    print({ season: 'FW26', printId: 4, print: 'YULEX', color: 'C2', code: 'OV1', rows: [row('KHAC')] }),
+  ] } as any;
+  assert.deepEqual(sup.seasonsOf(resp), ['FW26', 'SS27']);
+  assert.deepEqual(sup.colorsOf(resp, 'FW26'), ['C1', 'C2']);
+  const [set, ...rest] = sup.tlktFrameSets(resp, 'FW26', 'C1');
+  assert.equal(rest.length, 0); // hình in gộp cùng thông số là một bộ
+  assert.deepEqual([set.technology, set.frameCode, set.keys.length, set.print], ['Oval', 'OV1', 3, 'YULEX, YULEX + 2MM']);
+  assert.equal(sup.tlktFrameSets(resp, 'SS27', 'C1')[0].keys.length, 4);
+
+  const ticket = (o: any = {}) => ({ id: 'T', styleCode: 'm1', machine: 'Oval (OV18)', kehoachSeason: 'FW26', groupSize: 'OV1', status: 'DA_XEP', framesCount: 3,
+    frameApprovalKeys: set.keys, selectedLayers: set.labels, ...o }) as any;
+  const item = { ...set, picked: [0, 1] };
+  const sr = { id: 'HT1', styleCode: 'M1', customer: '', season: 'FW26', items: [item], neededDate: '2026-12-26', neededTime: '15:30', reason: 'Hỗ trợ sản xuất', status: 'CHO', requestedBy: 'A', requestedRole: 'SX_LEAD', requestedAt: '' } as any;
+  // Khung đã có phiếu: không tạo thêm. Đã chụp, khác mùa hoặc khác màu: cần phiếu mới.
+  assert.deepEqual(sup.resolveSupport(sr, [ticket()]), { links: [{ requestId: 'T', keys: [set.keys[0], set.keys[1]] }], fresh: [] });
+  assert.deepEqual(sup.resolveSupport(sr, [ticket({ completedFrameIndices: [0] })]).fresh[0].picked, [0]);
+  assert.deepEqual(sup.resolveSupport(sr, [ticket({ kehoachSeason: 'SS27' })]).fresh[0].picked, [0, 1]);
+  assert.deepEqual(sup.resolveSupport(sr, [ticket({ status: 'DA_XONG' })]).fresh[0].picked, [0, 1]);
+  const [c2] = sup.tlktFrameSets(resp, 'FW26', 'C2');
+  assert.equal(sup.resolveSupport({ ...sr, items: [{ ...c2, picked: [0] }] }, [ticket()]).fresh.length, 1);
+  // Phiếu gộp hai màu: khung của màu sau có tiền tố hình in.
+  const two = ticket({ frameApprovalKeys: [...set.keys, `P4|${c2.keys[0]}`], selectedLayers: [...set.labels, ...c2.labels], framesCount: 4 });
+  assert.deepEqual(sup.resolveSupport({ ...sr, items: [{ ...c2, picked: [0] }] }, [two]).links, [{ requestId: 'T', keys: [`P4|${c2.keys[0]}`] }]);
+  const made = sup.supportTicket(sr, item, 'ADH1', '2026-12-26', '');
+  assert.deepEqual([made.framesCount, made.type, made.adHocReason, made.plannedDate], [2, 'AD_HOC', 'Hỗ trợ sản xuất', '2026-12-26']);
+  // Chụp đủ các khung đã chọn thì xong, dù phiếu còn khung khác.
+  const taken = { ...sr, status: 'NHAN', links: [{ requestId: 'T', keys: [set.keys[0], set.keys[1]] }] };
+  assert.equal(sup.supportDone(taken, [ticket({ completedFrameIndices: [0] })]), false);
+  assert.equal(sup.supportDone(taken, [ticket({ completedFrameIndices: [0, 1] })]), true);
+  assert.equal(sup.supportDone(taken, []), false);
+  // Thiếu giờ, giờ đã qua, trùng khung đang chờ.
+  const now = '2026-12-26T14:00';
+  assert.equal(sup.supportProblem(sr, [], now), null);
+  assert.match(sup.supportProblem({ ...sr, neededTime: '' }, [], now)!, /Chọn ngày và giờ/);
+  assert.match(sup.supportProblem({ ...sr, neededTime: '14:00' }, [], now)!, /đã qua/);
+  assert.match(sup.supportProblem(sr, [sr], now)!, /đã có đề nghị/);
+  assert.equal(sup.supportProblem({ ...sr, items: [{ ...set, picked: [2] }] }, [sr], now), null);
+  assert.equal(sup.supportProblem(sr, [{ ...sr, status: 'KHONG_KIP' }], now), null);
+  // Không kịp sau khi nhận: bỏ phiếu tạo thêm nếu chưa chụp khung nào.
+  const withMade = { ...taken, links: [{ requestId: 'ADH1', created: true }, { requestId: 'T' }] };
+  assert.deepEqual(sup.dropUnshotSupportTickets(withMade, [made, ticket()]).map((q) => q.id), ['T']);
+  assert.equal(sup.dropUnshotSupportTickets(withMade, [{ ...made, completedFrameIndices: [0] }]).length, 1);
+  assert.equal(sup.pruneSupportRequests([sr], '2027-01-27').length, 0);
+  // Hai máy gửi cùng lúc: giữ cả hai.
+  assert.equal(mergeStates({ supportRequests: [] as any[] }, { supportRequests: [sr] }, { supportRequests: [{ ...sr, id: 'HT2' }] }).supportRequests.length, 2);
+}
+
 console.log('check-kehoach: OK');

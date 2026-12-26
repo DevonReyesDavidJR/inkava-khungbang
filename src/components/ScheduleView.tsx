@@ -33,6 +33,8 @@ import { ErrorReportDialog, type ErrorReportTarget } from './ErrorReportDialog';
 import { OffPlanNoteControl } from './OffPlanNoteControl';
 import { offPlanInfo } from '../utils/offPlanNotes';
 import { ErrorReportList } from './ErrorReportList';
+import { SupportRequestPanel, SupportTag } from './SupportRequestPanel';
+import { isOpenSupport, resolveSupport } from '../utils/supportRequests';
 import { errorReportText, errorReportsForCodes, openErrorReports, SIDE_LABEL } from '../utils/errorReports';
 import { registerFrameKey } from '../utils/registerFrame';
 import { ShotsNotInPlan } from './ShotsNotInPlan';
@@ -140,6 +142,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     enrichRequestChecklist,
     errorReports,
     resolveErrorReport,
+    supportRequests,
   } = useKhungBan();
   const [errorTarget, setErrorTarget] = useState<ErrorReportTarget | null>(null);
 
@@ -903,11 +906,21 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     return Boolean(realtimeSync.from && realtimeSync.to && r.plannedDate >= realtimeSync.from && r.plannedDate <= realtimeSync.to);
   };
 
+  // Phiếu nằm trong đề nghị chụp hỗ trợ đang mở: gắn nhãn và lên đầu ngày của nó.
+  const supportLinks = (supportRequests ?? []).filter(isOpenSupport).flatMap((sr) => (sr.links ?? resolveSupport(sr, requests).links).map((l) => ({ ...l, sr })));
+  const supportByReq = new Map(supportLinks.map((l) => [l.requestId, l.sr] as const));
+  /** Khung đang được đề nghị chụp hỗ trợ, để Phòng Bảng biết chụp khung nào trước trong bộ. */
+  const isSupportFrame = (item: ModalFrameItem) => {
+    const key = requests.find((r) => r.id === item.reqId)?.frameApprovalKeys?.[item.globalIndex];
+    return supportLinks.some((l) => l.requestId === item.reqId && (!l.keys || l.keys.includes(key ?? '')));
+  };
+
   const dayList = scopedRequests
     .filter((r) => matchesFilters(r) && inDay(r, selectedDay))
     .sort(
       (a, b) =>
         (a.plannedDate || '9999-99-99').localeCompare(b.plannedDate || '9999-99-99') ||
+        Number(supportByReq.has(b.id)) - Number(supportByReq.has(a.id)) ||
         getPrepPriority(a) - getPrepPriority(b) ||
         a.styleCode.localeCompare(b.styleCode)
     );
@@ -1015,6 +1028,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     const techs = Array.from(styleTechMap.get(g.styleCode) ?? []);
     return (
       <>
+        {[...new Set(g.requests.flatMap((q) => supportByReq.get(q.id) ?? []))].map((sr) => <SupportTag key={sr.id} request={sr} />)}
         {isOverdue && <span className={ALERT_TAG}>{overdueLabel(g)}</span>}
         {goneLabel(g) && <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-700">{goneLabel(g)}</span>}
         {g.urgent && (
@@ -1478,6 +1492,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
             </button>
           )}
       </PageHeader>
+
+      {!isSampleTeam && <SupportRequestPanel canAnswer={canConfirmFrames} canSend={perms.canCreateAdHoc} onConfirm={openConfirmGroupModal} />}
 
       <WorkIncidentStrip
         incidents={workIncidents(requests, disposals, TODAY)}
@@ -2165,6 +2181,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 <FrameLabel label={item.label} table />
                 {isDoneItem ? (
                   <span className={`w-16 shrink-0 text-xs font-medium ${isChecked ? 'text-emerald-900' : 'text-amber-900'}`}>{isChecked ? 'Đã xong' : 'Bỏ tích'}</span>
+                ) : isSupportFrame(item) ? (
+                  <span className="w-16 shrink-0"><span className="rounded-md bg-red-700 px-1.5 py-0.5 text-xs font-semibold text-white">Hỗ trợ</span></span>
                 ) : !isChecked && requests.find((r) => r.id === item.reqId)?.screenEditedAt ? (
                   <span className="w-16 shrink-0 text-xs font-medium text-amber-900">Chưa chụp</span>
                 ) : <span className="hidden w-16 shrink-0 lg:block" />}
