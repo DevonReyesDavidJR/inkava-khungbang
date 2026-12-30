@@ -142,6 +142,11 @@ function parseFrameSizeFamily(groupSize: string): { baseCode: string; sizeTag: s
   return null;
 }
 
+/** Size của phiếu: theo mã khung (SIZE 2XL → 2XL), mã khung không có size thì theo nhóm size của lệnh; rỗng khi cả hai đều không ghi. */
+export function requestSizeTag(r: PrepRequest): string {
+  return parseFrameSizeFamily(r.groupSize)?.sizeTag.replace(/^SIZE\s*/i, '') || formatKehoachSizeSummary(r.nhomSize, r.sizes);
+}
+
 function isSharedCodeKhung(r: PrepRequest): boolean {
   if (r.type === 'AD_HOC' || r.kehoachNoFrameCode) return false;
   const gs = r.groupSize.trim();
@@ -168,16 +173,14 @@ function buildSizeVariants(reqs: PrepRequest[]): SizeVariantBucket[] {
   }
   return Array.from(byFrame.entries())
     .map(([frameCode, list]) => {
-      const parsed = parseFrameSizeFamily(frameCode);
       const rep = getRepresentativeSharedRequest(list);
-      const apiSize = formatKehoachSizeSummary(rep.nhomSize, rep.sizes);
       const allDone = list.every((req) => req.status === 'DA_XONG');
       const maxDone = Math.max(
         ...list.map((req) => (req.status === 'DA_XONG' ? rep.framesCount : (req.completedFrameIndices?.length ?? 0)))
       );
       return {
         // Nhãn theo size của khung (vd. SIZE 2XL → 2XL); nhóm size của lệnh API có thể gộp nhiều size (XL, 2XL) nên chỉ dùng khi mã khung không có size.
-        sizeTag: parsed?.sizeTag.replace(/^SIZE\s*/i, '') || apiSize || frameCode,
+        sizeTag: requestSizeTag(rep) || frameCode,
         frameCode,
         requests: list,
         totalFrames: rep.framesCount,

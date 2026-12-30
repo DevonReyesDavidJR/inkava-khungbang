@@ -5,7 +5,7 @@ import { lookupScreenRoomShotsBetween } from '../services/screenRoomPlan';
 import { useKhungBan } from '../store/useKhungBanStore';
 import type { ScreenRoomPlanRow } from '../types/khungban';
 import { exportPlanVsShotExcel } from '../utils/excelUtils';
-import { buildPlanVsShot, planVsShotLabel, planVsShotPercents, type PlanVsShotResult, type PlanVsShotRow } from '../utils/planVsShot';
+import { buildPlanVsShot, missingSizeLines, planVsShotLabel, planVsShotPercents, type PlanVsShotMissing, type PlanVsShotResult, type PlanVsShotRow } from '../utils/planVsShot';
 import { FeatureIcon } from './FeatureIcon';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
 
@@ -75,6 +75,24 @@ function Cell({ frames, days, note }: { frames: number; days: string[]; note?: s
   );
 }
 
+const SIZE_TONE = { done: 'text-emerald-800', missing: 'text-red-800', unclear: 'text-amber-900' };
+
+/** Mã thiếu khung: size nào đã chụp, size nào chưa, và từng dòng Phòng Bảng đã ghi. */
+function MissingDetail({ missing }: { missing: PlanVsShotMissing }) {
+  return (
+    <div className="mt-1.5 space-y-1 text-xs tabular-nums text-ink-charcoal">
+      {missingSizeLines(missing).map((l) => (
+        <p key={l.label} className="break-words"><span className={`font-semibold ${SIZE_TONE[l.tone]}`}>{l.label}:</span> {l.text}</p>
+      ))}
+      <ul className="space-y-0.5 text-ink-muted">
+        {missing.lines.map((l, i) => (
+          <li key={i} className="break-words">{shortDays([l.day])}: {l.text}, {l.frames} khung</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** Xanh: đã chụp theo kế hoạch; viền đỏ đứt: còn thiếu; vàng: dư hoặc ngoài kế hoạch; xám nhạt: chưa tới ngày. */
 function Progress({ row }: { row: PlanVsShotRow }) {
   const shot = row.shot?.frames ?? 0;
@@ -119,7 +137,7 @@ function KpiFilter({ label, mark, value, unit, note, tone, active, onClick }: { 
 
 /** Đối chiếu mã kế hoạch với mã đã tô xanh trong file Phòng Bảng; % tính trên tổng khung đã chụp. Chỉ admin thấy. */
 export function PlanVsShotPanel() {
-  const { requests, kehoachAssignments } = useKhungBan();
+  const { requests, kehoachAssignments, supportRequests, offPlanNotes } = useKhungBan();
   const [period, setPeriod] = useState<Period>('WEEK');
   const [day, setDay] = useState(TODAY);
   const [custom, setCustom] = useState<[string, string]>([getWeekMonday(TODAY), TODAY]);
@@ -168,7 +186,7 @@ export function PlanVsShotPanel() {
 
   const ready = !rangeError && loaded?.range === `${from}|${to}`;
   const rows = ready ? loaded.rows : null;
-  const summary = useMemo(() => buildPlanVsShot(rows ?? [], requests, from, to, kehoachAssignments, TODAY), [rows, requests, from, to, kehoachAssignments]);
+  const summary = useMemo(() => buildPlanVsShot(rows ?? [], requests, from, to, kehoachAssignments, TODAY, { requests: supportRequests, notes: offPlanNotes }), [rows, requests, from, to, kehoachAssignments, supportRequests, offPlanNotes]);
   const percents = planVsShotPercents(summary);
   const inPlanFrames = summary.shotFrames - summary.extraFrames;
   const framesOf = (results: PlanVsShotResult[]) => summary.rows.reduce((n, r) => n + (results.includes(r.result) ? (r.shot?.frames ?? 0) : 0), 0);
@@ -367,12 +385,13 @@ export function PlanVsShotPanel() {
                           <button type="button" onClick={() => setOpenRef(code)} className="tap-target rounded text-left text-base font-semibold leading-snug tabular-nums text-ink-charcoal [overflow-wrap:anywhere] underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-charcoal">
                             {code}
                           </button>
+                          {row.support && <span className="ml-2 inline-flex rounded-md bg-red-700 px-1.5 py-0.5 align-middle text-xs font-semibold text-white">Hỗ trợ</span>}
                           <span className="block text-xs text-ink-muted">{tech}</span>
                           {row.shot && row.plan && row.shot.ref !== row.plan.styleCode && <span className="block text-xs text-ink-muted">file: {row.shot.ref}</span>}
                         </th>
                         <td className="border-ink-well max-sm:order-2 sm:border-b sm:px-3 sm:py-2.5"><span className="block text-xs text-ink-muted sm:hidden" aria-hidden="true">Kế hoạch</span>{row.plan ? <Cell frames={row.plan.frames} days={row.plan.days} /> : <span className="text-ink-muted">—</span>}</td>
                         <td className="border-ink-well max-sm:order-2 sm:border-b sm:px-3 sm:py-2.5"><span className="block text-xs text-ink-muted sm:hidden" aria-hidden="true">Đã chụp</span>{row.shot ? <Cell frames={row.shot.frames} days={row.shot.days} note={row.shot.note} /> : <span className="text-ink-muted">—</span>}</td>
-                        <td className="border-ink-well max-sm:order-3 max-sm:col-span-2 sm:border-b sm:px-3 sm:py-2.5"><Progress row={row} /></td>
+                        <td className="border-ink-well max-sm:order-3 max-sm:col-span-2 sm:border-b sm:px-3 sm:py-2.5"><Progress row={row} />{row.missing && <MissingDetail missing={row.missing} />}</td>
                         <td className="border-ink-well max-sm:order-1 max-sm:text-right sm:border-b sm:px-3 sm:py-2.5">
                           <span className={`inline-flex items-center gap-1.5 rounded-md px-2 text-left sm:whitespace-nowrap py-0.5 text-xs font-medium ${BADGE[row.result].chip}`}>
                             <span className={`size-1.5 shrink-0 rounded-full ${BADGE[row.result].dot}`} aria-hidden="true" />
