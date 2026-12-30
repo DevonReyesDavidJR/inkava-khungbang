@@ -104,13 +104,26 @@ interface ShotEntry {
   row: ScreenRoomPlanRow;
 }
 
+const refTokens = (ref: string, ignorePo = false) =>
+  ref.split(/[+,/]|\s+_\s+/).map((part) => normalizeStyleKey(ignorePo ? part.replace(/\s*-\s*PO\s*\d+\s*$/i, '') : part)).filter((part) => part.length >= 3);
+
+export type NextWeekPlan = { ref: string; technologyLabel: string }[];
+
+/** Dòng chụp từ tuần này trở đi có mã nằm trong kế hoạch tuần sau (cùng công nghệ): chụp trước, không phải ngoài kế hoạch. */
+export function isShotForNextWeek(shot: { ref: string; technology: string; date: string }, nextWeek: NextWeekPlan = [], today = TODAY): boolean {
+  if (!nextWeek.length || shot.date < getWeekMonday(today)) return false;
+  const tokens = refTokens(shot.ref, true);
+  const tech = getMachineTechnology(shot.technology);
+  return nextWeek.some((a) => (!shot.technology || getMachineTechnology(a.technologyLabel) === tech) && tokensMatchStyle(tokens, a.ref));
+}
+
 /** Các dòng đã tô xanh trong NANG-LUC-CHUP-BANG từ mốc cutoff, tách sẵn mã hàng để đối chiếu. */
 /** `ignorePo`: "VTS001 - PO02" là mã VTS001. Chỉ dùng để đối chiếu; tự xác nhận đã chụp thì không, kẻo đóng nhầm phiếu của PO khác. */
 export function getShotEntries(rows: ScreenRoomPlanRow[], cutoffIso: string, ignorePo = false): ShotEntry[] {
   return rows
     .filter((row) => row.sheet === 'NANG-LUC-CHUP-BANG' && row.shotCompleted && ISO.test(row.date) && row.date >= cutoffIso)
     .map((row) => ({
-      tokens: row.ref.split(/[+,/]|\s+_\s+/).map((part) => normalizeStyleKey(ignorePo ? part.replace(/\s*-\s*PO\s*\d+\s*$/i, '') : part)).filter((part) => part.length >= 3),
+      tokens: refTokens(row.ref, ignorePo),
       tech: row.technology ? getMachineTechnology(row.technology) : '',
       date: row.date,
       row,
@@ -209,13 +222,16 @@ export function confirmExtraShot(
   ];
 }
 
-/** Phiếu không có khung ghi màu: có dòng xanh cùng mã hàng, cùng công nghệ, trong 30 ngày trước ngày cần thì coi là chụp xong. */
+/**
+ * Phiếu không có khung ghi màu: có dòng xanh cùng mã hàng, cùng công nghệ, từ 30 ngày trước ngày cần thì coi là chụp xong.
+ * Ngày trong file là ngày xếp lịch: tô xanh mà ngày còn ở tương lai là đã chụp trước, nên lấy giờ đối chiếu làm giờ xong.
+ */
 export function completeRequestByShot(req: PrepRequest, entries: ShotEntry[], cutoffIso: string, stamp: string): PrepRequest | null {
   const tech = getMachineTechnology(req.machine);
   // Tự chạy định kỳ nên chỉ nhận lần chụp gần ngày cần (bản cũ có thể đã hủy).
   const lower = ISO.test(req.neededDate) ? addIsoDays(req.neededDate, -30) : cutoffIso;
   const match = entries.find((entry) =>
-    entry.date >= lower && entry.date <= TODAY &&
+    entry.date >= lower &&
     tokensMatchStyle(entry.tokens, req.styleCode) &&
     (!entry.tech || entry.tech === 'Chưa gán máy' || tech === 'Chưa gán máy' || entry.tech === tech));
   if (!match) return null;
@@ -224,7 +240,7 @@ export function completeRequestByShot(req: PrepRequest, entries: ShotEntry[], cu
     status: 'DA_XONG',
     completedFrameIndices: Array.from({ length: req.framesCount }, (_, i) => i),
     partialNote: undefined,
-    completedAt: match.date ? formatVnDateFull(match.date) : stamp,
+    completedAt: match.date && match.date <= TODAY ? formatVnDateFull(match.date) : stamp,
     completedBy: 'Phòng Bảng (Tích xanh NANG-LUC-CHUP-BANG)',
   };
 }

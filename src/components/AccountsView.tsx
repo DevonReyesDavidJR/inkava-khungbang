@@ -27,6 +27,7 @@ const ASSIGNABLE_ROLES: UserRole[] = [
 ];
 
 const TAB_LABELS: Array<{ id: Exclude<NavTab, 'accounts'>; label: string }> = [
+  { id: 'samples', label: 'Đề nghị mẫu' },
   { id: 'dashboard', label: 'Tổng quan' },
   { id: 'inspection', label: 'Kiểm kho khung' },
   { id: 'warehouse', label: 'Kho chứa khung' },
@@ -621,7 +622,7 @@ export const AccountsView: React.FC = () => {
               <>
                 <PermissionGroup
                   title="Được mở màn hình"
-                  items={TAB_LABELS.map((tab) => ({
+                  items={TAB_LABELS.filter((tab) => tab.id !== 'samples' || editRole === 'SAMPLE_TEAM').map((tab) => ({
                     key: tab.id, label: tab.label, checked: editTabs.includes(tab.id),
                     onChange: (on) => setEditTabs((prev) => (on ? Array.from(new Set([...prev, tab.id])) : prev.filter((id) => id !== tab.id))),
                   }))}

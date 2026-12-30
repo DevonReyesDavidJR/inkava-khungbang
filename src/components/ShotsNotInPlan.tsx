@@ -5,7 +5,8 @@ import { lookupScreenRoomShotsOn } from '../services/screenRoomPlan';
 import { useKhungBan } from '../store/useKhungBanStore';
 import type { PrepRequest, ScreenRoomPlanRow } from '../types/khungban';
 import { OffPlanNoteControl } from './OffPlanNoteControl';
-import { shotsNotInPlan } from '../utils/screenRoomTick';
+import { NextWeekTag } from './Dialog';
+import { isShotForNextWeek, shotsNotInPlan } from '../utils/screenRoomTick';
 
 const POLL_MS = 60_000;
 
@@ -15,7 +16,7 @@ const POLL_MS = 60_000;
  * Ô tô xanh là xác nhận đã chụp: tự ghi lại (nguồn + giờ), không tin riêng trạng thái API.
  */
 export function ShotsNotInPlan({ day, requests, schedule }: { day: string; requests: PrepRequest[]; schedule: { ref: string; day: string }[] }) {
-  const { extraShotConfirms, confirmExtraShots, offPlanNotes } = useKhungBan();
+  const { nextWeekAssignments, extraShotConfirms, confirmExtraShots, offPlanNotes } = useKhungBan();
   const [rows, setRows] = useState<ScreenRoomPlanRow[]>([]);
 
   useEffect(() => {
@@ -30,8 +31,10 @@ export function ShotsNotInPlan({ day, requests, schedule }: { day: string; reque
     };
   }, [day]);
 
-  // Ngoài kế hoạch trước, chụp thêm sau.
-  const items = shotsNotInPlan(rows, requests, day, schedule).sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'NOT_IN_PLAN' ? -1 : 1));
+  // Ngoài kế hoạch trước, chụp thêm sau, chụp trước cho tuần sau cuối cùng.
+  const items = shotsNotInPlan(rows, requests, day, schedule)
+    .map((item) => ({ ...item, nextWeek: item.kind === 'NOT_IN_PLAN' && isShotForNextWeek(item, nextWeekAssignments) }))
+    .sort((a, b) => Number(a.nextWeek) - Number(b.nextWeek) || (a.kind === b.kind ? 0 : a.kind === 'NOT_IN_PLAN' ? -1 : 1));
   const confirmById = new Map((extraShotConfirms ?? []).map((c) => [c.id, c]));
   const unconfirmed = items.filter((item) => !confirmById.has(item.id));
   const unconfirmedKey = unconfirmed.map((item) => item.id).join('|');
@@ -43,13 +46,13 @@ export function ShotsNotInPlan({ day, requests, schedule }: { day: string; reque
     if (unconfirmedKey) confirmRef.current(pendingRef.current);
   }, [unconfirmedKey]);
   if (items.length === 0) return null;
-  const missingNotes = items.filter((item) => !offPlanNotes?.some((n) => n.id === item.id)).length;
+  const missingNotes = items.filter((item) => !item.nextWeek && !offPlanNotes?.some((n) => n.id === item.id)).length;
 
   return (
     <section aria-labelledby="not-in-plan-title" className="min-w-0 max-w-full overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
       <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-ink-border bg-ink-paper px-4 py-2">
         <h3 id="not-in-plan-title" className="text-sm font-semibold text-ink-charcoal">
-          Đã chụp ngoài kế hoạch {day === TODAY ? 'hôm nay' : `ngày ${formatVnDateFull(day)}`}
+          {items.every((item) => item.nextWeek) ? 'Đã chụp trước cho tuần sau' : items.some((item) => item.nextWeek) ? 'Đã chụp ngoài kế hoạch và cho tuần sau' : 'Đã chụp ngoài kế hoạch'} {day === TODAY ? 'hôm nay' : `ngày ${formatVnDateFull(day)}`}
           <span className="ml-2 text-xs font-normal text-ink-muted tabular-nums">
             {items.length} mã · {items.reduce((sum, item) => sum + item.frames, 0)} khung
           </span>
@@ -64,7 +67,7 @@ export function ShotsNotInPlan({ day, requests, schedule }: { day: string; reque
             <li key={item.id} className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-start">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  {item.kind === 'EXTRA' ? (
+                  {item.nextWeek ? <NextWeekTag /> : item.kind === 'EXTRA' ? (
                     <span
                       className="inline-flex items-center gap-1 rounded-lg bg-ink-well px-1.5 py-0.5 text-xs font-medium text-ink-muted ring-1 ring-ink-border"
                       title="Mã có lịch in tuần này nhưng API Kế hoạch đã báo đủ khung: dòng xanh này là chụp thêm, hỗ trợ hoặc chụp lại."
@@ -98,12 +101,12 @@ export function ShotsNotInPlan({ day, requests, schedule }: { day: string; reque
                     );
                   })}
                 </ul>
-                <OffPlanNoteControl
+                {!item.nextWeek && <OffPlanNoteControl
                   ids={[item.id]}
                   code={item.ref}
                   summary={`${item.frames} khung, chụp ngày ${formatVnDateFull(item.date)}`}
                   why={item.kind === 'EXTRA' ? 'Kế hoạch đã báo đủ khung, đây là chụp thêm' : 'Không có trong kế hoạch tuần này'}
-                />
+                />}
               </div>
               <div className="shrink-0 sm:w-56 sm:text-right">
                 <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-1.5 py-0.5 text-xs font-medium text-emerald-900">

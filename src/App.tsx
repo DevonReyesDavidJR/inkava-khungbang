@@ -3,6 +3,8 @@ import { AuthProvider, useAuth } from './auth/authStore';
 import { KhungBanProvider, useKhungBan } from './store/useKhungBanStore';
 import { Layout, NavTab } from './components/Layout';
 import { DashboardView } from './components/DashboardView';
+import { SampleOverview } from './components/SampleOverview';
+import { SampleRequestView } from './components/SampleRequestView';
 import { AdHocModal } from './components/AdHocModal';
 import { ViewStage } from './components/ViewStage';
 import { LoginView } from './components/LoginView';
@@ -131,8 +133,13 @@ const AppContent: React.FC = () => {
 
   return (
     <>
-      <AutoSampleSync />
-      <AutoScreenRoomTick />
+      {/* Phòng Mẫu chỉ gửi đề nghị: không tự nạp file, không tự tích phiếu. */}
+      {effectiveRole !== 'SAMPLE_TEAM' && (
+        <>
+          <AutoSampleSync />
+          <AutoScreenRoomTick />
+        </>
+      )}
       <Layout
         activeTab={activeTab}
         onChangeTab={handleNavigate}
@@ -142,7 +149,9 @@ const AppContent: React.FC = () => {
       >
         <ViewStage viewKey={`${currentUser.id}-${effectiveRole}-${activeTab}`}>
           <Suspense fallback={<ViewLoadingFallback />}>
-            {activeTab === 'dashboard' && (
+            {activeTab === 'samples' && perms.allowedTabs.includes('samples') && <SampleRequestView />}
+            {activeTab === 'dashboard' && effectiveRole === 'SAMPLE_TEAM' && <SampleOverview />}
+            {activeTab === 'dashboard' && effectiveRole !== 'SAMPLE_TEAM' && (
               <DashboardView
                 onNavigate={(tab) => handleNavigate(tab as NavTab)}
                 onOpenAdHoc={() => {

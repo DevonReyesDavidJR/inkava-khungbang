@@ -1,5 +1,6 @@
 import { getMachineTechnology } from '../data/seedData';
 import type { PrepRequest } from '../types/khungban';
+import { isManualSample } from './sampleRequests';
 import { normalizeStyleKey } from './screenRoomTick';
 
 export function isNoFrameCodeRequest(r: Pick<PrepRequest, 'kehoachNoFrameCode' | 'groupSize'>): boolean {
@@ -13,6 +14,8 @@ export function sameStyleAndTech(a: PrepRequest, b: PrepRequest): boolean {
 
 /** Hai phiếu dùng chung bộ khung thật (chụp một lần là đủ cho cả hai). Size khác thì mã khung khác nên không chung. */
 export function sharesFrameSet(a: PrepRequest, b: PrepRequest): boolean {
+  // Mẫu nhập tay chưa có mã khung thật nên không đóng thay phiếu nào.
+  if (isManualSample(a) || isManualSample(b)) return false;
   if (getMachineTechnology(a.machine) !== getMachineTechnology(b.machine)) return false;
   const noCodeA = isNoFrameCodeRequest(a);
   const noCodeB = isNoFrameCodeRequest(b);

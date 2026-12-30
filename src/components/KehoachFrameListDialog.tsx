@@ -1,13 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { FileXls } from '@phosphor-icons/react';
-import { Dialog, dialogBtn, FrameLabel } from './Dialog';
+import { Dialog, dialogBtn, FrameLabel, NextWeekTag } from './Dialog';
 import { fetchKhungByRef, findKehoachAssignmentsForStyle, type KehoachFrameDetail, formatKehoachSizeSummary, getKehoachAssignedTechnologies, getKehoachTechnology, getPlannedKehoachFrameLists, KEHOACH_FRAME_COLUMNS, sortSizesNaturally, type KehoachKhungResponse } from '../services/kehoachApi';
 import { lookupScreenRoomPlan, type ScreenRoomPlanLookup, type ScreenRoomSampleContext } from '../services/screenRoomPlan';
 import { exportKehoachFrameApproval } from '../utils/excelUtils';
-import { formatVnDateFull, formatVnDateShort, TODAY } from '../data/seedData';
+import { addIsoDays, formatVnDateFull, formatVnDateShort, isNextWeek, TODAY } from '../data/seedData';
 import type { PrepRequest } from '../types/khungban';
 import { backlogRequests, backlogSince } from '../utils/backlog';
 import { colorTwins, requestColorFrames, requestSizeTag, twinSavings } from '../utils/scheduleGrouping';
+import { screenShotsBySize, type ScreenShotsBySize } from '../utils/planVsShot';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { ScreenRoomPlanByRef } from './ScreenRoomPlanByRef';
 import { pickScreenRowsForRef, refKey } from '../utils/screenRoomStatus';
@@ -71,6 +72,8 @@ interface SizeCell {
   frames: ReturnType<typeof requestColorFrames>[number]['frames'];
   /** Có phiếu chụp trong app hay không; phiếu không ghi màu thì số khung là của cả phiếu. */
   source: 'color' | 'whole' | 'none';
+  /** Số khung Phòng Bảng đã tô xanh cho size này mà file không ghi màu và app chưa được tích đủ. */
+  unassigned?: number;
 }
 
 /** Từng size (mã khung) của một màu, kèm số khung đã chụp theo phiếu trong app. */
@@ -93,18 +96,18 @@ function sizeCellsFor(b: ColorBlock, requests: PrepRequest[]): SizeCell[] {
   return cells.sort((x, y) => order.indexOf(x.size) - order.indexOf(y.size) || x.code.localeCompare(y.code));
 }
 
-const cellTone = (c: Pick<SizeCell, 'done' | 'total' | 'source'>) =>
-  c.source === 'none' ? 'text-ink-muted' : c.done >= c.total ? 'text-emerald-800' : c.done > 0 ? 'text-amber-900' : 'text-ink-charcoal';
+const cellTone = (c: Pick<SizeCell, 'done' | 'total' | 'source' | 'unassigned'>) =>
+  c.unassigned && c.done < c.total ? 'text-amber-900' : c.source === 'none' ? 'text-ink-muted' : c.done >= c.total ? 'text-emerald-800' : c.done > 0 ? 'text-amber-900' : 'text-ink-charcoal';
 const cellStatus = (c: SizeCell) =>
-  c.source === 'none' ? 'Chưa có phiếu chụp' : c.done >= c.total ? 'Đã chụp đủ' : c.done > 0 ? `Còn ${c.total - c.done} khung` : 'Chưa chụp';
+  c.source === 'none' ? 'Chưa có phiếu chụp' : c.done >= c.total ? 'Đã chụp đủ' : c.unassigned ? `Phòng Bảng đã chụp ${c.unassigned} khung, chưa rõ màu` : c.done > 0 ? `Còn ${c.total - c.done} khung` : 'Chưa chụp';
 
 /** Bảng tổng màu × size: nhìn một lần thấy màu nào, size nào còn thiếu. */
-function ColorSizeMatrix({ blocks, tickets }: { blocks: { name: string; cells: SizeCell[] }[]; tickets: PrepRequest[] }) {
+function ColorSizeMatrix({ blocks, tickets, shots }: { blocks: { name: string; cells: SizeCell[] }[]; tickets: PrepRequest[]; shots: ScreenShotsBySize }) {
   const sizes = sortSizesNaturally([...new Set(blocks.flatMap((b) => b.cells.map((c) => c.size)))]);
   return (
     <div tabIndex={0} role="region" aria-label="Khung đã chụp theo màu và size" className="overflow-x-auto rounded-lg border border-ink-border">
       <table className="w-full text-sm tabular-nums text-ink-charcoal">
-        <caption className="px-3.5 py-2 text-left text-xs text-ink-muted">Khung đã chụp / khung cần chụp, theo phiếu trong app</caption>
+        <caption className="px-3.5 py-2 text-left text-xs text-ink-muted">Khung đã tích trong app / khung cần chụp</caption>
         <thead className="border-y border-ink-border bg-ink-paper text-xs text-ink-muted">
           <tr>
             <th scope="col" className="px-3.5 py-2 text-left font-medium">Màu</th>
@@ -123,6 +126,20 @@ function ColorSizeMatrix({ blocks, tickets }: { blocks: { name: string; cells: S
               })}
             </tr>
           ))}
+          {shots.sizes.size > 0 && (
+            <tr className="bg-emerald-50">
+              <th scope="row" className="px-3.5 py-2.5 text-left font-semibold">Phòng Bảng đã chụp <span className="block text-xs font-normal text-ink-muted">Theo ô tô xanh trong file</span></th>
+              {sizes.map((size) => {
+                const shot = shots.sizes.get(size);
+                return (
+                  <td key={size} className="whitespace-nowrap px-3.5 py-2.5 text-right font-semibold text-emerald-900">
+                    {shot ? shot.frames : '–'}{shot && <span className="block text-xs font-normal">{shot.days.map((day) => (day > TODAY ? `lịch ${formatVnDateShort(day)}` : formatVnDateShort(day))).join(', ')}</span>}
+                    {shot && (isNextWeek(shot.days) || isNextWeek(tickets.filter((r) => requestSizeTag(r) === size).map((r) => r.neededDate))) && <NextWeekTag />}
+                  </td>
+                );
+              })}
+            </tr>
+          )}
           {blocks.some((b) => b.cells.some((c) => c.frames.some((f) => f.twins.length))) && (
             <tr className="bg-ink-paper">
               <th scope="row" className="px-3.5 py-2.5 text-left font-semibold">Nếu dùng chung khung <span className="block text-xs font-normal text-ink-muted">Đề xuất theo film trùng, chọn khi xác nhận</span></th>
@@ -320,6 +337,13 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
   const planned = requests.filter((r) => !r.orderCancelled && currentAssignments.some((a) => a.requestId === r.id));
   const plannedFrames = planned.reduce((s, r) => s + r.framesCount, 0);
   const shotFrames = planned.reduce((s, r) => s + (r.status === 'DA_XONG' ? r.framesCount : r.completedFrameIndices?.length ?? 0), 0);
+  // Đợt chụp này: lùi 30 ngày trước ngày cần sớm nhất, như khi tự tích theo màu.
+  const since = planned.length ? addIsoDays(planned.map((r) => r.neededDate).sort()[0], -30) : '9999';
+  const shotsOf = (technology: string) => {
+    const tickets = planned.filter((r) => getKehoachTechnology(r.machine) === technology);
+    return tickets.length ? screenShotsBySize(plan?.rows ?? [], tickets[0].machine, [...new Set(tickets.map(requestSizeTag))], since) : { total: 0, sizes: new Map() } as ScreenShotsBySize;
+  };
+  const screenFrames = [...new Set(plannedTechnologies.map((t) => t.technology))].reduce((s, technology) => s + shotsOf(technology).total, 0);
   const canExport = planConfirmed && lists.length > 0;
 
   return (
@@ -335,8 +359,9 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
             {!sampleMode && plannedFrames > 0 && (
               <>
                 <span><strong className="text-xl font-semibold">{plannedFrames}</strong> khung kế hoạch</span>
-                <span><strong className="text-xl font-semibold text-emerald-800">{shotFrames}</strong> đã chụp</span>
-                <span><strong className={`text-xl font-semibold ${plannedFrames > shotFrames ? 'text-amber-800' : 'text-ink-muted'}`}>{plannedFrames - shotFrames}</strong> chưa chụp</span>
+                {screenFrames > shotFrames && <span><strong className="text-xl font-semibold text-emerald-800">{screenFrames}</strong> Phòng Bảng đã chụp</span>}
+                <span><strong className={`text-xl font-semibold ${screenFrames > shotFrames ? 'text-amber-800' : 'text-emerald-800'}`}>{shotFrames}</strong> {screenFrames > shotFrames ? 'đã tích trong app' : 'đã chụp'}</span>
+                {screenFrames <= shotFrames && <span><strong className={`text-xl font-semibold ${plannedFrames > shotFrames ? 'text-amber-800' : 'text-ink-muted'}`}>{plannedFrames - shotFrames}</strong> chưa chụp</span>}
               </>
             )}
           </p>
@@ -395,6 +420,14 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
             const sizeSummary = formatKehoachSizeSummary(nhomSize, sizes);
             const tickets = planned.filter((r) => getKehoachTechnology(r.machine) === technology);
             const blocks = colorBlocksFor(currentAssignments, technology).map((b) => ({ ...b, name: b.colors.join(', ') || 'Chưa rõ màu', cells: sizeCellsFor(b, tickets) }));
+            const shots = shotsOf(technology);
+            const unassigned: string[] = [];
+            for (const [size, shot] of shots.sizes) {
+              const cells = blocks.flatMap((b) => b.cells.filter((c) => c.size === size));
+              if (!shot.noColor || cells.reduce((n, c) => n + c.done, 0) >= shot.frames) continue;
+              cells.forEach((c) => { c.unassigned = shot.frames; });
+              if (cells.length) unassigned.push(`${size} (${shot.frames} khung)`);
+            }
             return (
             <section key={`${ref}:${technology}`} className="space-y-3">
               <div>
@@ -416,7 +449,12 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
                   Kế hoạch có các số khung khác nhau cho công nghệ này ({conflictingTotals.join(', ')}). Cần đối chiếu trước khi duyệt.
                 </p>
               )}
-                {blocks.reduce((n, b) => n + b.cells.length, 0) > 1 && <ColorSizeMatrix blocks={blocks} tickets={tickets} />}
+                {unassigned.length > 0 && (
+                  <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                    Phòng Bảng đã chụp size {unassigned.join(', ')} nhưng file không ghi màu, nên app chưa biết là khung nào. Vào Kế hoạch chụp, bấm Kiểm &amp; duyệt ở mã này để tích đúng khung.
+                  </p>
+                )}
+                {blocks.reduce((n, b) => n + b.cells.length, 0) > 1 && <ColorSizeMatrix blocks={blocks} tickets={tickets} shots={shots} />}
                 {blocks.length > 0 ? blocks.map((b) => {
                   const detailTotal = b.rows.reduce((sum, row) => sum + (row.soKhung ?? 0), 0);
                   return (

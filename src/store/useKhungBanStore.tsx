@@ -70,6 +70,7 @@ import { shotRecordsFromRequests } from '../utils/shotStatus';
 import { isNoFrameCodeRequest, sameStyleAndTech, sharesFrameSet } from '../utils/frameSet';
 import { completeRequestByShot, confirmExtraShot as confirmExtraShotRecord, EXTRA_SHOT_CONFIRMER, type ShotNotInPlan, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, multiFrameKeys, normalizeStyleKey, tickRequestByScreenColors } from '../utils/screenRoomTick';
 import { getPermissions } from '../auth/permissions';
+import { applySampleDraft, canChangeSample, isManualSample, type SampleDraft } from '../utils/sampleRequests';
 import { offPlanNoteProblem, saveOffPlanNotes } from '../utils/offPlanNotes';
 import { dropUnshotSupportTickets, isOpenSupport, pruneSupportRequests, resolveSupport, supportDone, supportFrames, supportProblem, supportSummary, supportTicket, type SupportDraft } from '../utils/supportRequests';
 import { errorReportProblem, errorReportText, pruneErrorReports, setErrorReportResolved, type ErrorReportDraft } from '../utils/errorReports';
@@ -223,6 +224,9 @@ interface KhungBanContextValue extends KhungBanState {
   answerSupportRequest: (id: string, answer: { readyDate: string; readyTime: string } | { cannot: string }) => void;
   /** Người gửi rút lại, hoặc gửi lại đề nghị không kịp với giờ cần mới. */
   changeSupportRequest: (id: string, change: 'RUT' | { neededDate: string; neededTime: string }) => void;
+  /** Phòng Mẫu gửi đề nghị mới, hoặc sửa đề nghị chưa chụp (editingId). */
+  saveSampleRequest: (draft: SampleDraft, editingId?: string) => void;
+  withdrawSampleRequest: (id: string) => void;
   // F-KB-06: Disposal & Frame shortage alert
   reportFrameShortageToPlanner: (params: {
     machineTech: string;
@@ -271,6 +275,8 @@ interface KhungBanContextValue extends KhungBanState {
   };
   triggerRealtimeSync: (from?: string, to?: string) => Promise<void>;
   kehoachAssignments: KehoachScheduledAssignment[];
+  /** Kế hoạch tuần sau: chỉ để nhận ra mã chụp trước, không tạo phiếu và không cộng vào số khung cần chụp. */
+  nextWeekAssignments: KehoachScheduledAssignment[];
   // KHSX exception simulators (EC-KB-01, EC-KB-02, EC-KB-03, EC-KB-09)
   // Notifications
   markNotificationRead: (id: string) => void;
@@ -455,7 +461,7 @@ function getNewSampleRows(requests: PrepRequest[], rows: SampleExcelRow[], forma
  * Khung file ghi "đã hoàn thành" (X) tính là đã xong. Khung Phòng Bảng đã duyệt tay giữ nguyên (khớp theo nhãn khung).
  * Phiếu đã sửa duyệt tay (screenTickManual) thì không tự tích theo file nữa.
  */
-function applySampleRows(
+export function applySampleRows(
   prev: KhungBanState,
   rows: SampleExcelRow[],
   format: SampleParseMeta['format'],
@@ -503,6 +509,7 @@ function applySampleRows(
       createdBy: ROLES[prev.currentRole].userName,
       createdAt: stamp,
       artworkLocked: true,
+      sampleSheet: row.sampleSheet,
     };
   });
   // Tự nạp: id theo nội dung, nên bỏ dòng đã có (kể cả do máy khác nạp) và dòng lặp ngay trong file.
@@ -520,7 +527,7 @@ function applySampleRows(
     }
   }
   const requests = prev.requests.map((req) => {
-    if (req.type !== 'MAU' || req.orderCancelled || byKey.size === 0) return req;
+    if (req.type !== 'MAU' || req.orderCancelled || isManualSample(req) || byKey.size === 0) return req;
     const row = byKey.get(sampleGroupKey(req.styleCode, req.customer, req.neededDate, req.machine));
     if (!row) return req;
     const layers = layersOf(row);
@@ -537,12 +544,14 @@ function applySampleRows(
     const allDone = indices.length >= row.soMau;
     const sameLayers = JSON.stringify(layers) === JSON.stringify(req.selectedLayers);
     const sameDone = req.status === 'DA_XONG' ? allDone : JSON.stringify(indices) === JSON.stringify(req.completedFrameIndices ?? []) && !allDone;
-    if (sameLayers && row.soMau === req.framesCount && sameDone) return req;
+    const sameSheet = JSON.stringify(row.sampleSheet) === JSON.stringify(req.sampleSheet);
+    if (sameLayers && row.soMau === req.framesCount && sameDone && sameSheet) return req;
     updated += 1;
     return {
       ...req,
       selectedLayers: layers,
       framesCount: row.soMau,
+      sampleSheet: row.sampleSheet,
       completedFrameIndices: indices,
       status: allDone ? ('DA_XONG' as const) : req.status === 'DA_XONG' ? ('DA_XEP' as const) : req.status,
       plannedDate: req.plannedDate || row.ngayCanMau,
@@ -576,6 +585,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const lastKccKeyRef = useRef<string>('');
   const kccInFlightRef = useRef<boolean>(false);
   const [kehoachAssignments, setKehoachAssignments] = useState<KehoachScheduledAssignment[]>([]);
+  const [nextWeekAssignments, setNextWeekAssignments] = useState<KehoachScheduledAssignment[]>([]);
 
   const [realtimeSync, setRealtimeSync] = useState<KhungBanContextValue['realtimeSync']>({
     loading: false,
@@ -593,6 +603,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const triggerRealtimeSync = async (from?: string, to?: string) => {
     // Chưa tải xong dữ liệu chung thì chờ: áp kế hoạch lúc này sẽ bị bản trên server đè mất.
     if (kccInFlightRef.current || !hydratedRef.current) return;
+    // Phòng Mẫu chỉ gửi đề nghị mẫu; áp kế hoạch sẽ đổi phiếu sản xuất.
+    if (currentUser?.role === 'SAMPLE_TEAM') return;
     kccInFlightRef.current = true;
     setRealtimeSync((prev) => ({ ...prev, loading: true }));
     try {
@@ -600,6 +612,12 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const weekStart = from ?? getWeekMonday(TODAY);
       const weekEnd = to ?? addIsoDays(weekStart, 6);
       const resp = await fetchKhungCanChup(weekStart, weekEnd);
+      if (!from && !to) {
+        // Lỗi thì giữ bản trước: chỉ mất nhãn "Tuần sau", không ảnh hưởng kế hoạch tuần này.
+        void fetchKhungCanChup(addIsoDays(weekStart, 7), addIsoDays(weekStart, 13))
+          .then((next) => setNextWeekAssignments(getKehoachScheduledAssignments(next)))
+          .catch(() => {});
+      }
       const assignments = getKehoachScheduledAssignments(resp);
       const syncKey = JSON.stringify([resp.from, resp.to, resp.asOf?.datasetVersion, resp.asOf?.syncRun, assignments]);
       const chuaCount = (resp.items || []).filter((it) => it.chupKhung?.state === 'chua').length;
@@ -1079,7 +1097,9 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setSyncError(null);
         if (res.data.reverted) {
           // Server đã trả lại các duyệt mà tài khoản này không có quyền: tải bản của server về thay bản trên máy.
-          setSyncError('Một số thao tác duyệt cần quyền khác nên server không lưu.');
+          setSyncError(currentUser.role === 'SAMPLE_TEAM'
+            ? 'Phòng Bảng đã chụp mẫu này nên không sửa hoặc rút được nữa.'
+            : 'Một số thao tác duyệt cần quyền khác nên server không lưu.');
           const latest = await serverApiRequest<{ version: number; state: Omit<KhungBanState, 'currentRole'> | null }>('/state');
           if (latest.ok && latest.data?.state) applyRemoteState(latest.data.version, latest.data.state, true);
         }
@@ -1876,6 +1896,46 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
+  const sampleNotif = (r: PrepRequest, title: string, by: string, critical = false): Omit<AppNotification, 'id' | 'createdAt' | 'read'> => ({
+    title: `${title}: ${r.styleCode}`,
+    message: `${by}: ${sampleText(r)}`,
+    severity: critical ? 'CRITICAL' : 'INFO',
+    targetRoles: ['CANH_KHUNG_LEAD'],
+    category: 'PROGRESS',
+  });
+  const sampleText = (r: PrepRequest) => `${r.framesCount} khung ${r.machine}, cần ${formatVnDateFull(r.neededDate)}`;
+
+  const saveSampleRequest: KhungBanContextValue['saveSampleRequest'] = (draft, editingId) => {
+    setState((prev) => {
+      if (prev.currentRole !== 'SAMPLE_TEAM') return prev;
+      const by = actorLabel(prev.currentRole);
+      const id = editingId ?? newRecordId('MAU-TAY');
+      const requests = applySampleDraft(prev.requests, draft, { id, by, at: nowFullStr(), requester: currentUser?.displayName ?? by }, getVietnamNow(), editingId);
+      const saved = requests?.find((r) => r.id === id);
+      if (!requests || !saved) return prev;
+      const action = editingId ? 'Sửa đề nghị mẫu' : 'Đề nghị mẫu mới';
+      return {
+        ...prev,
+        requests,
+        ...pushLogAndNotif(prev, { action, entity: `${id} / ${saved.styleCode}`, detail: sampleText(saved) },
+          sampleNotif(saved, editingId ? 'Phòng Mẫu sửa đề nghị' : 'Đề nghị mẫu mới', by, saved.urgent)),
+      };
+    });
+  };
+
+  const withdrawSampleRequest: KhungBanContextValue['withdrawSampleRequest'] = (id) => {
+    setState((prev) => {
+      const r = prev.requests.find((q) => q.id === id);
+      if (!r || prev.currentRole !== 'SAMPLE_TEAM' || !canChangeSample(r)) return prev;
+      return {
+        ...prev,
+        requests: prev.requests.filter((q) => q.id !== id),
+        ...pushLogAndNotif(prev, { action: 'Rút đề nghị mẫu', entity: `${id} / ${r.styleCode}`, detail: sampleText(r) },
+          sampleNotif(r, 'Phòng Mẫu rút đề nghị', actorLabel(prev.currentRole))),
+      };
+    });
+  };
+
   const answerSupportRequest: KhungBanContextValue['answerSupportRequest'] = (id, answer) => {
     setState((prev) => {
       const sr = prev.supportRequests?.find((q) => q.id === id);
@@ -2185,7 +2245,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
 
     // Khung mới chụp (tích xanh trong Phòng Bảng) thì tự xác nhận đã kiểm. Cùng mã hàng, cùng công nghệ,
-    // chụp trong 30 ngày trước ngày lên máy và không sau hôm nay.
+    // từ 30 ngày trước ngày lên máy; tô xanh mà ngày sau hôm nay là đã chụp trước.
     const applyDemandChecks = (source: DemandOrder[]) => {
       let count = 0;
       const stamp = nowFullStr();
@@ -2202,7 +2262,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const lower = addIsoDays(target, -30);
         const matches = shotEntries.filter((entry) =>
           entry.tech && entry.tech !== 'Chưa gán máy' && entry.tech === tech &&
-          entry.date <= TODAY && entry.date >= lower &&
+          entry.date >= lower &&
           entry.tokens.some((tok) => tok === style || tok === base || (tok.length >= 4 && style.endsWith(tok))));
         if (matches.length === 0) return demand;
         const hit = matches[0];
@@ -2210,7 +2270,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const groupSizes = demand.groupSizes.map((g) => {
           if (g.inspectionStatus !== 'CHUA_KIEM') return g;
           changed = true;
-          const note = `Đã chụp ngày ${formatVnDateFull(hit.date)} theo file Phòng Bảng`;
+          const note = `${hit.date > TODAY ? 'Đã chụp trước, lịch' : 'Đã chụp'} ngày ${formatVnDateFull(hit.date)} theo file Phòng Bảng`;
           return {
             ...g,
             inspectionStatus: 'DU_KHUNG' as const,
@@ -2595,6 +2655,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     toggleDayOvertime,
     updateSettings,
     addSupportRequest,
+    saveSampleRequest,
+    withdrawSampleRequest,
     answerSupportRequest,
     changeSupportRequest,
     reportFrameShortageToPlanner,
@@ -2609,6 +2671,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     enrichRequestChecklist,
     realtimeSync,
     kehoachAssignments,
+    nextWeekAssignments,
     triggerRealtimeSync,
     markNotificationRead,
     setRegisterFrame,

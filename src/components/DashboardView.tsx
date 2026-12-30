@@ -15,7 +15,6 @@ import { LOAD_BAR_THRESHOLD_LABEL, TechLoadBar } from './TechLoadBar';
 import { getPermissions } from '../auth/permissions';
 import { FeatureIcon } from './FeatureIcon';
 import { PageHeader } from './PageHeader';
-import { EmptyFrameIllustration } from './ScreenMotif';
 import { TodayShootSuggestions } from './TodayShootSuggestions';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
 import { PlanVsShotPanel } from './PlanVsShotPanel';
@@ -178,17 +177,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const sxActiveRequests = activeRequests
     .filter((r) => (r.type === 'SAN_XUAT' || r.type === 'AD_HOC') && r.status !== 'DA_XONG')
     .sort((a, b) => Number(b.urgent) - Number(a.urgent) || a.neededDate.localeCompare(b.neededDate));
-
-  // Sample Team specific slices
-  const sampleRequests = activeRequests
-    .filter((r) => r.type === 'MAU' || r.createdBy === ROLES.SAMPLE_TEAM.userName)
-    .sort((a, b) => {
-      const order = { CHO_XEP: 0, DA_XEP: 1, DA_XONG: 2 };
-      return order[a.status] - order[b.status] || a.neededDate.localeCompare(b.neededDate);
-    });
-  const sampleWaiting = sampleRequests.filter((r) => r.status === 'CHO_XEP');
-  const sampleScheduled = sampleRequests.filter((r) => r.status === 'DA_XEP');
-  const sampleDone = sampleRequests.filter((r) => r.status === 'DA_XONG');
 
   // Manager summary
   const completionPct =
@@ -358,44 +346,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               ) : (
                 <span className="text-ink-muted">Xét reorder trong 3 tháng</span>
               ),
-          },
-        ];
-
-      case 'SAMPLE_TEAM':
-        return [
-          {
-            label: 'Khung mẫu chờ chụp',
-            value: sampleWaiting.length + sampleScheduled.length,
-            unit: `(${[...sampleWaiting, ...sampleScheduled].reduce((s, r) => s + r.framesCount, 0)} khung)`,
-            meta:
-              [...sampleWaiting, ...sampleScheduled].some((r) => r.urgent) ? (
-                <span className="inline-flex items-center gap-1 font-semibold text-red-700">
-                  <Lightning size={12} weight="fill" aria-hidden="true" />
-                  {[...sampleWaiting, ...sampleScheduled].filter((r) => r.urgent).length} mẫu gấp
-                </span>
-              ) : (
-                <span className="text-ink-muted">Đang chờ Phòng bản chụp &amp; xác nhận</span>
-              ),
-          },
-          {
-            label: 'Phòng bản đã xác nhận xong',
-            value: sampleDone.length,
-            unit: `(${sampleDone.reduce((s, r) => s + r.framesCount, 0)} khung)`,
-            meta: (
-              <span className="text-emerald-800">
-                Sẵn sàng nhận khung in mẫu
-              </span>
-            ),
-          },
-          {
-            label: 'Tổng mã mẫu đang theo dõi',
-            value: sampleRequests.length,
-            unit: `(${sampleRequests.reduce((s, r) => s + r.framesCount, 0)} khung)`,
-            meta: (
-              <span className="text-ink-muted">
-                Nạp từ API / file Phát Triển Mẫu
-              </span>
-            ),
           },
         ];
 
@@ -965,126 +915,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       )}
 
 
-
-      {/* 4. SAMPLE_TEAM: Pending Sample Requests waiting for Screen Room confirmation */}
-      {currentRole === 'SAMPLE_TEAM' && (() => {
-        const pendingSamples = sampleRequests
-          .filter((r) => r.status !== 'DA_XONG')
-          .sort((a, b) => Number(b.urgent) - Number(a.urgent) || a.neededDate.localeCompare(b.neededDate));
-
-        return (
-          <div className="space-y-5">
-            <section className="rounded-xl border border-ink-border bg-white shadow-2xs overflow-hidden">
-              <div className="border-b border-ink-border px-4 py-3">
-                <h2 className="text-lg font-semibold text-ink-charcoal">
-                  Mẫu đang chờ (Pending) đợi Phòng bản xác nhận ({pendingSamples.length} mã)
-                </h2>
-                <p className="text-xs text-ink-muted">
-                  Các mẫu khẩn được ưu tiên lên đầu - tự động chuyển sang Đã xác nhận ngay khi Phòng bản chụp xong.
-                </p>
-              </div>
-              <div className="divide-y divide-ink-border">
-                {pendingSamples.length === 0 ? (
-                  <div className="p-8 text-center text-sm text-ink-muted space-y-1.5">
-                    <EmptyFrameIllustration compact />
-                    <div className="font-semibold text-ink-charcoal">
-                      Hiện không có mẫu nào đang chờ Phòng bản xác nhận.
-                    </div>
-                    <p className="text-xs text-ink-muted">
-                      Dữ liệu đề nghị mẫu được đọc tự động từ file Excel SharePoint do Admin cấu hình.
-                    </p>
-                  </div>
-                ) : (
-                  pendingSamples.map((r) => {
-                    const doneCount = r.completedFrameIndices?.length ?? 0;
-                    const isPartial = doneCount > 0;
-                    return (
-                      <div
-                        key={r.id}
-                        className={`flex flex-col gap-2 border-l-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
-                          r.urgent ? 'border-l-red-600 bg-red-50/35' : 'border-l-amber-500'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-950">
-                              Pending
-                            </span>
-                            {r.urgent && (
-                              <span className="inline-flex items-center gap-1 rounded-md bg-red-700 px-2 py-0.5 text-xs font-medium text-white">
-                                <Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn
-                              </span>
-                            )}
-                            {renderStyleCode(r.styleCode)}
-                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
-                              {r.machine}
-                            </span>
-                            <span className="text-xs font-medium text-ink-accent tabular-nums">
-                              {doneCount}/{r.framesCount} khung
-                            </span>
-                          </div>
-                          <div className="mt-0.5 text-xs text-ink-muted">
-                            {r.customer}
-                            {r.note ? ` · ${r.note}` : ''} · Cần ngày{' '}
-                            <span className="tabular-nums font-semibold text-ink-charcoal">
-                              {formatVnDateFull(r.neededDate)}
-                            </span>
-                          </div>
-                        </div>
-                        <span
-                          className={`shrink-0 rounded-md px-2.5 py-1 text-xs font-medium ${
-                            isPartial ? 'bg-amber-100 text-amber-950' : 'bg-slate-100 text-slate-700'
-                          }`}
-                        >
-                          {isPartial
-                            ? `Phòng bản đang chụp (${doneCount}/${r.framesCount})`
-                            : 'Đợi Phòng bản xác nhận'}
-                        </span>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </section>
-
-            {sampleDone.length > 0 && (
-              <section className="rounded-xl border border-ink-border bg-white shadow-2xs overflow-hidden">
-                <div className="border-b border-ink-border px-4 py-3">
-                  <h2 className="text-lg font-semibold text-emerald-900">
-                    Phòng bản đã xác nhận xong ({sampleDone.length} mã)
-                  </h2>
-                </div>
-                <div className="divide-y divide-ink-border">
-                  {sampleDone.map((r) => (
-                    <div
-                      key={r.id}
-                      className="flex flex-col gap-1.5 border-l-2 border-l-emerald-600 bg-emerald-50/20 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {renderStyleCode(r.styleCode)}
-                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
-                            {r.machine}
-                          </span>
-                          <span className="tabular-nums text-xs font-medium text-emerald-800">
-                            {r.framesCount}/{r.framesCount} khung
-                          </span>
-                        </div>
-                        <div className="text-xs text-ink-muted">
-                          {r.customer} · Cần ngày {formatVnDateFull(r.neededDate)}
-                        </div>
-                      </div>
-                      <span className="shrink-0 rounded-md bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-900">
-                        Đã xác nhận xong
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-          </div>
-        );
-      })()}
 
       {/* 5. MANAGER: Bottlenecks & Alerts + Summary by Work Order Type */}
       {currentRole === 'MANAGER' && (

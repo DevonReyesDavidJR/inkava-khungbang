@@ -61,7 +61,7 @@ const sizeNumbers = (text: string) => (text.match(/\d+/g) ?? []).map(Number);
 /**
  * Trạng thái chụp của một màu theo các dòng có cột Màu trùng. Màu không có dòng riêng thì lấy các dòng
  * cùng công nghệ để trống cột Màu (file hay ghi chung cả mã, vd. "8105" của HADDAD), chỉ xét dòng trong
- * 30 ngày gần nhất để không nhận nhầm lần chụp cũ. Vẫn không có dòng nào thì 'unknown'.
+ * 30 ngày gần nhất để không nhận nhầm lần chụp cũ (dòng tô xanh có ngày sau hôm nay là đã chụp trước). Vẫn không có dòng nào thì 'unknown'.
  * Có nhóm size của lệnh (vd. "8A/XS->10A/S") thì chỉ xét dòng có size nằm trong khoảng đó
  * (dòng "SIZE - 8-16A" khớp, "4-7A" không); dòng không ghi số size vẫn xét. Không dòng nào khớp size thì xét cả màu.
  */
@@ -72,7 +72,7 @@ export function colorShotFromPlan(rows: ScreenRoomPlanRow[] | undefined, tech: s
   const exactColor = ofTech.filter((row) => row.color && colorKey(row.color) === key);
   const recentFrom = addIsoDays(TODAY, -30);
   const sameColor = exactColor.length > 0 ? exactColor
-    : ofTech.filter((row) => !row.color.trim() && (ISO_DATE.test(row.date) ? row.date >= recentFrom && row.date <= TODAY : !row.shotCompleted));
+    : ofTech.filter((row) => !row.color.trim() && (ISO_DATE.test(row.date) ? row.date >= recentFrom && (row.shotCompleted || row.date <= TODAY) : !row.shotCompleted));
   const range = sizeNumbers(nhomSize.join(' '));
   const lo = Math.min(...range), hi = Math.max(...range);
   const bySize = range.length === 0 ? sameColor : sameColor.filter((row) => {

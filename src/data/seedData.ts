@@ -38,6 +38,12 @@ export function getWeekMonday(isoDate: string): string {
   return addIsoDays(isoDate, diffToMonday);
 }
 
+/** Ngày sớm nhất rơi vào tuần sau (thứ Hai đến Chủ Nhật kế tiếp). */
+export function isNextWeek(days: string[], today = TODAY): boolean {
+  const first = days.filter(Boolean).sort()[0];
+  return Boolean(first) && getWeekMonday(first) === addIsoDays(getWeekMonday(today), 7);
+}
+
 export function buildWeekDays(
   refIso: string,
   scheduledDates?: Set<string>
@@ -261,7 +267,7 @@ export const ROLES: Record<UserRole, RoleMeta> = {
     shortLabel: 'Phòng Mẫu',
     userName: 'Phòng Mẫu',
     department: 'Phòng Mẫu',
-    permissionsSummary: 'Theo dõi tiến độ khung mẫu và báo yêu cầu đột xuất',
+    permissionsSummary: 'Nhập đề nghị mẫu và theo dõi khung mẫu đã chụp',
   },
   MANAGER: {
     id: 'MANAGER',
