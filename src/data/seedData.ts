@@ -263,7 +263,7 @@ export const ROLES: Record<UserRole, RoleMeta> = {
   },
   SAMPLE_TEAM: {
     id: 'SAMPLE_TEAM',
-    label: 'Phòng Mẫu / Phát Triển Mẫu',
+    label: 'Phòng Mẫu',
     shortLabel: 'Phòng Mẫu',
     userName: 'Phòng Mẫu',
     department: 'Phòng Mẫu',

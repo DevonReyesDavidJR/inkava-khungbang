@@ -489,6 +489,11 @@ test('Phòng Mẫu chỉ thêm, sửa, rút được đề nghị mẫu chưa ch
   }
   r = await send(patch('MAU-TAY-1', { completedFrameIndices: [0] }));
   assert.deepEqual([r.reverted, r.get('MAU-TAY-1').completedFrameIndices], [1, undefined]);
+  // Mẫu từ file: sửa được khi chưa chụp (phải ghi khóa của dòng file), không rút được.
+  r = await send(patch('MAU-AUTO-1', { framesCount: 7 }));
+  assert.deepEqual([r.reverted, r.get('MAU-AUTO-1').framesCount], [1, 4]);
+  r = await send(patch('MAU-AUTO-1', { framesCount: 7, sampleFileKey: 'k' }));
+  assert.deepEqual([r.reverted, r.get('MAU-AUTO-1').framesCount], [undefined, 7]);
   r = await send(drop('MAU-AUTO-1'));
   assert.ok(r.get('MAU-AUTO-1'));
   r = await send(add({ id: 'SX2', type: 'SAN_XUAT', status: 'DA_XEP', framesCount: 3 }));

@@ -6,6 +6,8 @@ import { missingSizeLines, planVsShotLabel, type PlanVsShotSummary } from './pla
 
 /** Dòng mẫu đã hoàn thành chỉ nạp nếu ngày cần trong khoảng này trở đi (tránh nạp lại hàng nghìn dòng cũ). */
 const SAMPLE_DONE_LOOKBACK_DAYS = 7;
+/** Dòng xong lâu hơn, trong khoảng này: chỉ để bổ sung chi tiết cho phiếu cũ, không tạo phiếu. */
+const SAMPLE_HISTORY_DAYS = 90;
 
 export { SCREEN_ROOM_SHOT_MIN_DATE } from '../../server/screenRoomWorkbook.mjs';
 import { getKehoachAssignedTechnologies, getPlannedKehoachFrameLists, KEHOACH_FRAME_COLUMNS, type KehoachScheduledAssignment, type PlannedKehoachFrameList } from '../services/kehoachApi';
@@ -26,6 +28,8 @@ export interface SampleExcelRow {
   mucUuTien: 'THAP' | 'TRUNG_BINH' | 'CAO';
   note?: string;
   sampleSheet?: SampleSheet;
+  /** Chỉ bổ sung chi tiết cho phiếu đã có. */
+  detailOnly?: boolean;
 }
 
 interface SampleValidationError {
@@ -44,6 +48,8 @@ export interface SampleParseMeta {
 export interface SampleParseResult {
   valid: boolean;
   rows: SampleExcelRow[];
+  /** Mẫu xong đã lâu, chỉ để bổ sung chi tiết cho phiếu cũ. */
+  history?: SampleExcelRow[];
   errors: SampleValidationError[];
   meta?: SampleParseMeta;
 }
@@ -431,6 +437,7 @@ function parseInkavaMauRows(
 
   // Group lines into Sample Orders by (REF + KHÁCH HÀNG + NGÀY CẦN + CÔNG NGHỆ)
   const grouped = new Map<string, SampleExcelRow>();
+  const history = new Map<string, SampleExcelRow>();
   for (const [index, raw] of safeRows.entries()) {
     const line = buildRowEntry(raw);
     if (!line.ref && !line.khachHang && !line.film && !line.soKhungRaw) continue;
@@ -446,12 +453,13 @@ function parseInkavaMauRows(
     const date = parseFlexibleDate(lastDateRaw);
     // Dòng đã hoàn thành (X): vẫn nạp nếu ngày cần gần đây, tính là khung đã xong; dòng cũ thì bỏ như trước.
     const lineDone = line.daHoanThanh === 'X';
-    if (lineDone && (!date || date < addIsoDays(TODAY, -SAMPLE_DONE_LOOKBACK_DAYS))) {
-      skippedCompleted += 1;
-      continue;
-    }
+    const longDone = lineDone && (!date || date < addIsoDays(TODAY, -SAMPLE_DONE_LOOKBACK_DAYS));
     const count = Number(line.soKhungRaw);
     const validCount = Number.isSafeInteger(count) && count > 0;
+    if (longDone) {
+      skippedCompleted += 1;
+      if (!date || !validCount || date < addIsoDays(TODAY, -SAMPLE_HISTORY_DAYS)) continue;
+    }
     // SheetJS giữ số dòng gốc ở __rowNum__ kể cả khi bỏ qua dòng trắng.
     const sheetRow = Number(raw.__rowNum__ ?? index + 1) + 1;
     if (!date) errors.push({ row: sheetRow, column: 'NGÀY CẦN KHUNG', message: 'Cần có ngày hợp lệ trong file.' });
@@ -473,7 +481,8 @@ function parseInkavaMauRows(
     };
     const expandedFrames = sampleLineLabels(sheetLine);
 
-    const existing = grouped.get(groupKey);
+    const target = longDone ? history : grouped;
+    const existing = target.get(groupKey);
     const startIdx = existing?.frameDetails?.length ?? 0;
     const doneIdx = lineDone ? expandedFrames.map((_, k) => startIdx + k) : [];
     if (existing) {
@@ -494,7 +503,8 @@ function parseInkavaMauRows(
       ]
         .filter(Boolean)
         .join(' | ');
-      grouped.set(groupKey, {
+      target.set(groupKey, {
+        ...(longDone ? { detailOnly: true } : {}),
         maMau: lastRef,
         khachHang: customer,
         hinhIn: line.chiTiet || line.film || 'Hình in mẫu',
@@ -528,6 +538,7 @@ function parseInkavaMauRows(
   return {
     valid: true,
     rows: Array.from(grouped.values()),
+    history: Array.from(history.values()),
     errors: [],
     meta: {
       format: 'INKAVA_MAU',

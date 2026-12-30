@@ -2,13 +2,14 @@ const MAX_SAMPLE_FRAMES = 50; // như src/utils/sampleRequests.ts
 const OPEN_KEYS = ['requests', 'auditLogs', 'notifications'];
 
 const isSample = (r) => r?.type === 'MAU' || String(r?.id ?? '').startsWith('MAU-TAY-');
-/** Đề nghị mẫu nhập tay, chưa khung nào được tích. */
+/** Mẫu chưa khung nào được tích. */
+const isManual = (r) => String(r?.id ?? '').startsWith('MAU-TAY-');
 const isUntouched = (r) =>
-  String(r?.id ?? '').startsWith('MAU-TAY-') && r.type === 'MAU' && r.status === 'DA_XEP' && !r.completedFrameIndices?.length;
+  r?.type === 'MAU' && r.status === 'DA_XEP' && !r.completedFrameIndices?.length;
 const isValid = (r) => isUntouched(r) && Number.isInteger(r.framesCount) && r.framesCount >= 1 && r.framesCount <= MAX_SAMPLE_FRAMES;
 
 /**
- * Tài khoản Phòng Mẫu chỉ thêm, sửa, rút được đề nghị mẫu nhập tay chưa chụp; mọi dữ liệu khác giữ bản trên server.
+ * Tài khoản Phòng Mẫu chỉ thêm, sửa, rút được đề nghị mẫu nhập tay chưa chụp, và sửa được mẫu từ file chưa chụp; mọi dữ liệu khác giữ bản trên server.
  * Sửa thẳng next; trả về số phiếu mẫu bị trả lại.
  */
 export function limitSampleTeamChanges(prevState, next, account) {
@@ -25,7 +26,7 @@ export function limitSampleTeamChanges(prevState, next, account) {
     const now = sent.get(old.id);
     sent.delete(old.id);
     if (JSON.stringify(now) === JSON.stringify(old)) kept.push(old);
-    else if (isUntouched(old) && (!now || isValid(now))) { if (now) kept.push(now); }
+    else if (isUntouched(old) && (now ? isValid(now) && (isManual(old) || typeof now.sampleFileKey === 'string') : isManual(old))) { if (now) kept.push(now); }
     else {
       kept.push(old);
       if (isSample(old)) reverted += 1;
@@ -33,7 +34,7 @@ export function limitSampleTeamChanges(prevState, next, account) {
   }
   const added = [];
   for (const r of sent.values()) {
-    if (isValid(r)) added.push(r);
+    if (isManual(r) && isValid(r)) added.push(r);
     else if (isSample(r)) reverted += 1;
   }
   next.requests = [...added, ...kept];

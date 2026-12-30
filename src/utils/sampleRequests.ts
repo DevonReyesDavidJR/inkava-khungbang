@@ -1,5 +1,5 @@
 import { getMachineTechnology } from '../data/seedData';
-import type { PrepRequest, SampleLine } from '../types/khungban';
+import type { PrepRequest, SampleLine, SampleSheet } from '../types/khungban';
 import { styleKey } from './demandScope';
 
 /** Đề nghị mẫu Phòng Mẫu nhập tay: phần chung và các dòng khung, theo các cột của sheet Mẫu. */
@@ -23,9 +23,16 @@ export const MAX_SAMPLE_FRAMES = 50;
 /** Id quyết định phiếu nào Phòng Mẫu được sửa; server kiểm cùng tiền tố (server/sampleGuard.mjs). */
 export const isManualSample = (r: Pick<PrepRequest, 'id'>) => r.id.startsWith('MAU-TAY-');
 
-/** Còn sửa hoặc rút được: nhập tay và chưa khung nào được tích. */
+/** Còn sửa được: chưa khung nào được tích, kể cả phiếu nạp từ file Mẫu. */
 export const canChangeSample = (r: PrepRequest) =>
-  isManualSample(r) && r.status !== 'DA_XONG' && !r.completedFrameIndices?.length;
+  r.type === 'MAU' && !r.orderCancelled && r.status === 'DA_XEP' && !r.completedFrameIndices?.length;
+
+/** Rút: chỉ phiếu nhập tay, vì phiếu từ file sẽ được nạp lại. */
+export const canWithdrawSample = (r: PrepRequest) => isManualSample(r) && canChangeSample(r);
+
+/** Khóa gom các dòng file Mẫu thành một phiếu. */
+export const sampleGroupKey = (ref: string, customer: string, date: string, machine: string) =>
+  JSON.stringify([ref, customer, date, machine].map((value) => String(value ?? '').trim().toUpperCase()));
 
 /** Nhãn từng khung của một dòng sheet Mẫu. */
 export function sampleLineLabels(l: SampleLine): string[] {
@@ -36,13 +43,16 @@ export function sampleLineLabels(l: SampleLine): string[] {
 /** Lỗi theo từng ô; ô của dòng khung có khóa `lines.<dòng>.<ô>`. `now` dạng YYYY-MM-DDTHH:mm. */
 export function sampleProblems(d: SampleDraft, requests: PrepRequest[], now: string, editingId?: string): Record<string, string> {
   const out: Record<string, string> = {};
+  // Mẫu đã trễ: sửa thông tin khác thì không bắt dời ngày.
+  const old = requests.find((r) => r.id === editingId);
+  const sameTime = old && old.neededDate === d.neededDate && clock(old.neededTime) === d.neededTime;
   if (!d.styleCode.trim()) out.styleCode = 'Nhập ref.';
   if (!d.customer.trim()) out.customer = 'Nhập khách hàng.';
   if (!d.technology) out.technology = 'Chọn công nghệ.';
   if (!d.neededDate) out.neededDate = 'Chọn ngày cần khung.';
-  else if (d.neededDate < now.slice(0, 10)) out.neededDate = 'Ngày này đã qua, chọn từ hôm nay trở đi.';
+  else if (!sameTime && d.neededDate < now.slice(0, 10)) out.neededDate = 'Ngày này đã qua, chọn từ hôm nay trở đi.';
   if (!d.neededTime) out.neededTime = 'Chọn khung giờ.';
-  else if (!out.neededDate && `${d.neededDate}T${d.neededTime}` <= now) out.neededTime = 'Giờ này đã qua, chọn giờ khác.';
+  else if (!sameTime && !out.neededDate && `${d.neededDate}T${d.neededTime}` <= now) out.neededTime = 'Giờ này đã qua, chọn giờ khác.';
   let total = 0;
   d.lines.forEach((l, i) => {
     if (!Number.isInteger(l.frames) || l.frames < 1) out[`lines.${i}.frames`] = 'Nhập số khung.';
@@ -97,30 +107,65 @@ export function buildSampleRequest(d: SampleDraft, meta: SampleMeta): PrepReques
   };
 }
 
+/** File ghi "8H", "8H30"; ô chọn giờ cần "08:00". */
+function clock(t = ''): string {
+  const m = t.trim().match(/^(\d{1,2})\s*[H:]\s*(\d{2})?/i);
+  return m && Number(m[1]) < 24 ? `${m[1].padStart(2, '0')}:${m[2] ?? '00'}` : '';
+}
+
 export const draftFromSample = (r: PrepRequest): SampleDraft => ({
   styleCode: r.styleCode,
   customer: r.customer,
-  season: r.sampleSheet?.season ?? '',
-  technology: r.machine,
+  season: sampleSheetOf(r).season,
+  technology: getMachineTechnology(r.machine),
   neededDate: r.neededDate,
-  neededTime: r.neededTime ?? '',
+  neededTime: clock(r.neededTime),
   urgent: r.urgent,
-  reshoot: r.sampleSheet?.reshoot ?? '',
-  lines: sampleLines(r),
+  reshoot: sampleSheetOf(r).reshoot,
+  lines: sampleSheetOf(r).lines,
 });
 
-const sampleLines = (r: PrepRequest): SampleLine[] => {
-  const lines = r.sampleSheet?.lines ?? [];
-  if (lines.reduce((s, l) => s + l.frames, 0) === r.framesCount) return lines;
-  // Phiếu nạp trước khi lưu chi tiết từng dòng: nhãn khung đã gồm film, kích thước, lụa.
-  return r.selectedLayers.map((film) => ({ detail: '', frames: 1, frameSize: '', film: film.replace(/^Film /, ''), mesh: '', standard: '', thickness: '', note: '' }));
-};
+/** Tách nhãn khung (xem sampleLineLabels) về lại các cột. */
+function lineFromLabel(label: string): SampleLine {
+  const out: SampleLine = { detail: '', frames: 1, frameSize: '', film: '', mesh: '', standard: '', thickness: '', note: '' };
+  const parts = label.replace(/ \(#\d+\/\d+\)$/, '').split(' · ');
+  if (!/^(Film|Khung|Lụa|TC) /.test(parts[0])) return { ...out, film: label };
+  for (const part of parts) {
+    const [, name, value] = part.match(/^(Film|Khung|Lụa|TC) (.*)$/) ?? [];
+    if (name === 'Film') out.film = value;
+    else if (name === 'Khung') out.frameSize = value;
+    else if (name === 'Lụa') out.mesh = value;
+    else if (name === 'TC') out.standard = value;
+    else out.thickness = part;
+  }
+  return out;
+}
+
+/** Các cột sheet Mẫu của phiếu. Phiếu nạp trước khi lưu các cột này thì lấy lại từ nhãn khung và ghi chú. */
+export function sampleSheetOf(r: PrepRequest): SampleSheet {
+  if (r.sampleSheet && r.sampleSheet.lines.reduce((s, l) => s + l.frames, 0) === r.framesCount) return r.sampleSheet;
+  const lines: SampleLine[] = [];
+  for (let i = 0; i < r.selectedLayers.length; ) {
+    const n = Number(r.selectedLayers[i].match(/ \(#1\/(\d+)\)$/)?.[1] ?? 1);
+    const frames = Math.min(n, r.selectedLayers.length - i);
+    lines.push({ ...lineFromLabel(r.selectedLayers[i]), frames });
+    i += frames;
+  }
+  const notes = (r.note ?? '').split(' | ').filter(Boolean);
+  const take = (name: string) => notes.filter((t) => t.startsWith(`${name}: `)).map((t) => t.slice(name.length + 2)).join(', ');
+  if (lines[0]) {
+    // File chỉ giữ chi tiết và note của dòng đầu.
+    if (r.artworkCode !== lines[0].film && r.artworkCode !== 'Hình in mẫu') lines[0].detail = r.artworkCode;
+    lines[0].note = notes.filter((t) => !/^(Chụp lại|Mùa|Đề nghị|Ưu tiên): /.test(t)).join(', ');
+  }
+  return { requestedAt: '', season: take('Mùa'), requester: take('Đề nghị'), reshoot: take('Chụp lại'), ...r.sampleSheet, lines };
+}
 
 /** Các dòng của phiếu như trong sheet Mẫu, kèm số khung đã chụp của từng dòng. */
 export function sampleRows(r: PrepRequest): Array<SampleLine & { done: number }> {
   const shot = new Set(r.completedFrameIndices ?? []);
   let at = 0;
-  return sampleLines(r).map((l) => {
+  return sampleSheetOf(r).lines.map((l) => {
     const from = at;
     at += l.frames;
     return { ...l, done: r.status === 'DA_XONG' ? l.frames : Array.from({ length: l.frames }, (_, i) => from + i).filter((i) => shot.has(i)).length };
@@ -137,7 +182,18 @@ export function applySampleDraft(requests: PrepRequest[], draft: SampleDraft, me
   if (!editingId) return [buildSampleRequest(draft, meta), ...requests];
   const old = requests.find((r) => r.id === editingId);
   if (!old || !canChangeSample(old)) return null;
-  const next = { ...old, ...buildSampleRequest(draft, { id: old.id, by: old.createdBy, at: old.createdAt, requester: old.sampleSheet?.requester ?? old.createdBy }) };
+  const sheet = sampleSheetOf(old);
+  const built = buildSampleRequest(draft, { id: old.id, by: old.createdBy, at: old.createdAt, requester: sheet.requester || old.createdBy });
+  const next: PrepRequest = {
+    ...old,
+    ...built,
+    // Giữ cách ghi của file để lần đọc file sau vẫn nhận ra.
+    machine: getMachineTechnology(old.machine) === getMachineTechnology(draft.technology) ? old.machine : built.machine,
+    // Không đổi ngày cần thì giữ ngày Phòng Bảng đã xếp.
+    ...(old.neededDate === built.neededDate ? { plannedDate: old.plannedDate, plannedShift: old.plannedShift } : {}),
+    sampleSheet: { ...built.sampleSheet!, requestedAt: sheet.requestedAt },
+    ...(isManualSample(old) ? {} : { sampleFileKey: old.sampleFileKey ?? sampleGroupKey(old.styleCode, old.customer, old.neededDate, old.machine) }),
+  };
   return requests.map((r) => (r.id === editingId ? next : r));
 }
 
