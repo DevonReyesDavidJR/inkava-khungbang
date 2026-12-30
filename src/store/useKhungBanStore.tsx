@@ -67,8 +67,8 @@ import {
 } from '../services/kehoachApi';
 import { refKey as screenRefKey } from '../utils/screenRoomStatus';
 import { shotRecordsFromRequests } from '../utils/shotStatus';
-import { isNoFrameCodeRequest, sameStyleAndTech, sharesFrameSet } from '../utils/frameSet';
-import { completeRequestByShot, confirmExtraShot as confirmExtraShotRecord, EXTRA_SHOT_CONFIRMER, type ShotNotInPlan, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, multiFrameSizes, tickRequestBySize, normalizeStyleKey, tickRequestByScreenColors } from '../utils/screenRoomTick';
+import { isNoFrameCodeRequest, reopenStripped, sameStyleAndTech, sharesFrameSet, strippedAfterShot } from '../utils/frameSet';
+import { completeRequestByShot, confirmExtraShot as confirmExtraShotRecord, EXTRA_SHOT_CONFIRMER, type ShotNotInPlan, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, multiFrameSizes, shotEntriesFor, shotEntryFrames, tickRequestBySize, tickRequestByScreenColors, withTickNote } from '../utils/screenRoomTick';
 import { getPermissions } from '../auth/permissions';
 import { applySampleDraft, canWithdrawSample, isManualSample, sampleGroupKey, type SampleDraft } from '../utils/sampleRequests';
 import { offPlanNoteProblem, saveOffPlanNotes } from '../utils/offPlanNotes';
@@ -647,7 +647,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const existingReqById = new Map(prev.requests.map((request) => [request.id, request]));
           const mergedKccReqs = pendingRequests.map((incoming) => {
             const previous = existingReqById.get(incoming.id);
-            return previous ? mergeKehoachRequestProgress(incoming, previous) : incoming;
+            return previous ? mergeKehoachRequestProgress(incoming, reopenStripped(previous, prev.disposals)) : incoming;
           });
           const requestsByGroup = new Map(mergedKccReqs.map((req) => [req.groupSizeId, req]));
           const existingById = new Map(prev.demands.map((d) => [d.id, d]));
@@ -658,8 +658,11 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               .filter((dp) => dp.status === 'CHO_DUYET_NG' || dp.status === 'CHO_DUYET_OK' || dp.status === 'DA_DUYET_CHO_HUY' || dp.status === 'DA_HUY')
               .map((dp) => `${styleKey(dp.styleCode)}|${String(dp.groupSize || '').trim().normalize('NFC').toUpperCase()}`)
           );
-          const isDisposed = (sc: string, gs: string) =>
-            disposedKeys.has(`${styleKey(sc)}|${String(gs || '').trim().normalize('NFC').toUpperCase()}`);
+          // Khung SX báo thiếu mà chưa chụp bù: không nơi nào được tự báo đủ, kể cả lệnh của mùa khác.
+          const missingKeys = new Set(prev.demands.flatMap((d) => d.orderCancelled ? [] : d.groupSizes
+            .filter((g) => g.inspectionStatus === 'CAN_CANH').map((g) => verifiedFrameKey(d.styleCode, d.machine, g.groupSize))));
+          const notInStock = (sc: string, machine: string, gs: string) =>
+            disposedKeys.has(`${styleKey(sc)}|${String(gs || '').trim().normalize('NFC').toUpperCase()}`) || missingKeys.has(verifiedFrameKey(sc, machine, gs));
 
           // Mọi mã đã chạy trước tuần này hoặc đã có phiếu chụp xong (DA_XONG) được xác nhận đủ sẵn để SX chỉ kiểm từ tuần này trở đi.
           const existingVerifiedIds = new Set((prev.verifiedFrames ?? []).map((v) => v.id));
@@ -669,7 +672,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             const target = d.productionDate || d.neededDate || '';
             if (!target || target >= currentWeekStart) continue;
             for (const g of d.groupSizes) {
-              if (isDisposed(d.styleCode, g.groupSize)) continue;
+              if (notInStock(d.styleCode, d.machine, g.groupSize)) continue;
               const fk = verifiedFrameKey(d.styleCode, d.machine, g.groupSize);
               if (!fk || existingVerifiedIds.has(fk)) continue;
               existingVerifiedIds.add(fk);
@@ -685,7 +688,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           }
           for (const r of prev.requests) {
             if (r.orderCancelled || r.status !== 'DA_XONG') continue;
-            if (isDisposed(r.styleCode, r.groupSize)) continue;
+            if (notInStock(r.styleCode, r.machine, r.groupSize)) continue;
             const fk = verifiedFrameKey(r.styleCode, r.machine, r.groupSize);
             if (!fk || existingVerifiedIds.has(fk)) continue;
             existingVerifiedIds.add(fk);
@@ -707,7 +710,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const applyVerifiedReorder = (inc: DemandOrder, gs: GroupSizeDemand): GroupSizeDemand => {
             if (gs.inspectionStatus !== 'CHUA_KIEM') return gs;
             if (isGroupSizeWaitingShoot(inc, gs, openShootKeys)) return gs;
-            if (isDisposed(inc.styleCode, gs.groupSize)) return gs;
+            if (notInStock(inc.styleCode, inc.machine, gs.groupSize)) return gs;
             const fk = verifiedFrameKey(inc.styleCode, inc.machine, gs.groupSize);
             const vf = fk ? verifiedById.get(fk) : undefined;
             if (!vf) return gs;
@@ -806,7 +809,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             });
 
           const doneNonDamagedReqs = prev.requests.filter(
-            (r) => r.status === 'DA_XONG' && !r.orderCancelled && !isDamagedOrReplacementRequest(r)
+            (r) => r.status === 'DA_XONG' && !r.orderCancelled && !isDamagedOrReplacementRequest(r) && !strippedAfterShot(r, prev.disposals)
           );
           const activeDamagedReqs = prev.requests.filter(
             (r) => r.status !== 'DA_XONG' && !r.orderCancelled && isDamagedOrReplacementRequest(r)
@@ -1642,6 +1645,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         partialUpdatedAt: ts,
         partialUpdatedBy: actor,
         screenTickManual: true,
+        screenTickNote: undefined,
         screenEditedBy: actor,
         screenEditedAt: ts,
       });
@@ -2246,26 +2250,17 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (req.status === 'DA_XONG' || req.orderCancelled || isDamagedOrReplacementRequest(req)) return req;
         if (req.screenTickManual) return req;
         const sizes = sizesOf(req);
-        if (!sizes && req.screenTickNote) {
-          noted = true;
-          req = { ...req, screenTickNote: undefined };
-        }
         const ticked = tickByFile(req, sizes);
-        if (ticked) {
-          if (ticked.changed) count += 1;
-          else if (ticked.req !== req) noted = true;
-          return ticked.req;
-        }
-        const shot = completeRequestByShot(req, shotEntries, cutoffIso, completedAtTs);
-        if (!shot) return req;
-        count += 1;
-        return shot;
+        const after = ticked ? ticked.req : completeRequestByShot(req, shotEntries, cutoffIso, completedAtTs) ?? withTickNote(req);
+        if (ticked ? ticked.changed : after.status === 'DA_XONG') count += 1;
+        else if (after !== req) noted = true;
+        return after;
       });
       return { next, count, noted };
     };
 
     // Khung mới chụp (tích xanh trong Phòng Bảng) thì tự xác nhận đã kiểm. Cùng mã hàng, cùng công nghệ,
-    // từ 30 ngày trước ngày lên máy; tô xanh mà ngày sau hôm nay là đã chụp trước.
+    // đủ số khung, không tính dòng hỗ trợ, từ 30 ngày trước ngày lên máy; tô xanh mà ngày sau hôm nay là đã chụp trước.
     const applyDemandChecks = (source: DemandOrder[]) => {
       let count = 0;
       const stamp = nowFullStr();
@@ -2277,14 +2272,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const tech = getMachineTechnology(demand.machine);
         // Phải có ngày lên máy và công nghệ rõ ràng ở cả hai phía mới đối chiếu, tránh xác nhận nhầm.
         if (!target || tech === 'Chưa gán máy') return demand;
-        const style = normalizeStyleKey(demand.styleCode);
-        const base = style.split('-')[0];
-        const lower = addIsoDays(target, -30);
-        const matches = shotEntries.filter((entry) =>
-          entry.tech && entry.tech !== 'Chưa gán máy' && entry.tech === tech &&
-          entry.date >= lower &&
-          entry.tokens.some((tok) => tok === style || tok === base || (tok.length >= 4 && style.endsWith(tok))));
-        if (matches.length === 0) return demand;
+        const matches = shotEntriesFor(shotEntries, demand.styleCode, demand.customer, addIsoDays(target, -30)).filter((entry) => entry.tech === tech);
+        if (matches.length === 0 || shotEntryFrames(matches) < demand.groupSizes[0].framesRequired) return demand;
         const hit = matches[0];
         let changed = false;
         const groupSizes = demand.groupSizes.map((g) => {
@@ -2559,7 +2548,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       let addedFrames = 0;
 
       const updatedDisposals = prev.disposals.map((d) => {
-        if (!existingIds.has(d.id)) return d;
+        // Khung hỏng do Admin duyệt riêng, không tính vào số khung Kế hoạch bù.
+        if (!existingIds.has(d.id) || d.status !== 'CHO_DUYET_OK') return d;
         const matched = proposals.find((p) => p.disposalId === d.id);
         addedFrames += matched?.framesCount ?? d.framesCount ?? 1;
         return {
@@ -2567,7 +2557,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           status: 'DA_DUYET_CHO_HUY' as const,
           okDecision: 'KHONG_REORDER_HUY' as const,
           machineTech: d.machineTech || matched?.machineTech || targetAlert.machineTech,
-          frameSize: d.frameSize || matched?.frameSize || targetAlert.frameSize,
+          frameSize: d.frameSize || matched?.frameSize || undefined,
           approvedBy: actorLabel(prev.currentRole),
           approvedAt: nowFullStr(),
           approvalNote: `Kế hoạch đề xuất hủy theo báo thiếu ${targetAlert.id} (${targetAlert.machineTech} · ${targetAlert.frameSize}).`,
@@ -2586,10 +2576,10 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           groupSize: p.groupSize,
           colorLayer: p.colorLayer,
           machineTech: p.machineTech,
-          frameSize: p.frameSize,
+          frameSize: p.frameSize || undefined,
           framesCount: p.framesCount,
           condition: 'OK',
-          reason: `Kế hoạch lọc kho khung (${p.machineTech} · ${p.frameSize}) đề xuất hủy bổ sung cho ${targetAlert.id}`,
+          reason: `Kế hoạch lọc kho khung (${p.machineTech} · ${p.frameSize || 'chưa rõ kích thước'}) đề xuất hủy bổ sung cho ${targetAlert.id}`,
           requestedBy: actorLabel(prev.currentRole),
           requestedRole: prev.currentRole,
           requestedAt: nowFullStr(),

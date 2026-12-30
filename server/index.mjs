@@ -203,8 +203,10 @@ function revertUnauthorizedApprovals(prevState, next, account) {
         const { approvedBy: _a, approvedAt: _b, executedBy: _c, executedAt: _d, ...rest } = d;
         return { ...rest, status: pendingStatus };
       }
-      const flag = old.status === 'CHO_DUYET_NG' ? 'canApproveNgDisposal' : old.status === 'CHO_DUYET_OK' ? 'canApproveOkDisposal' : null;
-      if (!flag || d.status === old.status || accountCan(account, flag)) return d;
+      // Đã duyệt thì ai được giao cũng báo gỡ bản xong; mọi lần đổi khác đều là quyết định duyệt.
+      if (d.status === old.status || (old.status === 'DA_DUYET_CHO_HUY' && d.status === 'DA_HUY')) return d;
+      const isNg = old.status === 'CHO_DUYET_NG' || (old.status !== 'CHO_DUYET_OK' && old.condition === 'NG');
+      if (accountCan(account, isNg ? 'canApproveNgDisposal' : 'canApproveOkDisposal')) return d;
       reverted += 1;
       return old;
     });

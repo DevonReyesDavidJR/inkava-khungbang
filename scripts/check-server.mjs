@@ -441,6 +441,20 @@ test('PUT /state nhận phần thay đổi, từ chối khi không khớp và v�
   assert.equal((await put({ set: {}, removed: [], lists: {} }, version)).status, 409);
 });
 
+test('không đảo được quyết định hủy khung khi không có quyền, vẫn báo gỡ bản xong được', async () => {
+  const login = await api('/auth/login', { method: 'POST', ip: '10.0.0.8', body: { username: 'sx2', password: 'pw1234' } });
+  const run = async (from, to) => {
+    const { json: { version } } = await api('/state', { token: adminToken });
+    const state = (status) => ({ requests: [], demands: [], days: [], disposals: [{ id: 'H9', condition: 'OK', status }] });
+    await api('/state', { method: 'PUT', token: adminToken, body: { baseVersion: version, state: state(from) } });
+    await api('/state', { method: 'PUT', token: login.json.token, body: { baseVersion: version + 1, state: state(to) } });
+    return (await api('/state', { token: adminToken })).json.state.disposals[0].status;
+  };
+  assert.equal(await run('TU_CHOI_GIU_KHUNG', 'DA_DUYET_CHO_HUY'), 'TU_CHOI_GIU_KHUNG');
+  assert.equal(await run('DA_HUY', 'TU_CHOI_GIU_KHUNG'), 'DA_HUY');
+  assert.equal(await run('DA_DUYET_CHO_HUY', 'DA_HUY'), 'DA_HUY');
+});
+
 test('Phòng Mẫu chỉ thêm, sửa, rút được đề nghị mẫu chưa chụp', async () => {
   const mau = (id, o = {}) => ({ id, type: 'MAU', status: 'DA_XEP', styleCode: id, framesCount: 4, ...o });
   const load = async () => (await api('/state', { token: adminToken })).json;

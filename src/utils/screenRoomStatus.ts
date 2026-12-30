@@ -29,6 +29,12 @@ export const shortRefKey = (ref: string): string | null => {
 /** Mã màu so khớp: viết hoa, bỏ khoảng trắng, chữ O coi như số 0 (file ghi "GHO", API ghi "GH0"). */
 export const colorKey = (color: string) => refKey(color).replace(/\s+/g, '').replace(/O/g, '0');
 
+/** Cùng khách; một bên không ghi khách thì vẫn nhận. File hay ghi tắt "DEC" cho DECATHLON. */
+export function sameCustomer(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((v) => refKey(v).replace(/^DEC$/, 'DECATHLON').replace(/^KHÁCH KHSX$/, ''));
+  return !x || !y || x === y;
+}
+
 /**
  * Dòng Phòng Bảng của một mã API: ưu tiên dòng ghi đúng mã; không có thì lấy dòng ghi mã rút gọn
  * cùng khách hàng (dòng không ghi khách vẫn nhận).
@@ -46,12 +52,13 @@ export function pickScreenRowsForRef(rows: ScreenRoomPlanRow[], ref: string, cus
   if (exact.length) return exact;
   const short = shortRefKey(ref);
   if (!short) return [];
-  const cust = refKey(customer);
-  return rows.filter((row) => refKey(row.ref) === short && (!row.customer || !cust || refKey(row.customer) === cust));
+  return rows.filter((row) => refKey(row.ref) === short && sameCustomer(row.customer, customer));
 }
 
 export interface ColorShot {
   status: ShotStatus;
+  /** Lấy từ các dòng không ghi màu, tức tính chung cho mọi màu. */
+  general: boolean;
   /** Các dòng NANG-LUC-CHUP-BANG của màu này: nhóm size, số khung Phòng Bảng ghi, đã tô xanh chưa. */
   rows: { groupSize: string; frames: string; done: boolean; shotDate: string }[];
 }
@@ -67,7 +74,7 @@ const sizeNumbers = (text: string) => (text.match(/\d+/g) ?? []).map(Number);
  * (dòng "SIZE - 8-16A" khớp, "4-7A" không); dòng không ghi số size vẫn xét. Không dòng nào khớp size thì xét cả màu.
  */
 export function colorShotFromPlan(rows: ScreenRoomPlanRow[] | undefined, tech: string, color: string, nhomSize: string[] = []): ColorShot {
-  if (!rows) return { status: 'unknown', rows: [] };
+  if (!rows) return { status: 'unknown', general: false, rows: [] };
   const key = colorKey(color);
   const ofTech = rows.filter((row) => row.sheet === 'NANG-LUC-CHUP-BANG' && sameTech(row.technology, tech));
   const exactColor = ofTech.filter((row) => row.color && colorKey(row.color) === key);
@@ -83,6 +90,7 @@ export function colorShotFromPlan(rows: ScreenRoomPlanRow[] | undefined, tech: s
   const matched = bySize.length > 0 ? bySize : sameColor;
   return {
     status: matched.length === 0 ? 'unknown' : matched.every((row) => row.shotCompleted) ? 'done' : 'missing',
+    general: exactColor.length === 0,
     rows: matched.map((row) => ({ groupSize: row.groupSize, frames: row.frames, done: Boolean(row.shotCompleted), shotDate: row.shotDate })),
   };
 }

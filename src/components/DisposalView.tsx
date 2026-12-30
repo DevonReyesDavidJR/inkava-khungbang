@@ -20,7 +20,9 @@ import {
   formatVnDateFull,
   getFrameSizesForTech,
   getMachineTechnologies,
+  TODAY,
 } from '../data/seedData';
+import { upcomingFrameCheck } from '../utils/demandScope';
 import { FeatureIcon } from './FeatureIcon';
 import { PageHeader } from './PageHeader';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
@@ -36,7 +38,7 @@ interface ShortageCandidate {
   groupSize: string;
   colorLayer: string;
   machineTech: string;
-  frameSize: string;
+  frameSize: string; // rỗng: kho không ghi kích thước
   framesCount: number;
   lastRunDate: string;
   monthsInactive: number;
@@ -56,6 +58,8 @@ export const DisposalView: React.FC = () => {
     executeDisposalByWarehouse,
     approveShortageProposal,
     resolveShortageAlert,
+    kehoachAssignments,
+    nextWeekAssignments,
   } = useKhungBan();
 
   const [activeAlertId, setActiveAlertId] = useState<string | null>(null);
@@ -123,12 +127,13 @@ export const DisposalView: React.FC = () => {
     const targetTech = alert.machineTech.toLowerCase();
     const targetSize = alert.frameSize.toLowerCase();
     const list: ShortageCandidate[] = [];
+    const isUpcoming = upcomingFrameCheck(demands, [...kehoachAssignments, ...nextWeekAssignments], TODAY);
 
     // 1. Existing pending OK disposals without open POs
     for (const d of disposals) {
-      if ((d.status !== 'CHO_DUYET_OK' && d.status !== 'CHO_DUYET_NG') || d.openPOs.length > 0) continue;
+      if (d.status !== 'CHO_DUYET_OK' || d.openPOs.length > 0 || isUpcoming(d.styleCode, d.groupSize)) continue;
       const dTech = d.machineTech || 'Chưa phân loại';
-      const dSize = d.frameSize || alert.frameSize;
+      const dSize = d.frameSize || '';
       const techMatch = dTech.toLowerCase().includes(targetTech) || targetTech.includes(dTech.toLowerCase());
       const sizeMatch = dSize.toLowerCase() === targetSize;
       list.push({
@@ -145,7 +150,7 @@ export const DisposalView: React.FC = () => {
         lastRunDate: d.lastRunDate,
         monthsInactive: d.monthsInactive ?? 3,
         matchScore: techMatch && sizeMatch ? 2 : techMatch ? 1 : 0,
-        sourceLabel: d.condition === 'NG' ? 'Phiếu NG chờ duyệt' : 'Kho khung OK quá 3T',
+        sourceLabel: 'Kho khung OK quá 3T',
       });
     }
 
@@ -154,7 +159,7 @@ export const DisposalView: React.FC = () => {
       const techs = getMachineTechnologies(dm.machine);
       const techMatch = techs.some((t) => t.toLowerCase() === targetTech || t.toLowerCase().includes(targetTech));
       for (const gs of dm.groupSizes) {
-        if (gs.inspectionStatus !== 'DU_KHUNG') continue;
+        if (gs.inspectionStatus !== 'DU_KHUNG' || isUpcoming(dm.styleCode, gs.groupSize)) continue;
         const alreadyInDisposals = disposals.some(
           (d) => d.styleCode === dm.styleCode && d.groupSize === gs.groupSize && d.status !== 'TU_CHOI_GIU_KHUNG'
         );
@@ -168,11 +173,11 @@ export const DisposalView: React.FC = () => {
           groupSize: gs.groupSize,
           colorLayer: gs.colorLayers.slice(0, 3).join(', ') || `${framesCount} khung`,
           machineTech: techMatch ? alert.machineTech : techs[0],
-          frameSize: alert.frameSize,
+          frameSize: '',
           framesCount,
           lastRunDate: dm.productionDate || 'Lưu kho',
           monthsInactive: 3,
-          matchScore: techMatch ? 2 : 0,
+          matchScore: techMatch ? 1 : 0,
           sourceLabel: 'Kho khung hiện có',
         });
       }
@@ -192,7 +197,7 @@ export const DisposalView: React.FC = () => {
     const preselected: Record<string, boolean> = {};
     let acc = 0;
     for (const c of candidates) {
-      if (acc >= remaining) break;
+      if (acc >= remaining || c.matchScore === 0) break; // đã xếp khớp trước: phần còn lại là công nghệ khác
       preselected[c.key] = true;
       acc += c.framesCount;
     }
@@ -408,7 +413,7 @@ export const DisposalView: React.FC = () => {
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <span className="tabular-nums font-semibold text-ink-charcoal">{c.styleCode}</span>
                                     <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
-                                      {c.machineTech} · {c.frameSize}
+                                      {c.machineTech} · {c.frameSize || 'chưa rõ kích thước'}
                                     </span>
                                     <span className="rounded-md bg-ink-accent-soft px-2 py-0.5 tabular-nums text-xs font-medium text-ink-accent">
                                       +{c.framesCount} khung

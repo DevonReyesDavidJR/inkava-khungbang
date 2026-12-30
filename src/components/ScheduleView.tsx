@@ -384,7 +384,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
 
   /** Phòng Bảng đã tô xanh nhưng app chưa tự tích được: nói rõ vì sao, để tích tay. */
   const renderTickNotes = (group: StyleRequestGroup) => {
-    const notes = [...new Set(group.requests.flatMap((r) => (r.status !== 'DA_XONG' && !r.screenTickManual && r.screenTickNote ? [r.screenTickNote] : [])))];
+    const notes = [...new Set(group.requests.flatMap((r) => (r.status !== 'DA_XONG' && r.screenTickNote ? [r.screenTickNote] : [])))];
     return notes.map((note) => <p key={note} className="mt-0.5 break-words text-xs text-amber-900">{note}. Cần tích tay.</p>);
   };
 
