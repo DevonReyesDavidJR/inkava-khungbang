@@ -2,7 +2,7 @@ import { useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { CalendarBlank, X } from '@phosphor-icons/react';
 import { useFocusTrap } from '../motion/motionTokens';
-import { parseFrameLabel, type FrameSpec } from '../services/kehoachApi';
+import { isSpareFrame, parseFrameLabel, type FrameSpec } from '../services/kehoachApi';
 
 const btn = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors disabled:border-slate-300 disabled:bg-slate-300 disabled:text-slate-700';
 /** Mã đã chụp nhưng thuộc kế hoạch tuần sau. */
@@ -130,14 +130,17 @@ export function FrameSpecHeader() {
   );
 }
 
+const SpareTag = () => <span className="ml-2 inline-block whitespace-nowrap rounded-md bg-sky-50 px-1.5 py-0.5 text-xs font-medium text-sky-900 ring-1 ring-inset ring-sky-200">Dự phòng</span>;
+
 /** Chi tiết một khung như tài liệu kỹ thuật. table: xếp thẳng cột với FrameSpecHeader trên màn hình rộng. */
 export function FrameLabel({ label, table = false, note }: { label: string; table?: boolean; note?: string }) {
   const spec = parseFrameLabel(label);
-  if (!spec) return <span className="min-w-0 flex-1 break-words text-sm font-medium text-ink-charcoal">{label}</span>;
+  if (!spec) return <span className="min-w-0 flex-1 break-words text-sm font-medium text-ink-charcoal">{label}{isSpareFrame(label) && <SpareTag />}</span>;
   return (
     <span className={`min-w-0 flex-1 break-words text-sm ${table ? SPEC_GRID : ''}`}>
       <span className="block font-medium text-ink-charcoal">
         {spec.ink || 'Chưa có code mực'}
+        {isSpareFrame(label) && <SpareTag />}
         {note && <span className="block text-xs font-normal text-ink-muted">{note}</span>}
       </span>
       {!table && spec.head && <span className="block text-xs text-ink-muted">{spec.head}</span>}

@@ -1142,6 +1142,22 @@ const item = (o: Record<string, unknown>) => ({
   const { physicalFrameKey } = await import('../src/services/kehoachApi');
   assert.equal(physicalFrameKey(extra.frameApprovalKeys![0]), physicalFrameKey(set.keys[0]));
   assert.deepEqual(sup.withCopies(set, { 1: 1 }), { ...set, picked: [1] });
+  // Khung dự phòng (12349: TLKT 4 khung, sản xuất chỉ cần 3 khung chính).
+  const { isSpareFrame, frameSplitText } = await import('../src/services/kehoachApi');
+  const dpRow = (codeMuc: string, soKhung: number, khungDp: string | null) => ({ ...row(codeMuc, soKhung), khungDp });
+  const sets349 = (rows: any[]) => sup.tlktFrameSets({ ...resp, items: [print({ season: 'SS27', printId: 9, print: 'AW', code: 'OV9', rows })] } as any, 'SS27', 'C1')[0];
+  const s349 = sets349([dpRow('LOT', 1, null), dpRow('MAU', 2, '1 XÉO'), dpRow('PHU', 1, null)]);
+  assert.deepEqual([s349.labels.map(isSpareFrame), frameSplitText(s349.labels), frameSplitText(set.labels)], [[false, false, true, false], '3 chính + 1 dự phòng', '']);
+  const spareOf = (n: number, dp: string) => sets349([dpRow('M', n, dp)]).labels.filter(isSpareFrame).length;
+  assert.deepEqual([spareOf(3, '2 THƯỜNG XÉO'), spareOf(2, '1200 XÉO'), spareOf(2, '1-1000 xéo'), spareOf(1, '1 XÉO'), spareOf(2, '2 XÉO')], [2, 1, 1, 0, 0]);
+  const mainOnly = { ...s349, picked: [0, 1, 3] };
+  assert.deepEqual([[0, 1, 3], [0, 1, 2, 3], [0], [2]].map((picked) => sup.supportItemText({ ...s349, picked })),
+    ['3 khung chính, không chụp dự phòng (TLKT 4 khung)', '3 khung chính, 1 khung dự phòng (TLKT 4 khung)', '1 khung chính (TLKT 4 khung)', '1 khung dự phòng (TLKT 4 khung)']);
+  assert.equal(sup.supportItemText(item), '2/3 khung');
+  assert.equal(sup.supportItemText(sup.withCopies(s349, { 0: 2, 1: 1, 3: 1 })), '4 khung chính, không chụp dự phòng, có bản chụp thêm (TLKT 4 khung)');
+  assert.ok(sup.supportSummary({ season: 'SS27', items: [mainOnly] }).endsWith('3 khung, không chụp dự phòng'));
+  const t349 = sup.supportTicket({ ...sr, note: 'gấp' }, mainOnly, 'ADH3', '2026-12-26', '');
+  assert.deepEqual([t349.framesCount, t349.note, sup.supportTicket(sr, item, 'ADH4', '2026-12-26', '').note], [3, 'gấp. Không chụp dự phòng (TLKT 4 khung)', undefined]);
   // Chụp đủ các khung đã chọn thì xong, dù phiếu còn khung khác.
   const taken = { ...sr, status: 'NHAN', links: [{ requestId: 'T', keys: [set.keys[0], set.keys[1]] }] };
   assert.equal(sup.supportDone(taken, [ticket({ completedFrameIndices: [0] })]), false);

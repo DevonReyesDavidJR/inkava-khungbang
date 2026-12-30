@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { FileXls } from '@phosphor-icons/react';
 import { Dialog, dialogBtn, FrameLabel, NextWeekTag } from './Dialog';
-import { fetchKhungByRef, findKehoachAssignmentsForStyle, type KehoachFrameDetail, formatKehoachSizeSummary, getKehoachAssignedTechnologies, getKehoachTechnology, getPlannedKehoachFrameLists, KEHOACH_FRAME_COLUMNS, sortSizesNaturally, type KehoachKhungResponse } from '../services/kehoachApi';
+import { fetchKhungByRef, frameSplitText, findKehoachAssignmentsForStyle, type KehoachFrameDetail, formatKehoachSizeSummary, getKehoachAssignedTechnologies, getKehoachTechnology, getPlannedKehoachFrameLists, KEHOACH_FRAME_COLUMNS, sortSizesNaturally, type KehoachKhungResponse } from '../services/kehoachApi';
 import { lookupScreenRoomPlan, type ScreenRoomPlanLookup, type ScreenRoomSampleContext } from '../services/screenRoomPlan';
 import { exportKehoachFrameApproval } from '../utils/excelUtils';
 import { addIsoDays, formatVnDateFull, formatVnDateShort, isNextWeek, TODAY } from '../data/seedData';
@@ -299,7 +299,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
           <span className="font-medium text-ink-muted">{r.customer} · {r.machine}</span>
           {r.type !== 'MAU' && <span className="font-mono">{r.groupSize}</span>}
           <span className={r.status === 'DA_XONG' ? 'text-emerald-800' : 'text-ink-accent'}>
-            {done.size}/{r.framesCount} khung đã xong{r.status === 'DA_XONG' ? ' · Đã xong' : ''}
+            {done.size}/{r.framesCount} khung đã xong{frameSplitText(r.selectedLayers) && ` (${frameSplitText(r.selectedLayers)})`}{r.status === 'DA_XONG' ? ' · Đã xong' : ''}
           </span>
         </h3>
         {(r.note || r.completedBy) && (

@@ -1097,6 +1097,25 @@ export function parseFrameLabel(label: string): FrameSpec | null {
   return spec;
 }
 
+/**
+ * Khung dự phòng: TLKT ghi "Khung DP 1 XÉO" thì trong số khung của dòng đó, 1 khung cuối là dự phòng.
+ * Số khung của dòng không lớn hơn số dự phòng thì không chắc, coi là khung chính để không bỏ sót.
+ */
+export function isSpareFrame(label: string): boolean {
+  if (/(?:^| · )Khung dự phòng/.test(label)) return true; // nhập tay
+  const dp = label.match(/(?:^| · )Khung DP (.+?)(?= · |$)/)?.[1];
+  const copy = label.match(/ · Khung (\d+)\/(\d+)(?= · |$)/);
+  if (!dp || !copy) return false;
+  const spare = Math.max(...dp.split(' / ').map((part) => Number(part.match(/^\s*(\d)(?!\d)/)?.[1] ?? 1)));
+  return Number(copy[2]) > spare && Number(copy[1]) > Number(copy[2]) - spare;
+}
+
+/** "3 chính + 1 dự phòng"; không có khung dự phòng thì rỗng. */
+export function frameSplitText(labels: string[]): string {
+  const spare = labels.filter(isSpareFrame).length;
+  return spare ? `${labels.length - spare} chính + ${spare} dự phòng` : '';
+}
+
 /** Danh sách khung của một hình in cho một công nghệ, đủ số khung theo TLKT. */
 export function khungItemChecklist(item: KehoachKhungItem, technology: KehoachTechnology, frameCode?: string): { keys: string[]; labels: string[] } {
   const summary = item.soKhung?.[technology];
