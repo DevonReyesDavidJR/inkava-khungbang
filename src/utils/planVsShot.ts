@@ -3,9 +3,9 @@ import type { OffPlanNote, PrepRequest, ScreenRoomPlanRow, SupportRequest } from
 import { sortSizesNaturally } from '../services/kehoachApi';
 import { colorTwins, requestColorFrames, requestSizeTag, twinSavings } from './scheduleGrouping';
 import { refKey, sameTech } from './screenRoomStatus';
-import { getShotEntries, normalizeStyleKey, shotsNotInPlan, tokensMatchStyle } from './screenRoomTick';
+import { getShotEntries, isShotForNextWeek, normalizeStyleKey, shotsNotInPlan, tokensMatchStyle, type NextWeekPlan } from './screenRoomTick';
 
-export type PlanVsShotResult = 'DUNG' | 'THIEU' | 'DU' | 'KHAC_CN' | 'CHUA_CHUP' | 'CHUA_TOI_NGAY' | 'XONG_TRUOC_KY' | 'NGOAI_KH' | 'CHUP_THEM' | 'HO_TRO';
+export type PlanVsShotResult = 'DUNG' | 'THIEU' | 'DU' | 'KHAC_CN' | 'CHUA_CHUP' | 'CHUA_TOI_NGAY' | 'XONG_TRUOC_KY' | 'NGOAI_KH' | 'CHUP_THEM' | 'HO_TRO' | 'TUAN_SAU' | 'CHUA_RO';
 
 export interface PlanVsShotRow {
   key: string;
@@ -44,7 +44,7 @@ export interface PlanVsShotSummary {
   rows: PlanVsShotRow[];
 }
 
-const RESULT_ORDER: Record<PlanVsShotResult, number> = { NGOAI_KH: 0, CHUP_THEM: 0, HO_TRO: 1, CHUA_CHUP: 1, CHUA_TOI_NGAY: 4, KHAC_CN: 2, THIEU: 2, DU: 2, DUNG: 3, XONG_TRUOC_KY: 4 };
+const RESULT_ORDER: Record<PlanVsShotResult, number> = { NGOAI_KH: 0, CHUP_THEM: 0, TUAN_SAU: 1, CHUA_RO: 2, HO_TRO: 1, CHUA_CHUP: 1, CHUA_TOI_NGAY: 4, KHAC_CN: 2, THIEU: 2, DU: 2, DUNG: 3, XONG_TRUOC_KY: 4 };
 const UNASSIGNED = 'Chưa gán máy';
 
 const planDay = (r: PrepRequest) => r.plannedDate || r.neededDate || '';
@@ -159,7 +159,7 @@ export function buildPlanVsShot(
   schedule: { ref: string; day: string }[] = [],
   /** Kế hoạch sau ngày này chưa tới hạn: không tính thiếu. */
   today = '9999-12-31',
-  support: { requests?: SupportRequest[]; notes?: OffPlanNote[] } = {}
+  support: { requests?: SupportRequest[]; notes?: OffPlanNote[]; nextWeek?: NextWeekPlan } = {}
 ): PlanVsShotSummary {
   // Hình in mẫu nằm ngoài kế hoạch sản xuất: bỏ cả phiếu mẫu lẫn dòng xanh của mẫu. Dòng mẫu nhận như sameScreenRoomSample
   // (trùng khách + ngày cần + công nghệ) hoặc trùng mã mẫu.
@@ -206,7 +206,7 @@ export function buildPlanVsShot(
   const reqKey = (r: PrepRequest) => `${normalizeStyleKey(r.styleCode)}|${reqTech(r)}`;
   // Mã gộp trong file ("13865 + 13867"): reqKey từng mã → khóa hàng gộp.
   const mergedInto = new Map<string, string>();
-  const groups = new Map<string, { reqs: PrepRequest[]; shots: ScreenRoomPlanRow[]; kind?: 'NOT_IN_PLAN' | 'EXTRA'; otherTech?: boolean; support?: boolean }>();
+  const groups = new Map<string, { reqs: PrepRequest[]; shots: ScreenRoomPlanRow[]; kind?: 'NOT_IN_PLAN' | 'EXTRA'; otherTech?: boolean; support?: boolean; nextWeek?: boolean }>();
   const group = (key: string) => groups.get(key) ?? groups.set(key, { reqs: [], shots: [] }).get(key)!;
   const addReq = (r: PrepRequest) => {
     const g = group(reqKey(r));
@@ -293,8 +293,13 @@ export function buildPlanVsShot(
       addSupport();
       continue;
     }
-    const g = group(`${refKey(row.ref)}|${entry.tech}|extra`);
+    const ahead = kind !== 'EXTRA' && isShotForNextWeek(row, support.nextWeek, today);
+    const g = group(`${refKey(row.ref)}|${entry.tech}|${ahead ? 'next' : 'extra'}`);
     g.shots.push(row);
+    if (ahead) {
+      g.nextWeek = true;
+      continue;
+    }
     g.kind = g.kind === 'EXTRA' || kind === 'EXTRA' ? 'EXTRA' : 'NOT_IN_PLAN';
   }
 
@@ -326,6 +331,7 @@ export function buildPlanVsShot(
     let diff = 0;
     let later = 0;
     if (g.support) result = 'HO_TRO';
+    else if (g.nextWeek) result = 'TUAN_SAU';
     else if (!plan) result = g.kind === 'EXTRA' ? 'CHUP_THEM' : 'NGOAI_KH';
     else if (!shot)
       result = g.reqs.every((r) => r.status === 'DA_XONG') ? 'XONG_TRUOC_KY' : g.reqs.every((r) => planDay(r) > today) ? 'CHUA_TOI_NGAY' : 'CHUA_CHUP';
@@ -336,10 +342,13 @@ export function buildPlanVsShot(
       later = diff === 0 ? Math.max(0, plan.frames - shot.frames) : 0;
       result = g.otherTech ? 'KHAC_CN' : diff === 0 ? 'DUNG' : diff < 0 ? 'THIEU' : 'DU';
     }
+    const detail = result === 'THIEU' || result === 'HO_TRO' ? shotDetail(g.reqs.filter((r) => planDay(r) <= today), g.shots) : undefined;
+    // File không ghi size hoặc màu: chưa chắc là thiếu, nên để nhóm riêng.
+    if (result === 'THIEU' && missingSizeLines(detail!).some((l) => l.tone === 'unclear')) result = 'CHUA_RO';
     out.push({
       key, plan, shot, result, diff, later,
       support: g.support || isAsked(g.reqs) || undefined,
-      detail: result === 'THIEU' || result === 'HO_TRO' ? shotDetail(g.reqs.filter((r) => planDay(r) <= today), g.shots) : undefined,
+      detail,
     });
   }
   const weight = (r: PlanVsShotRow) => Math.max(r.shot?.frames ?? 0, r.plan?.frames ?? 0);
@@ -376,9 +385,11 @@ export function planVsShotLabel(row: PlanVsShotRow): string {
     case 'CHUA_CHUP': return 'Chưa chụp';
     case 'CHUA_TOI_NGAY': return 'Chưa tới ngày';
     case 'XONG_TRUOC_KY': return 'Đã xong trước kỳ';
-    case 'NGOAI_KH': return 'Phát sinh · ngoài KH';
-    case 'CHUP_THEM': return 'Phát sinh · chụp thêm';
-    case 'HO_TRO': return 'Chụp khung lẻ';
+    case 'NGOAI_KH': return 'Ngoài kế hoạch';
+    case 'CHUP_THEM': return 'Chụp thêm';
+    case 'HO_TRO': return 'Hỗ trợ';
+    case 'TUAN_SAU': return 'Tuần sau';
+    case 'CHUA_RO': return 'Chưa rõ size, màu';
   }
 }
 

@@ -17,7 +17,7 @@ const FILE_MIN_DATE = '2026-04-01';
 const MIN_DATE = [FILE_MIN_DATE, addIsoDays(TODAY, -MAX_SPAN_DAYS)].sort()[1];
 
 type Period = 'DAY' | 'WEEK' | 'MONTH' | 'CUSTOM';
-type Filter = 'ALL' | 'SHOT' | 'OK' | 'MISSING' | 'EXTRA';
+type Filter = 'ALL' | 'SHOT' | 'OK' | 'MISSING' | 'EXTRA' | PlanVsShotResult;
 
 const PERIODS: { id: Period; label: string; prev?: string; now?: string; next?: string }[] = [
   { id: 'DAY', label: 'Ngày', prev: 'Hôm trước', now: 'Hôm nay', next: 'Hôm sau' },
@@ -27,12 +27,16 @@ const PERIODS: { id: Period; label: string; prev?: string; now?: string; next?: 
 ];
 
 // Việc còn phải làm đứng trước, mã chưa cần chụp đứng cuối.
-const GROUPS: { id: Filter | 'SUPPORT' | 'REST'; label: string; results: PlanVsShotResult[] }[] = [
-  { id: 'MISSING', label: 'Kế hoạch chưa chụp', results: ['CHUA_CHUP'] },
-  { id: 'EXTRA', label: 'Phát sinh', results: ['NGOAI_KH', 'CHUP_THEM'] },
-  { id: 'SUPPORT', label: 'Hỗ trợ, chụp khung lẻ', results: ['HO_TRO'] },
-  { id: 'OK', label: 'Theo kế hoạch', results: ['THIEU', 'DU', 'KHAC_CN', 'DUNG'] },
-  { id: 'REST', label: 'Chưa tới ngày hoặc đã xong trước kỳ', results: ['CHUA_TOI_NGAY', 'XONG_TRUOC_KY'] },
+const EXTRA_RESULTS: PlanVsShotResult[] = ['NGOAI_KH', 'HO_TRO', 'CHUP_THEM'];
+const GROUPS: { label: string; hint?: string; mark: string; results: PlanVsShotResult[] }[] = [
+  { label: 'Kế hoạch chưa chụp', mark: 'border-[1.5px] border-red-700', results: ['CHUA_CHUP'] },
+  { label: 'Phát sinh ngoài kế hoạch', hint: 'không có trong kế hoạch', mark: 'bg-amber-500', results: ['NGOAI_KH'] },
+  { label: 'Hỗ trợ', hint: 'chụp khung lẻ, không trừ vào kế hoạch', mark: 'bg-red-700', results: ['HO_TRO'] },
+  { label: 'Chụp thêm', hint: 'có lịch in, Kế hoạch đã báo đủ khung', mark: 'bg-gray-500', results: ['CHUP_THEM'] },
+  { label: 'Chưa rõ', hint: 'file Phòng Bảng không ghi rõ size hoặc màu', mark: 'bg-violet-600', results: ['CHUA_RO'] },
+  { label: 'Chụp trước cho tuần sau', hint: 'có trong kế hoạch tuần sau', mark: 'bg-blue-700', results: ['TUAN_SAU'] },
+  { label: 'Theo kế hoạch', mark: 'bg-emerald-600', results: ['THIEU', 'DU', 'KHAC_CN', 'DUNG'] },
+  { label: 'Chưa tới ngày hoặc đã xong trước kỳ', mark: 'bg-ink-border', results: ['CHUA_TOI_NGAY', 'XONG_TRUOC_KY'] },
 ];
 
 // Nhãn kết quả: chấm màu + nền nhạt. Đúng (kể cả thiếu/dư/khác CN) xanh, chưa chụp đỏ, phát sinh vàng/xám.
@@ -44,18 +48,22 @@ const BADGE: Record<PlanVsShotResult, { chip: string; dot: string }> = {
   CHUA_CHUP: { chip: 'bg-red-50 text-red-800', dot: 'border-[1.5px] border-red-700' },
   CHUA_TOI_NGAY: { chip: 'bg-ink-paper text-ink-muted', dot: 'border-[1.5px] border-ink-muted' },
   XONG_TRUOC_KY: { chip: 'bg-ink-paper text-ink-muted', dot: 'bg-ink-border' },
-  NGOAI_KH: { chip: 'bg-amber-100 text-amber-900', dot: 'bg-amber-500' },
-  CHUP_THEM: { chip: 'bg-ink-well text-ink-muted', dot: 'bg-gray-400' },
-  HO_TRO: { chip: 'bg-red-50 text-red-800', dot: 'bg-red-700' },
+  NGOAI_KH: { chip: 'bg-amber-200 text-amber-950', dot: 'bg-amber-600' },
+  CHUP_THEM: { chip: 'bg-gray-200 text-gray-900', dot: 'bg-gray-500' },
+  HO_TRO: { chip: 'bg-red-700 text-white', dot: 'bg-white' },
+  TUAN_SAU: { chip: 'bg-blue-700 text-white', dot: 'bg-white' },
+  CHUA_RO: { chip: 'bg-violet-100 text-violet-900', dot: 'bg-violet-600' },
 };
 
-// Thanh tỷ lệ khung đã chụp, theo thứ tự: đúng → thiếu/dư → khác CN → ngoài KH → chụp thêm → hỗ trợ.
+// Thanh tỷ lệ khung đã chụp, theo thứ tự: phần theo kế hoạch trước, phần phát sinh sau.
 const SEGMENTS: { label: string; results: PlanVsShotResult[]; color: string }[] = [
   { label: 'Đúng', results: ['DUNG'], color: 'bg-emerald-600' },
   { label: 'Thiếu / dư', results: ['THIEU', 'DU'], color: 'bg-emerald-300' },
   { label: 'Đúng mã · khác công nghệ', results: ['KHAC_CN'], color: 'bg-emerald-200' },
+  { label: 'Chưa rõ', results: ['CHUA_RO'], color: 'bg-violet-600' },
+  { label: 'Tuần sau', results: ['TUAN_SAU'], color: 'bg-blue-700' },
   { label: 'Ngoài kế hoạch', results: ['NGOAI_KH'], color: 'bg-amber-500' },
-  { label: 'Chụp thêm', results: ['CHUP_THEM'], color: 'bg-gray-400' },
+  { label: 'Chụp thêm', results: ['CHUP_THEM'], color: 'bg-gray-500' },
   { label: 'Hỗ trợ', results: ['HO_TRO'], color: 'bg-red-700' },
 ];
 
@@ -109,7 +117,7 @@ function Progress({ row }: { row: PlanVsShotRow }) {
         { n: missing, tone: 'border-[1.5px] border-dashed border-red-600 bg-red-50' },
         { n: Math.max(0, shot - plan), tone: 'bg-amber-500' },
       ]
-    : [{ n: total, tone: row.result === 'NGOAI_KH' ? 'bg-amber-500' : row.result === 'HO_TRO' ? 'bg-red-700' : 'bg-gray-400' }];
+    : [{ n: total, tone: row.result === 'NGOAI_KH' ? 'bg-amber-500' : row.result === 'HO_TRO' ? 'bg-red-700' : row.result === 'TUAN_SAU' ? 'bg-blue-700' : 'bg-gray-500' }];
   return (
     <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-sm bg-ink-well" role="img" aria-label={`Chụp ${shot} trên ${row.plan ? plan : 'không có'} khung kế hoạch`}>
       {parts.map((p) => (p.n > 0 ? <div key={p.tone} className={`rounded-sm ${p.tone}`} style={{ width: `${(p.n / total) * 100}%` }} /> : null))}
@@ -141,7 +149,7 @@ function KpiFilter({ label, mark, value, unit, note, tone, active, onClick }: { 
 
 /** Đối chiếu mã kế hoạch với mã đã tô xanh trong file Phòng Bảng; % tính trên tổng khung đã chụp. Chỉ admin thấy. */
 export function PlanVsShotPanel() {
-  const { requests, kehoachAssignments, supportRequests, offPlanNotes } = useKhungBan();
+  const { requests, kehoachAssignments, nextWeekAssignments, supportRequests, offPlanNotes } = useKhungBan();
   const [period, setPeriod] = useState<Period>('WEEK');
   const [day, setDay] = useState(TODAY);
   const [custom, setCustom] = useState<[string, string]>([getWeekMonday(TODAY), TODAY]);
@@ -190,15 +198,15 @@ export function PlanVsShotPanel() {
 
   const ready = !rangeError && loaded?.range === `${from}|${to}`;
   const rows = ready ? loaded.rows : null;
-  const summary = useMemo(() => buildPlanVsShot(rows ?? [], requests, from, to, kehoachAssignments, TODAY, { requests: supportRequests, notes: offPlanNotes }), [rows, requests, from, to, kehoachAssignments, supportRequests, offPlanNotes]);
+  const summary = useMemo(() => buildPlanVsShot(rows ?? [], requests, from, to, kehoachAssignments, TODAY, { requests: supportRequests, notes: offPlanNotes, nextWeek: nextWeekAssignments }), [rows, requests, from, to, kehoachAssignments, nextWeekAssignments, supportRequests, offPlanNotes]);
   const percents = planVsShotPercents(summary);
   const inPlanFrames = summary.shotFrames - summary.extraFrames;
   const framesOf = (results: PlanVsShotResult[]) => summary.rows.reduce((n, r) => n + (results.includes(r.result) ? (r.shot?.frames ?? 0) : 0), 0);
-  const inPlanCodes = summary.rows.filter((r) => r.plan && r.shot).length;
+  const inPlanCodes = summary.rows.filter((r) => r.shot && !EXTRA_RESULTS.includes(r.result)).length;
   const missingCodes = summary.rows.filter((r) => r.result === 'CHUA_CHUP').length;
   const shotCodes = summary.rows.filter((r) => r.shot).length;
   const needle = query.trim().toUpperCase();
-  const inFilter = (r: PlanVsShotRow) => filter === 'ALL' || (filter === 'SHOT' ? !!r.shot : filter === 'EXTRA' ? !r.plan : GROUPS.find((g) => g.id === filter)!.results.includes(r.result));
+  const inFilter = (r: PlanVsShotRow) => filter === 'ALL' || (filter === 'SHOT' ? !!r.shot : filter === 'EXTRA' ? EXTRA_RESULTS.includes(r.result) : filter === 'MISSING' ? r.result === 'CHUA_CHUP' : filter === 'OK' ? !!r.shot && !EXTRA_RESULTS.includes(r.result) : SEGMENTS.some((g) => g.results[0] === filter && g.results.includes(r.result)));
   const visible = summary.rows.filter(
     (r) => inFilter(r) && (!needle || (r.plan?.styleCode ?? '').toUpperCase().includes(needle) || (r.shot?.ref ?? '').toUpperCase().includes(needle))
   );
@@ -322,11 +330,18 @@ export function PlanVsShotPanel() {
               return n > 0 ? <div key={g.label} className={g.color} style={{ width: `${(n / summary.shotFrames) * 100}%` }} /> : null;
             })}
           </div>
-          <ul className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-ink-muted tabular-nums">
+          <ul className="flex flex-wrap gap-2 text-xs tabular-nums">
             {SEGMENTS.filter((g) => framesOf(g.results) > 0).map((g) => (
-              <li key={g.label} className="inline-flex items-center gap-1.5">
-                <span className={`size-2.5 rounded-sm ${g.color}`} aria-hidden="true" />
-                {g.label} {framesOf(g.results)}
+              <li key={g.label}>
+                <button
+                  type="button"
+                  aria-pressed={filter === g.results[0]}
+                  onClick={() => toggle(g.results[0])}
+                  className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 font-medium transition-colors sm:min-h-9 ${filter === g.results[0] ? 'border-ink-accent bg-ink-accent text-white' : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-paper'}`}
+                >
+                  <span className={`size-2.5 rounded-sm ${g.color}`} aria-hidden="true" />
+                  {g.label} <strong className="font-semibold">{framesOf(g.results)} khung</strong>
+                </button>
               </li>
             ))}
           </ul>
@@ -371,10 +386,11 @@ export function PlanVsShotPanel() {
             </thead>
             <tbody className="max-sm:block">
               {groups.map((g) => (
-                <Fragment key={g.id}>
+                <Fragment key={g.label}>
                   <tr className="max-sm:block">
                     <th scope="colgroup" colSpan={5} className="border-b border-ink-border bg-ink-paper px-4 py-2 text-left text-sm font-semibold text-ink-charcoal max-sm:block">
-                      {g.label} <span className="font-normal tabular-nums text-ink-muted">{g.rows.length} mã</span>
+                      <span className={`mr-2 inline-block size-2.5 rounded-sm align-baseline ${g.mark}`} aria-hidden="true" />
+                      {g.label} <span className="font-normal tabular-nums text-ink-muted">{g.rows.length} mã{g.hint && `, ${g.hint}`}</span>
                     </th>
                   </tr>
                   {g.rows.map((row) => {
@@ -389,8 +405,8 @@ export function PlanVsShotPanel() {
                           <button type="button" onClick={() => setOpenRef(code)} className="tap-target rounded text-left text-base font-semibold leading-snug tabular-nums text-ink-charcoal [overflow-wrap:anywhere] underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-charcoal">
                             {code}
                           </button>
-                          {row.support && <span className="ml-2 inline-flex rounded-md bg-red-700 px-1.5 py-0.5 align-middle text-xs font-semibold text-white">Hỗ trợ</span>}
-                          {row.shot && (isNextWeek(row.shot.days) || isNextWeek(row.plan?.days ?? [])) && <span className="ml-2"><NextWeekTag /></span>}
+                          {row.support && row.result !== 'HO_TRO' && <span className="ml-2 inline-flex rounded-md bg-red-700 px-1.5 py-0.5 align-middle text-xs font-semibold text-white">Hỗ trợ</span>}
+                          {row.shot && row.result !== 'TUAN_SAU' && (isNextWeek(row.shot.days) || isNextWeek(row.plan?.days ?? [])) && <span className="ml-2"><NextWeekTag /></span>}
                           <span className="block text-xs text-ink-muted">{tech}</span>
                           {row.shot && row.plan && row.shot.ref !== row.plan.styleCode && <span className="block text-xs text-ink-muted">file: {row.shot.ref}</span>}
                         </th>

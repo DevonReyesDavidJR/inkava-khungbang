@@ -104,13 +104,26 @@ interface ShotEntry {
   row: ScreenRoomPlanRow;
 }
 
+const refTokens = (ref: string, ignorePo = false) =>
+  ref.split(/[+,/]|\s+_\s+/).map((part) => normalizeStyleKey(ignorePo ? part.replace(/\s*-\s*PO\s*\d+\s*$/i, '') : part)).filter((part) => part.length >= 3);
+
+export type NextWeekPlan = { ref: string; technologyLabel: string }[];
+
+/** Dòng chụp từ tuần này trở đi có mã nằm trong kế hoạch tuần sau (cùng công nghệ): chụp trước, không phải ngoài kế hoạch. */
+export function isShotForNextWeek(shot: { ref: string; technology: string; date: string }, nextWeek: NextWeekPlan = [], today = TODAY): boolean {
+  if (!nextWeek.length || shot.date < getWeekMonday(today)) return false;
+  const tokens = refTokens(shot.ref, true);
+  const tech = getMachineTechnology(shot.technology);
+  return nextWeek.some((a) => (!shot.technology || getMachineTechnology(a.technologyLabel) === tech) && tokensMatchStyle(tokens, a.ref));
+}
+
 /** Các dòng đã tô xanh trong NANG-LUC-CHUP-BANG từ mốc cutoff, tách sẵn mã hàng để đối chiếu. */
 /** `ignorePo`: "VTS001 - PO02" là mã VTS001. Chỉ dùng để đối chiếu; tự xác nhận đã chụp thì không, kẻo đóng nhầm phiếu của PO khác. */
 export function getShotEntries(rows: ScreenRoomPlanRow[], cutoffIso: string, ignorePo = false): ShotEntry[] {
   return rows
     .filter((row) => row.sheet === 'NANG-LUC-CHUP-BANG' && row.shotCompleted && ISO.test(row.date) && row.date >= cutoffIso)
     .map((row) => ({
-      tokens: row.ref.split(/[+,/]|\s+_\s+/).map((part) => normalizeStyleKey(ignorePo ? part.replace(/\s*-\s*PO\s*\d+\s*$/i, '') : part)).filter((part) => part.length >= 3),
+      tokens: refTokens(row.ref, ignorePo),
       tech: row.technology ? getMachineTechnology(row.technology) : '',
       date: row.date,
       row,

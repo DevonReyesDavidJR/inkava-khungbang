@@ -271,6 +271,8 @@ interface KhungBanContextValue extends KhungBanState {
   };
   triggerRealtimeSync: (from?: string, to?: string) => Promise<void>;
   kehoachAssignments: KehoachScheduledAssignment[];
+  /** Kế hoạch tuần sau: chỉ để nhận ra mã chụp trước, không tạo phiếu và không cộng vào số khung cần chụp. */
+  nextWeekAssignments: KehoachScheduledAssignment[];
   // KHSX exception simulators (EC-KB-01, EC-KB-02, EC-KB-03, EC-KB-09)
   // Notifications
   markNotificationRead: (id: string) => void;
@@ -576,6 +578,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const lastKccKeyRef = useRef<string>('');
   const kccInFlightRef = useRef<boolean>(false);
   const [kehoachAssignments, setKehoachAssignments] = useState<KehoachScheduledAssignment[]>([]);
+  const [nextWeekAssignments, setNextWeekAssignments] = useState<KehoachScheduledAssignment[]>([]);
 
   const [realtimeSync, setRealtimeSync] = useState<KhungBanContextValue['realtimeSync']>({
     loading: false,
@@ -600,6 +603,12 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const weekStart = from ?? getWeekMonday(TODAY);
       const weekEnd = to ?? addIsoDays(weekStart, 6);
       const resp = await fetchKhungCanChup(weekStart, weekEnd);
+      if (!from && !to) {
+        // Lỗi thì giữ bản trước: chỉ mất nhãn "Tuần sau", không ảnh hưởng kế hoạch tuần này.
+        void fetchKhungCanChup(addIsoDays(weekStart, 7), addIsoDays(weekStart, 13))
+          .then((next) => setNextWeekAssignments(getKehoachScheduledAssignments(next)))
+          .catch(() => {});
+      }
       const assignments = getKehoachScheduledAssignments(resp);
       const syncKey = JSON.stringify([resp.from, resp.to, resp.asOf?.datasetVersion, resp.asOf?.syncRun, assignments]);
       const chuaCount = (resp.items || []).filter((it) => it.chupKhung?.state === 'chua').length;
@@ -2609,6 +2618,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     enrichRequestChecklist,
     realtimeSync,
     kehoachAssignments,
+    nextWeekAssignments,
     triggerRealtimeSync,
     markNotificationRead,
     setRegisterFrame,

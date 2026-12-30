@@ -597,7 +597,7 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(by('433333').length, 0);
   assert.equal(by('999002')[0].result, 'NGOAI_KH');
   assert.equal(by('999002')[0].plan, null);
-  assert.equal(planVsShotLabel(by('999002')[0]), 'Phát sinh · ngoài KH');
+  assert.equal(planVsShotLabel(by('999002')[0]), 'Ngoài kế hoạch');
   assert.equal(by('309514')[0].result, 'HO_TRO');
   assert.equal(by('309514')[0].plan, null);
   assert.equal(by('888888')[0].result, 'NGOAI_KH');
@@ -707,6 +707,17 @@ const item = (o: Record<string, unknown>) => ({
   // Nhãn "Tuần sau": tính theo ngày sớm nhất, tuần từ thứ Hai đến Chủ Nhật.
   const { isNextWeek } = await import('../src/data/seedData');
   assert.deepEqual([['2027-01-03'], ['2027-01-04'], ['2027-01-10'], ['2027-01-11'], ['2027-01-05', '2026-12-31'], []].map((d) => isNextWeek(d, '2026-12-30')), [false, true, true, false, false, false]);
+
+  // Mã có trong kế hoạch tuần sau (cùng công nghệ) là chụp trước, tách khỏi ngoài kế hoạch và tính theo kế hoạch.
+  const early2 = (o: Record<string, unknown>, label = 'K3') => {
+    const s = buildPlanVsShot([g({ ref: '840001', ...o })], [], '2026-12-14', '2026-12-27', [], '2026-12-21', { nextWeek: [{ ref: 'LCB-840001', technologyLabel: label }] });
+    return [s.rows[0].result, s.extraFrames];
+  };
+  assert.deepEqual(early2({}), ['TUAN_SAU', 0]);
+  assert.deepEqual(early2({}, 'Oval'), ['NGOAI_KH', 6]);
+  assert.deepEqual(early2({ date: '2026-12-18' }), ['NGOAI_KH', 6]);
+  // File không ghi size: chưa chắc thiếu, để nhóm "Chưa rõ".
+  assert.equal(run([g({ ref: '840002', groupSize: 'RẬP' })], [req('840002', 'S'), req('840002', 'L')])[0].result, 'CHUA_RO');
 
   // Tô xanh là đã chụp: ngày trong file sau hôm nay là chụp trước, giờ xong lấy lúc đối chiếu; chưa tô thì không tính.
   const { colorShotFromPlan } = await import('../src/utils/screenRoomStatus');
