@@ -105,11 +105,12 @@ interface ShotEntry {
 }
 
 /** Các dòng đã tô xanh trong NANG-LUC-CHUP-BANG từ mốc cutoff, tách sẵn mã hàng để đối chiếu. */
-export function getShotEntries(rows: ScreenRoomPlanRow[], cutoffIso: string): ShotEntry[] {
+/** `ignorePo`: "VTS001 - PO02" là mã VTS001. Chỉ dùng để đối chiếu; tự xác nhận đã chụp thì không, kẻo đóng nhầm phiếu của PO khác. */
+export function getShotEntries(rows: ScreenRoomPlanRow[], cutoffIso: string, ignorePo = false): ShotEntry[] {
   return rows
     .filter((row) => row.sheet === 'NANG-LUC-CHUP-BANG' && row.shotCompleted && ISO.test(row.date) && row.date >= cutoffIso)
     .map((row) => ({
-      tokens: row.ref.split(/[+,/]|\s+_\s+/).map((part) => normalizeStyleKey(part)).filter((part) => part.length >= 3),
+      tokens: row.ref.split(/[+,/]|\s+_\s+/).map((part) => normalizeStyleKey(ignorePo ? part.replace(/\s*-\s*PO\s*\d+\s*$/i, '') : part)).filter((part) => part.length >= 3),
       tech: row.technology ? getMachineTechnology(row.technology) : '',
       date: row.date,
       row,
@@ -172,7 +173,7 @@ export function shotsNotInPlan(
   const withRequest = requests.filter((r) => !r.orderCancelled && ((r.plannedDate ?? '') >= weekStart || (r.neededDate ?? '') >= weekStart));
   const scheduled = schedule.filter((a) => a.day >= weekStart);
   const groups = new Map<string, ShotNotInPlan>();
-  for (const entry of getShotEntries(rows.filter((row) => row.date === day), day)) {
+  for (const entry of getShotEntries(rows.filter((row) => row.date === day), day, true)) {
     const { row } = entry;
     if (withRequest.some((r) => tokensMatchStyle(entry.tokens, r.styleCode))) continue;
     const kind: ShotNotInPlanKind = scheduled.some((a) => tokensMatchStyle(entry.tokens, a.ref)) ? 'EXTRA' : 'NOT_IN_PLAN';

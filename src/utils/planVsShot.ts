@@ -1,9 +1,11 @@
 import { addIsoDays, formatVnDateFull, getMachineTechnologies, getMachineTechnology, getWeekMonday } from '../data/seedData';
-import type { PrepRequest, ScreenRoomPlanRow } from '../types/khungban';
+import type { OffPlanNote, PrepRequest, ScreenRoomPlanRow, SupportRequest } from '../types/khungban';
+import { sortSizesNaturally } from '../services/kehoachApi';
+import { requestSizeTag } from './scheduleGrouping';
 import { refKey } from './screenRoomStatus';
 import { getShotEntries, normalizeStyleKey, shotsNotInPlan, tokensMatchStyle } from './screenRoomTick';
 
-export type PlanVsShotResult = 'DUNG' | 'THIEU' | 'DU' | 'KHAC_CN' | 'CHUA_CHUP' | 'CHUA_TOI_NGAY' | 'XONG_TRUOC_KY' | 'NGOAI_KH' | 'CHUP_THEM';
+export type PlanVsShotResult = 'DUNG' | 'THIEU' | 'DU' | 'KHAC_CN' | 'CHUA_CHUP' | 'CHUA_TOI_NGAY' | 'XONG_TRUOC_KY' | 'NGOAI_KH' | 'CHUP_THEM' | 'HO_TRO';
 
 export interface PlanVsShotRow {
   key: string;
@@ -14,6 +16,19 @@ export interface PlanVsShotRow {
   diff: number;
   /** Khung kế hoạch sau hôm nay chưa chụp (chỉ khi không thiếu/dư). */
   later: number;
+  /** Hàng chụp hỗ trợ, hoặc mã kế hoạch đang được đề nghị chụp hỗ trợ. */
+  support?: boolean;
+  /** Chỉ khi thiếu khung hoặc là hàng hỗ trợ. */
+  detail?: PlanVsShotDetail;
+}
+
+export interface PlanVsShotDetail {
+  /** Khung cần đến hôm nay theo từng size; rỗng khi kế hoạch chỉ có một size hoặc không ghi size. */
+  sizes: { size: string; frames: number; shot: number }[];
+  /** Có dòng chụp không ghi rõ size: size chưa thấy chụp chỉ là chưa rõ. */
+  unclear: boolean;
+  /** Từng dòng Phòng Bảng đã chụp, giữ nguyên chữ trong file. */
+  lines: { text: string; frames: number; day: string }[];
 }
 
 export interface PlanVsShotSummary {
@@ -22,15 +37,66 @@ export interface PlanVsShotSummary {
   extraFrames: number;
   notInPlanFrames: number;
   extraShotFrames: number;
+  /** Khung lẻ chụp hỗ trợ: nằm trong phát sinh, không trừ vào kế hoạch. */
+  supportFrames: number;
   rows: PlanVsShotRow[];
 }
 
-const RESULT_ORDER: Record<PlanVsShotResult, number> = { NGOAI_KH: 0, CHUP_THEM: 0, CHUA_CHUP: 1, CHUA_TOI_NGAY: 4, KHAC_CN: 2, THIEU: 2, DU: 2, DUNG: 3, XONG_TRUOC_KY: 4 };
+const RESULT_ORDER: Record<PlanVsShotResult, number> = { NGOAI_KH: 0, CHUP_THEM: 0, HO_TRO: 1, CHUA_CHUP: 1, CHUA_TOI_NGAY: 4, KHAC_CN: 2, THIEU: 2, DU: 2, DUNG: 3, XONG_TRUOC_KY: 4 };
 const UNASSIGNED = 'Chưa gán máy';
 
 const planDay = (r: PrepRequest) => r.plannedDate || r.neededDate || '';
 const techOk = (a: string, b: string) => !a || a === UNASSIGNED || b === UNASSIGNED || a === b;
 const uniqSorted = (list: string[]) => [...new Set(list.filter(Boolean))].sort();
+
+const foldText = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/Đ/gi, 'D').toUpperCase();
+/** File ghi "HỖ TRỢ", có dòng gõ nhầm "HỔ TRỢ", "HỘ TRỢ", hoặc ghi ngay trong cột nhóm size. */
+const isSupportShot = (row: ScreenRoomPlanRow) => /HO TRO/.test(foldText(`${row.note ?? ''} ${row.groupSize}`));
+
+const LETTER_RANGE = /(?<![\w/-])(\d?X*[SML])\s*-\s*(\d?X*[SML])(?![\w/-])/g;
+/** Chữ trong file có ghi size này không. "M - 2XL" chỉ chắc hai đầu, vì có mã gộp đúng 2 size vào một bộ khung. */
+function namesSize(text: string, size: string): boolean {
+  const t = foldText(text);
+  const both = `${t} | ${t.replace(LETTER_RANGE, '$1 + $2')}`;
+  return foldText(size).split(/[,+]/).map((part) => part.trim()).filter(Boolean).some((part) => {
+    const token = part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // Size chỉ có số (vd. 46) dễ lẫn với số bảng, số phim: phải đứng ngay sau chữ SIZE.
+    return new RegExp(`${/^\d+$/.test(part) ? 'SIZE[^A-Z\\d]*' : '(?<![\\w/-])'}${token}(?![\\w/-])`).test(both);
+  });
+}
+
+/** "S-2XL" mà kế hoạch có M, L ở giữa: không biết là cả dải hay chỉ hai đầu. */
+const skipsMiddleSize = (text: string, tags: string[]) => [...foldText(text).matchAll(LETTER_RANGE)].some(([, a, b]) => {
+  const order = sortSizesNaturally([...new Set([...tags, a, b])]);
+  return Math.abs(order.indexOf(a) - order.indexOf(b)) > 1;
+});
+
+function shotDetail(due: PrepRequest[], shots: ScreenRoomPlanRow[]): PlanVsShotDetail {
+  const bySize = new Map<string, PrepRequest[]>();
+  for (const r of due) {
+    const size = requestSizeTag(r) || 'không ghi size';
+    bySize.set(size, [...(bySize.get(size) ?? []), r]);
+  }
+  const tags = [...bySize.keys()];
+  const textOf = (row: ScreenRoomPlanRow) => `${row.groupSize} ${row.note ?? ''}`;
+  const sizes = tags.length < 2 ? [] : sortSizesNaturally(tags).map((size) => {
+    const reqs = bySize.get(size)!;
+    const frames = reqs.reduce((sum, r) => sum + (r.framesCount || 0), 0);
+    const ticked = reqs.reduce((sum, r) => sum + (r.status === 'DA_XONG' ? r.framesCount || 0 : (r.completedFrameIndices?.length ?? 0)), 0);
+    // "S + L" 6 khung là một bộ khung dùng cho cả hai size: tính đủ cho từng size.
+    const inFile = shots.reduce((sum, row) => sum + (namesSize(textOf(row), size) ? Number.parseInt(row.frames, 10) || 0 : 0), 0);
+    return { size, frames, shot: Math.min(frames, Math.max(ticked, inFile)) };
+  });
+  return {
+    sizes,
+    unclear: shots.some((row) => skipsMiddleSize(textOf(row), tags) || !tags.some((size) => namesSize(textOf(row), size))),
+    lines: [...shots].sort((a, b) => a.date.localeCompare(b.date)).map((row) => ({
+      text: [row.color, row.groupSize, row.note].map((v) => v?.trim()).filter((v) => v && foldText(v) !== 'HO TRO').join(', ') || 'file không ghi chi tiết',
+      frames: Number.parseInt(row.frames, 10) || 0,
+      day: row.date,
+    })),
+  };
+}
 
 function daysBetween(from: string, to: string): string[] {
   const days: string[] = [];
@@ -49,7 +115,8 @@ export function buildPlanVsShot(
   to: string,
   schedule: { ref: string; day: string }[] = [],
   /** Kế hoạch sau ngày này chưa tới hạn: không tính thiếu. */
-  today = '9999-12-31'
+  today = '9999-12-31',
+  support: { requests?: SupportRequest[]; notes?: OffPlanNote[] } = {}
 ): PlanVsShotSummary {
   // Hình in mẫu nằm ngoài kế hoạch sản xuất: bỏ cả phiếu mẫu lẫn dòng xanh của mẫu. Dòng mẫu nhận như sameScreenRoomSample
   // (trùng khách + ngày cần + công nghệ) hoặc trùng mã mẫu.
@@ -84,12 +151,19 @@ export function buildPlanVsShot(
   const extraKind = new Map<string, 'NOT_IN_PLAN' | 'EXTRA'>();
   for (const day of days) for (const item of shotsNotInPlan(rows, requests, day, schedule)) extraKind.set(item.id, item.kind);
 
-  const candidates = requests.filter((r) => !r.orderCancelled);
+  const askedSupport = (support.requests ?? []).filter((sr) => sr.status !== 'KHONG_KIP' && sr.status !== 'RUT');
+  const supportTickets = new Set(askedSupport.flatMap((sr) => (sr.links ?? []).map((l) => l.requestId)));
+  const supportNotes = new Set((support.notes ?? []).filter((n) => n.reason === 'Hỗ trợ').map((n) => n.id));
+  const askedInPeriod = askedSupport.filter((sr) => sr.neededDate >= from && sr.neededDate <= to);
+  const adHoc = requests.filter((r) => !r.orderCancelled && r.type === 'AD_HOC' && planDay(r) >= from && planDay(r) <= to);
+
+  // Phiếu báo in khẩn không phải kế hoạch.
+  const candidates = requests.filter((r) => !r.orderCancelled && r.type !== 'AD_HOC');
   const reqTech = (r: PrepRequest) => getMachineTechnology(r.machine);
   const reqKey = (r: PrepRequest) => `${normalizeStyleKey(r.styleCode)}|${reqTech(r)}`;
   // Mã gộp trong file ("13865 + 13867"): reqKey từng mã → khóa hàng gộp.
   const mergedInto = new Map<string, string>();
-  const groups = new Map<string, { reqs: PrepRequest[]; shots: ScreenRoomPlanRow[]; kind?: 'NOT_IN_PLAN' | 'EXTRA'; otherTech?: boolean }>();
+  const groups = new Map<string, { reqs: PrepRequest[]; shots: ScreenRoomPlanRow[]; kind?: 'NOT_IN_PLAN' | 'EXTRA'; otherTech?: boolean; support?: boolean }>();
   const group = (key: string) => groups.get(key) ?? groups.set(key, { reqs: [], shots: [] }).get(key)!;
   const addReq = (r: PrepRequest) => {
     const g = group(reqKey(r));
@@ -122,8 +196,18 @@ export function buildPlanVsShot(
     return [...found].sort((a, b) => order.get(a)! - order.get(b)!);
   };
 
-  for (const entry of getShotEntries(rows, from).filter((e) => e.date <= to)) {
+  for (const entry of getShotEntries(rows, from, true).filter((e) => e.date <= to)) {
     const { row } = entry;
+    const addSupport = () => {
+      const g = group(`${refKey(row.ref)}|${entry.tech}|support`);
+      g.shots.push(row);
+      g.support = true;
+    };
+    // Hỗ trợ chỉ chụp khung lẻ, không chụp nguyên bộ: để hàng riêng, không trừ vào kế hoạch của mã.
+    if (isSupportShot(row) || supportNotes.has(`${row.date}|${refKey(row.ref)}|${refKey(row.technology)}`)) {
+      addSupport();
+      continue;
+    }
     const byStyle = findByTokens(entry.tokens);
     const kind = extraKind.get(`${row.date}|${refKey(row.ref)}|${refKey(row.technology)}`);
     const weekStart = getWeekMonday(entry.date);
@@ -161,6 +245,11 @@ export function buildPlanVsShot(
       if (matches.some((r) => !techOk(entry.tech, reqTech(r)))) g.otherTech = true;
       continue;
     }
+    if (adHoc.some((r) => tokensMatchStyle(entry.tokens, r.styleCode) && techOk(entry.tech, reqTech(r)))
+      || askedInPeriod.some((sr) => tokensMatchStyle(entry.tokens, sr.styleCode) && sr.items.some((i) => techOk(entry.tech, i.technology)))) {
+      addSupport();
+      continue;
+    }
     const g = group(`${refKey(row.ref)}|${entry.tech}|extra`);
     g.shots.push(row);
     g.kind = g.kind === 'EXTRA' || kind === 'EXTRA' ? 'EXTRA' : 'NOT_IN_PLAN';
@@ -177,6 +266,9 @@ export function buildPlanVsShot(
     groups.delete(single);
   }
 
+  const isAsked = (reqs: PrepRequest[]) => reqs.some((r) => supportTickets.has(r.id) || supportNotes.has(r.id)
+    || askedInPeriod.some((sr) => normalizeStyleKey(r.styleCode) === normalizeStyleKey(sr.styleCode) && sr.items.some((i) => i.technology === reqTech(r))));
+
   const out: PlanVsShotRow[] = [];
   for (const [key, g] of groups) {
     const shotFrames = g.shots.reduce((sum, row) => sum + (Number.parseInt(row.frames, 10) || 0), 0);
@@ -190,7 +282,8 @@ export function buildPlanVsShot(
     let result: PlanVsShotResult;
     let diff = 0;
     let later = 0;
-    if (!plan) result = g.kind === 'EXTRA' ? 'CHUP_THEM' : 'NGOAI_KH';
+    if (g.support) result = 'HO_TRO';
+    else if (!plan) result = g.kind === 'EXTRA' ? 'CHUP_THEM' : 'NGOAI_KH';
     else if (!shot)
       result = g.reqs.every((r) => r.status === 'DA_XONG') ? 'XONG_TRUOC_KY' : g.reqs.every((r) => planDay(r) > today) ? 'CHUA_TOI_NGAY' : 'CHUA_CHUP';
     else {
@@ -200,7 +293,11 @@ export function buildPlanVsShot(
       later = diff === 0 ? Math.max(0, plan.frames - shot.frames) : 0;
       result = g.otherTech ? 'KHAC_CN' : diff === 0 ? 'DUNG' : diff < 0 ? 'THIEU' : 'DU';
     }
-    out.push({ key, plan, shot, result, diff, later });
+    out.push({
+      key, plan, shot, result, diff, later,
+      support: g.support || isAsked(g.reqs) || undefined,
+      detail: result === 'THIEU' || result === 'HO_TRO' ? shotDetail(g.reqs.filter((r) => planDay(r) <= today), g.shots) : undefined,
+    });
   }
   const weight = (r: PlanVsShotRow) => Math.max(r.shot?.frames ?? 0, r.plan?.frames ?? 0);
   out.sort((a, b) => RESULT_ORDER[a.result] - RESULT_ORDER[b.result] || weight(b) - weight(a) || a.key.localeCompare(b.key));
@@ -208,12 +305,14 @@ export function buildPlanVsShot(
   const framesOf = (results: PlanVsShotResult[]) => out.filter((r) => results.includes(r.result)).reduce((sum, r) => sum + (r.shot?.frames ?? 0), 0);
   const notInPlanFrames = framesOf(['NGOAI_KH']);
   const extraShotFrames = framesOf(['CHUP_THEM']);
+  const supportFrames = framesOf(['HO_TRO']);
   return {
     shotFrames: out.reduce((sum, r) => sum + (r.shot?.frames ?? 0), 0),
     planFrames: out.reduce((sum, r) => sum + (r.plan?.frames ?? 0), 0),
-    extraFrames: notInPlanFrames + extraShotFrames,
+    extraFrames: notInPlanFrames + extraShotFrames + supportFrames,
     notInPlanFrames,
     extraShotFrames,
+    supportFrames,
     rows: out,
   };
 }
@@ -236,5 +335,17 @@ export function planVsShotLabel(row: PlanVsShotRow): string {
     case 'XONG_TRUOC_KY': return 'Đã xong trước kỳ';
     case 'NGOAI_KH': return 'Phát sinh · ngoài KH';
     case 'CHUP_THEM': return 'Phát sinh · chụp thêm';
+    case 'HO_TRO': return 'Chụp khung lẻ';
   }
+}
+
+/** "Đã chụp: S, L" / "Còn thiếu: M 2/6" / "Chưa chụp: XL", cho mã thiếu khung. */
+export function missingSizeLines(m: PlanVsShotDetail): { label: string; text: string; tone: 'done' | 'missing' | 'unclear' }[] {
+  const pick = (test: (s: PlanVsShotDetail['sizes'][number]) => boolean, show: (s: PlanVsShotDetail['sizes'][number]) => string) => m.sizes.filter(test).map(show).join('; ');
+  if (m.unclear && m.sizes.length > 0 && m.sizes.every((s) => s.shot === 0)) return [{ label: 'Chưa rõ size đã chụp', text: 'file Phòng Bảng không ghi size', tone: 'unclear' }];
+  return [
+    { label: 'Đã chụp', text: pick((s) => s.shot >= s.frames, (s) => s.size), tone: 'done' as const },
+    { label: 'Còn thiếu', text: pick((s) => s.shot > 0 && s.shot < s.frames, (s) => `${s.size} (${s.shot}/${s.frames} khung)`), tone: 'missing' as const },
+    { label: m.unclear ? 'Chưa rõ' : 'Chưa chụp', text: pick((s) => s.shot === 0 && s.frames > 0, (s) => `${s.size} (${s.frames} khung)`), tone: m.unclear ? 'unclear' as const : 'missing' as const },
+  ].filter((l) => l.text);
 }

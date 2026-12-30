@@ -1,7 +1,7 @@
 import type { AuditLogEntry, DemandOrder, DisposalRequest, PrepRequest, ScreenRoomPlanRow } from '../types/khungban';
 import { normalizeHeaderKey, parseFlexibleDate, parseScreenRoomWorkbookData } from '../../server/screenRoomWorkbook.mjs';
 import { addIsoDays, TODAY } from '../data/seedData';
-import { planVsShotLabel, type PlanVsShotSummary } from './planVsShot';
+import { missingSizeLines, planVsShotLabel, type PlanVsShotSummary } from './planVsShot';
 
 /** Dòng mẫu đã hoàn thành chỉ nạp nếu ngày cần trong khoảng này trở đi (tránh nạp lại hàng nghìn dòng cũ). */
 const SAMPLE_DONE_LOOKBACK_DAYS = 7;
@@ -724,9 +724,12 @@ export async function exportPlanVsShotExcel(summary: PlanVsShotSummary, from: st
     'Khung đã chụp': row.shot?.frames ?? '',
     'Ngày chụp': row.shot?.days.join(', ') ?? '',
     'Kết quả': planVsShotLabel(row),
+    'Hỗ trợ': row.support ? 'Hỗ trợ' : '',
+    'Size đã chụp / còn thiếu': sanitizeExcelCell(row.detail ? missingSizeLines(row.detail).map((l) => `${l.label}: ${l.text}`).join('. ') : ''),
+    'Dòng đã chụp': sanitizeExcelCell(row.detail?.lines.map((l) => `${l.day}: ${l.text}, ${l.frames} khung`).join('; ') ?? ''),
     'Ghi chú': sanitizeExcelCell(row.shot?.note ?? ''),
   })));
-  sheet['!cols'] = [18, 12, 10, 24, 18, 13, 24, 22, 30].map((wch) => ({ wch }));
+  sheet['!cols'] = [18, 12, 10, 24, 18, 13, 24, 22, 10, 40, 50, 30].map((wch) => ({ wch }));
   if (sheet['!ref']) sheet['!autofilter'] = { ref: sheet['!ref'] };
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, sheet, 'Đối chiếu');

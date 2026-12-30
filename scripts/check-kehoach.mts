@@ -556,7 +556,7 @@ const item = (o: Record<string, unknown>) => ({
     groupSize: 'S-M', frames: '2', detail: '', date: '2026-12-21', neededDate: '', shotDate: '', status: '', shotCompleted: true, ...o,
   }) as any;
   const req = (styleCode: string, machine: string, framesCount: number, plannedDate: string, extra: Record<string, unknown> = {}) =>
-    ({ id: `${styleCode}-${machine}`, styleCode, machine, framesCount, plannedDate, neededDate: plannedDate, status: 'CHO_CANH', ...extra }) as any;
+    ({ id: `${styleCode}-${machine}`, styleCode, machine, groupSize: '', framesCount, plannedDate, neededDate: plannedDate, status: 'CHO_CANH', ...extra }) as any;
   const rows = [
     g({ ref: '125452', frames: '4' }), g({ ref: '125452', frames: '2', date: '2026-12-22', row: 3 }),
     g({ ref: '302292', technology: 'MTĐ', frames: '5', row: 4 }),
@@ -596,8 +596,8 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(by('999002')[0].result, 'NGOAI_KH');
   assert.equal(by('999002')[0].plan, null);
   assert.equal(planVsShotLabel(by('999002')[0]), 'Phát sinh · ngoài KH');
-  assert.equal(by('309514')[0].result, 'CHUP_THEM');
-  assert.equal(planVsShotLabel(by('309514')[0]), 'Phát sinh · chụp thêm');
+  assert.equal(by('309514')[0].result, 'HO_TRO');
+  assert.equal(by('309514')[0].plan, null);
   assert.equal(by('888888')[0].result, 'NGOAI_KH');
   assert.equal(by('888888')[0].shot?.frames, 0);
   assert.equal(by('777777').length, 0);
@@ -607,7 +607,8 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(by('455555')[0].shot?.technology, 'MTĐ');
   assert.equal(s.shotFrames, 6 + 5 + 4 + 2 + 3 + 1 + 0 + 6);
   assert.equal(s.notInPlanFrames, 3);
-  assert.equal(s.extraShotFrames, 1);
+  assert.equal(s.extraShotFrames, 0);
+  assert.equal(s.supportFrames, 1);
   assert.equal(s.extraFrames, 4);
   const inPlan = s.rows.filter((r) => ['DUNG', 'THIEU', 'DU', 'KHAC_CN'].includes(r.result)).reduce((sum, r) => sum + (r.shot?.frames ?? 0), 0);
   assert.equal(s.shotFrames - s.extraFrames, inPlan);
@@ -617,13 +618,59 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(empty.extraFrames, 0);
 }
 
+// 22b. Nhãn hỗ trợ và size đã chụp / còn thiếu.
+{
+  const { buildPlanVsShot, missingSizeLines } = await import('../src/utils/planVsShot');
+  const g = (o: Record<string, unknown>) => ({ sheet: 'NANG-LUC-CHUP-BANG', row: 2, ref: 'X', customer: 'A', technology: 'K3', season: '', color: '', po: '',
+    groupSize: '', frames: '6', detail: '', date: '2026-12-21', neededDate: '', shotDate: '', status: '', shotCompleted: true, ...o }) as any;
+  const req = (styleCode: string, size: string, extra: Record<string, unknown> = {}) =>
+    ({ id: `${styleCode}-${size}`, styleCode, machine: 'K3', groupSize: `${styleCode}_K_SIZE ${size}`, framesCount: 6, plannedDate: '2026-12-21', neededDate: '2026-12-21', status: 'DA_XEP', ...extra }) as any;
+  const run = (rows: any[], reqs: any[], support = {}) => buildPlanVsShot(rows, reqs, '2026-12-21', '2026-12-27', [], '2026-12-21', support).rows;
+  const sizes = (text: string, tags: string[], extra = {}) => missingSizeLines(run([g({ ref: '810001', groupSize: text, ...extra })], tags.map((t) => req('810001', t)))[0].detail!).map((l) => `${l.label}: ${l.text}`);
+  assert.deepEqual(sizes('S + L', ['S', 'M', 'L', 'XL', '2XL']), ['Đã chụp: S; L', 'Chưa chụp: M (6 khung); XL (6 khung); 2XL (6 khung)']);
+  assert.deepEqual(sizes('RẬP / XL-2XL', ['S', 'XL', '2XL', 'L']), ['Đã chụp: XL; 2XL', 'Chưa chụp: S (6 khung); L (6 khung)']);
+  assert.deepEqual(sizes('S-XL', ['S', 'M', 'XL']), ['Đã chụp: S; XL', 'Chưa rõ: M (6 khung)']);
+  assert.deepEqual(sizes('RẬP + BẢNG LỤA', ['S', 'L']), ['Chưa rõ size đã chụp: file Phòng Bảng không ghi size']);
+  assert.deepEqual(sizes('1/4+2/4 SIZE - 8-16A', ['8-16A', '4-7A'], { frames: '2' }), ['Còn thiếu: 8-16A (2/6 khung)', 'Chưa chụp: 4-7A (6 khung)']);
+  assert.deepEqual(sizes('2 BẢNG FIM 46', ['2', '46']), ['Chưa rõ size đã chụp: file Phòng Bảng không ghi size']);
+  // Tích trong app cũng tính là đã chụp; size có ngày sau hôm nay không tính thiếu.
+  const ticked = run([g({ ref: '810002', groupSize: 'SIZE M' })], [req('810002', 'S', { completedFrameIndices: [0, 1] }), req('810002', 'M'), req('810002', 'L', { plannedDate: '2026-12-23' })])[0];
+  assert.deepEqual(missingSizeLines(ticked.detail!).map((l) => l.text), ['M', 'S (2/6 khung)']);
+
+  // Mã ghi kèm PO vẫn cùng hàng với mã kế hoạch.
+  assert.deepEqual(run([g({ ref: 'VTS001 - PO02', groupSize: 'XL-2XL' })], [req('VTS001', 'XL'), req('VTS001', 'S')]).map((r) => r.result), ['THIEU']);
+
+  // ...nhưng không được tự đóng phiếu, vì có thể là PO khác.
+  const { completeRequestByShot, getShotEntries } = await import('../src/utils/screenRoomTick');
+  assert.equal(completeRequestByShot(req('VTS001', 'XL'), getShotEntries([g({ ref: 'VTS001 - PO02' })], '2026-04-01'), '2026-04-01', ''), null);
+
+  const tag = (rows: any[], reqs: any[], support = {}) => Boolean(run(rows, reqs, support)[0].support);
+  assert.equal(tag([g({ ref: '820001', note: 'HỔ TRỢ' })], []), true);
+  assert.equal(tag([g({ ref: '820001', groupSize: 'HỘ TRỢ RẬP' })], []), true);
+  assert.equal(tag([g({ ref: '820001', note: 'CHÂN' })], []), false);
+  // Hỗ trợ chụp khung lẻ: hàng riêng, không trừ vào kế hoạch của mã.
+  const odd = run([g({ ref: '820002', note: 'HỖ TRỢ', groupSize: 'CHÂN', frames: '1' })], [req('820002', 'S')]);
+  assert.deepEqual(odd.map((r) => [r.result, r.plan?.frames ?? 0, r.shot?.frames ?? 0]).sort(), [['CHUA_CHUP', 6, 0], ['HO_TRO', 0, 1]]);
+  assert.equal(odd.find((r) => r.result === 'HO_TRO')!.detail!.lines[0].text, 'CHÂN');
+  const both = run([g({ ref: '820002', note: 'HỖ TRỢ', frames: '1' }), g({ ref: '820002', row: 3 })], [req('820002', 'S')]);
+  assert.deepEqual(both.map((r) => r.result).sort(), ['DUNG', 'HO_TRO']);
+  // Mã chỉ có phiếu báo in khẩn: chụp xong là hỗ trợ, không phải theo kế hoạch.
+  assert.deepEqual(run([g({ ref: '820002' })], [req('820002', 'S', { type: 'AD_HOC' })]).map((r) => r.result), ['HO_TRO']);
+  const sr = { id: 's', styleCode: '820003', neededDate: '2026-12-22', items: [{ technology: 'K3' }], status: 'CHO' };
+  assert.equal(tag([], [req('820003', 'S')], { requests: [sr] }), true);
+  assert.equal(tag([g({ ref: '820003' })], [], { requests: [sr] }), true);
+  assert.equal(tag([], [req('820003', 'S')], { requests: [{ ...sr, status: 'KHONG_KIP' }] }), false);
+  assert.equal(tag([], [req('820003', 'S')], { requests: [{ ...sr, neededDate: '2026-12-01' }] }), false);
+  assert.equal(tag([], [req('820003', 'S')], { notes: [{ id: '820003-S', reason: 'Hỗ trợ' }] }), true);
+}
+
 // 23. Đối chiếu: phiếu cũ đã xong không "hút" lần chụp lại/hỗ trợ; không phụ thuộc thứ tự phiếu; hai % cộng đúng 100.
 {
   const { buildPlanVsShot, planVsShotPercents } = await import('../src/utils/planVsShot');
   const g = (o: Record<string, unknown>) => ({ sheet: 'NANG-LUC-CHUP-BANG', row: 2, ref: 'X', customer: 'A', technology: 'K3', season: '', color: 'Đỏ', po: '',
     groupSize: '', frames: '2', detail: '', date: '2026-12-21', neededDate: '', shotDate: '', status: '', shotCompleted: true, ...o }) as any;
   const req = (id: string, styleCode: string, framesCount: number, plannedDate: string, extra: Record<string, unknown> = {}) =>
-    ({ id, styleCode, machine: 'K3', framesCount, plannedDate, neededDate: plannedDate, status: 'CHO_CANH', ...extra }) as any;
+    ({ id, styleCode, machine: 'K3', groupSize: '', framesCount, plannedDate, neededDate: plannedDate, status: 'CHO_CANH', ...extra }) as any;
   // Chụp lại mã đã xong từ tháng 8, không có kế hoạch mới: phát sinh.
   const a = buildPlanVsShot([g({ ref: '500001', frames: '4' })], [req('o', '500001', 4, '2026-08-10', { status: 'DA_XONG' })], '2026-12-21', '2026-12-27');
   assert.deepEqual(a.rows.map((r) => r.result), ['NGOAI_KH']);
@@ -668,7 +715,7 @@ const item = (o: Record<string, unknown>) => ({
   const g = (o: Record<string, unknown>) => ({ sheet: 'NANG-LUC-CHUP-BANG', row: 2, ref: 'X', customer: '', technology: 'Máy K3', season: '', color: '', po: '',
     groupSize: '', frames: '2', detail: '', date: '2026-12-22', neededDate: '', shotDate: '', status: '', shotCompleted: true, ...o }) as any;
   const req = (styleCode: string, framesCount: number, plannedDate: string) =>
-    ({ id: `${styleCode}|${plannedDate}`, styleCode, machine: 'Máy K3', framesCount, plannedDate, neededDate: plannedDate, status: 'CHO_CHUP' }) as any;
+    ({ id: `${styleCode}|${plannedDate}`, styleCode, machine: 'Máy K3', groupSize: '', framesCount, plannedDate, neededDate: plannedDate, status: 'CHO_CHUP' }) as any;
   const view = (rows: any[], reqs: any[], from = '2026-12-21', to = '2026-12-27') =>
     buildPlanVsShot(rows, reqs, from, to, [], '2026-12-22').rows.map((r) => [r.plan?.styleCode ?? '', r.plan?.frames ?? 0, r.shot?.frames ?? 0, planVsShotLabel(r)]);
   // Mã gộp: một hàng, kế hoạch cộng cả hai mã.
