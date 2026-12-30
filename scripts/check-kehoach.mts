@@ -1450,4 +1450,17 @@ const item = (o: Record<string, unknown>) => ({
   assert.deepEqual(['Lịch · Chung khung: 81055', 'Lịch · Chung khung: 777, 8105', 'Lịch · Chung khung: 8105 · ghi chú', 'Lịch · Chung khung: 777 · xem 8105'].map(with_), [false, true, true, false]);
 }
 
+// Việc trong ngày của một tài khoản: đúng người, đúng ngày, bỏ việc app tự ghi.
+{
+  const { workOfDay } = await import('../src/utils/activity');
+  const log = (id: string, actor: string, action: string, detail = '', timestamp = '30/12/2026 14:32') => ({ id, actor, action, detail, timestamp, role: 'ADMIN', entity: '' }) as any;
+  const logs = [
+    log('1', 'Tổ A (@9014)', 'Báo Đã xong căng khung'), log('2', 'Tổ B (@19014)', 'Báo Đã xong căng khung'),
+    log('3', 'Tổ A (@9014)', 'Đối chiếu tích xanh Phòng Bảng'), log('4', 'Tổ A (@9014)', 'Tự xác nhận chụp ngoài kế hoạch'),
+    log('5', 'Tổ A (@9014)', 'Nhập Kế hoạch Mẫu', 'Nạp 2 nhóm mẫu từ API Phát Triển Mẫu.'), log('6', 'Tổ A (@9014)', 'Nhập Kế hoạch Mẫu', 'Nạp 2 nhóm mẫu từ file Phát Triển Mẫu.'),
+    log('7', 'Tổ A (@9014)', 'Bỏ khỏi tồn', '', '29/12/2026 10:00'),
+  ];
+  assert.deepEqual(workOfDay(logs, '9014', '30/12/2026').map((l) => l.id), ['1', '6']);
+}
+
 console.log('check-kehoach: OK');

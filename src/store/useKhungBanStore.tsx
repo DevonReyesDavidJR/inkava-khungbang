@@ -76,7 +76,7 @@ import { pruneSupportRequests, resolveSupport, reviveDeclined, supportDone, supp
 import { errorReportProblem, errorReportText, pruneErrorReports, setErrorReportResolved, type ErrorReportDraft } from '../utils/errorReports';
 import { useAuth } from '../auth/authStore';
 import { getDataSourceInfo, withDefaultImportSourceUrls } from '../services/dataAdapter';
-import { isServerApiMode, serverApiRequest } from '../services/serverSync';
+import { presenceQuery, isServerApiMode, serverApiRequest } from '../services/serverSync';
 import { getVietnamDate, getVietnamNow } from '../utils/prepSchedule';
 import { diffState } from '../../server/stateDelta.mjs';
 
@@ -1098,7 +1098,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updatedAt: string | null;
         state: Omit<KhungBanState, 'currentRole'> | null;
         unchanged?: boolean;
-      }>(hydratedRef.current ? `/state?v=${serverVersionRef.current}` : '/state');
+      }>(`/state?${presenceQuery()}${hydratedRef.current ? `&v=${serverVersionRef.current}` : ''}`);
       if (cancelled || !res.ok || !res.data || res.data.unchanged) return;
 
       const { version, state: remoteState } = res.data;
@@ -2549,7 +2549,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return {
         ...prev,
         registerFrames: [rec, ...list.filter((r) => r.id !== id)],
-        ...pushLogAndNotif(prev, { action: 'KHUNG_RAP', entity: ref.trim(), detail: `Khung rập: ${label}` }),
+        ...pushLogAndNotif(prev, { action: 'Ghi khung rập', entity: ref.trim(), detail: `Khung rập: ${label}` }),
       };
     });
   };
