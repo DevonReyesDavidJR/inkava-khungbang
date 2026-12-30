@@ -1252,4 +1252,44 @@ const item = (o: Record<string, unknown>) => ({
   assert.deepEqual([...list].sort((a, b) => shootTier(a, support) - shootTier(b, support)).map((r) => r.id), ['kh-hotro', 'dx', 'kh', 'mau']);
 }
 
+// Soát logic 30/12: phiếu báo thiếu, khung đã gỡ bản, dòng hỗ trợ, thiếu khung, trùng đuôi mã, khung sắp chạy, cuối tháng.
+{
+  const t = await import('../src/utils/screenRoomTick');
+  const { reopenStripped, strippedAfterShot } = await import('../src/utils/frameSet');
+  const { monthsAgoIso, upcomingFrameCheck } = await import('../src/utils/demandScope');
+  const { sameCustomer } = await import('../src/utils/screenRoomStatus');
+  const req = (o = {}) => ({ id: 'KCC-REQ:x', styleCode: 'LCB-TE8136', customer: 'LACOSTE · FW26', machine: 'Oval (OV18)', groupSize: '315OV_G2_OR', neededDate: '2026-12-30', status: 'DA_XEP',
+    framesCount: 4, selectedLayers: ['Màu A1 · x', 'Màu A1 · y', 'Màu B1 · x', 'Màu B1 · y'], ...o }) as any;
+  const line = (o = {}) => ({ sheet: 'NANG-LUC-CHUP-BANG', ref: '8136', customer: '', technology: 'OVAL', color: '', groupSize: '', note: '', frames: '4', date: '2026-12-29', shotCompleted: true, ...o }) as any;
+  const byColor = (lines: any[], o = {}) => { const r = t.tickRequestByScreenColors(req(o), new Map([['8136', lines]]), '2026-11-01', 'x')!.req; return [r.status, r.completedFrameIndices?.length ?? 0, r.screenTickNote]; };
+  assert.deepEqual(byColor([line()], { screenTickNote: 'cũ' }), ['DA_XONG', 4, undefined]);
+  assert.deepEqual(byColor([line({ frames: '2' })]), ['DA_XEP', 0, 'Phòng Bảng đã tô xanh 2 khung, không ghi màu; kế hoạch cần 4 khung cho 2 màu']);
+  assert.deepEqual(byColor([line({ note: 'HỖ TRỢ' })]), ['DA_XEP', 0, undefined]);
+  assert.deepEqual(byColor([line(), line({ note: 'HỖ TRỢ', shotCompleted: false })]).slice(0, 2), ['DA_XONG', 4]);
+  assert.deepEqual(byColor([line({ color: 'A1', frames: '2' }), line({ color: 'B1', frames: '1' })]), ['DA_XEP', 2, 'Phòng Bảng đã tô xanh màu B1 1 khung; kế hoạch cần 2 khung']);
+
+  const plain = req({ selectedLayers: ['1', '2', '3', '4'] });
+  const byRef = (lines: any[]) => { const r = t.completeRequestByShot(plain, t.getShotEntries(lines, '2026-11-01'), '2026-11-01', 'x'); return r && [r.status, r.screenTickNote]; };
+  assert.deepEqual(byRef([line({ frames: '3' }), line({ frames: '1' })]), ['DA_XONG', undefined]);
+  assert.deepEqual(byRef([line({ frames: '3' })]), ['DA_XEP', 'Phòng Bảng đã tô xanh 3 khung; kế hoạch cần 4 khung']);
+  assert.equal(byRef([line({ note: 'HỖ TRỢ' })]), null);
+  assert.equal(byRef([line({ customer: 'NIKE' })]), null);
+  assert.deepEqual([sameCustomer('DEC', 'Decathlon'), sameCustomer('', 'NIKE'), sameCustomer('DEC', 'NIKE')], [true, true, false]);
+
+  assert.equal(t.isDamagedOrReplacementRequest(req({ id: 'REQ-1' })), true);
+  assert.equal(t.isDamagedOrReplacementRequest(req()), false);
+
+  const done = req({ status: 'DA_XONG', completedAt: '10/10/2026 10:00', completedFrameIndices: [0, 1, 2, 3] });
+  const strip = (o = {}) => [{ status: 'DA_HUY', condition: 'OK', styleCode: 'LCB-TE8136', groupSize: '315OV_G2_OR', machineTech: 'Oval', executedAt: '02/12/2026 08:00', ...o }] as any;
+  const again = reopenStripped(done, strip());
+  assert.deepEqual([again.status, again.completedFrameIndices, again.screenTickManual, again.screenTickNote], ['CHO_XEP', [], true, 'Khung cũ đã gỡ bản 02/12/2026, phải chụp mới']);
+  // Chụp lại sau khi gỡ (kể cả cùng ngày), khung hỏng có phiếu bù riêng, mới duyệt chưa gỡ, khác công nghệ: giữ Đã xong.
+  assert.equal(strippedAfterShot({ ...done, completedAt: '02/12/2026 09:00' }, strip()), undefined);
+  for (const o of [{ condition: 'NG' }, { status: 'DA_DUYET_CHO_HUY' }, { machineTech: 'K3' }, { groupSize: 'KHAC' }]) assert.equal(reopenStripped(done, strip(o)), done);
+
+  const soon = upcomingFrameCheck([{ styleCode: 'A', productionDate: '2026-12-31', groupSizes: [{ groupSize: 'KH1' }] }, { styleCode: 'B', productionDate: '2026-12-02', groupSizes: [{ groupSize: 'KH2' }] }] as any, [{ ref: 'C', day: '2027-01-05', frameCode: 'KH3' }], '2026-12-30');
+  assert.deepEqual([soon('A', 'x'), soon('Z', 'KH1'), soon('B', 'KH2'), soon('C', ''), soon('Z', 'KH3')], [true, true, false, true, true]);
+  assert.deepEqual([['2027-03-31', 1], ['2028-03-30', 1], ['2027-05-31', 1], ['2026-12-30', 1], ['2027-01-31', 2]].map(([d, n]) => monthsAgoIso(d as string, n as number)), ['2027-02-28', '2028-02-29', '2027-04-30', '2026-11-30', '2026-11-30']);
+}
+
 console.log('check-kehoach: OK');

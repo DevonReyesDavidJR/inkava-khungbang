@@ -40,7 +40,9 @@ export function stampIsoDate(stamp: string, today: string = TODAY): string {
 
 export function monthsAgoIso(today: string, months: number): string {
   const d = new Date(`${today}T00:00:00Z`);
+  const day = d.getUTCDate();
   d.setUTCMonth(d.getUTCMonth() - months);
+  if (d.getUTCDate() !== day) d.setUTCDate(0); // tháng đó không có ngày này (31/03 lùi 1 tháng): lấy ngày cuối tháng
   return d.toISOString().slice(0, 10);
 }
 
@@ -103,6 +105,23 @@ export function isGroupSizeWaitingShoot(
   if (openShootKeys.has(gs.id)) return true;
   const fk = verifiedFrameKey(d.styleCode, d.machine, gs.groupSize);
   return Boolean(fk && openShootKeys.has(fk));
+}
+
+/** Khung của mã còn lịch in từ hôm nay trở đi (cùng mã hàng hoặc cùng mã khung): không được gợi ý hủy. */
+export function upcomingFrameCheck(
+  demands: DemandOrder[],
+  assignments: Array<{ day: string; ref: string; frameCode: string | null }>,
+  today: string
+): (styleCode: string, frameCode: string) => boolean {
+  const styles = new Set<string>();
+  const codes = new Set<string>();
+  const add = (style: string, frames: (string | null)[]) => {
+    styles.add(styleKey(style));
+    for (const f of frames) if (f && !/^GS\d|^KHÔNG CÓ MÃ KHUNG$/.test(styleKey(f))) codes.add(styleKey(f));
+  };
+  for (const d of demands) if (!d.orderCancelled && (d.productionDate || d.neededDate) >= today) add(d.styleCode, d.groupSizes.map((g) => g.groupSize));
+  for (const a of assignments) if (a.day >= today) add(a.ref, [a.frameCode]);
+  return (style, code) => styles.has(styleKey(style)) || codes.has(styleKey(code));
 }
 
 /** Số mã hàng khác nhau. Mọi con số kiểm khung đều đếm theo mã hàng, không đếm theo lệnh hay công nghệ. */

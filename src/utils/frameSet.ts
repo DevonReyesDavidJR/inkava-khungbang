@@ -1,5 +1,6 @@
 import { getMachineTechnology } from '../data/seedData';
-import type { PrepRequest } from '../types/khungban';
+import type { DisposalRequest, PrepRequest } from '../types/khungban';
+import { stampIsoDate } from './demandScope';
 import { isManualSample } from './sampleRequests';
 import { normalizeStyleKey } from './screenRoomTick';
 
@@ -10,6 +11,33 @@ export function isNoFrameCodeRequest(r: Pick<PrepRequest, 'kehoachNoFrameCode' |
 export function sameStyleAndTech(a: PrepRequest, b: PrepRequest): boolean {
   const style = normalizeStyleKey(a.styleCode);
   return Boolean(style) && style === normalizeStyleKey(b.styleCode) && getMachineTechnology(a.machine) === getMachineTechnology(b.machine);
+}
+
+const stampOrder = (stamp = '') => `${stampIsoDate(stamp)} ${stamp.match(/\d{1,2}:\d{2}/)?.[0].padStart(5, '0') ?? ''}`;
+
+/**
+ * Lần gỡ bản xảy ra sau khi phiếu này chụp xong: bộ khung đó không còn. Chỉ tính khung còn tốt bị hủy hẳn;
+ * khung hỏng luôn có phiếu chụp thay riêng.
+ */
+export function strippedAfterShot(r: PrepRequest, disposals: DisposalRequest[]): DisposalRequest | undefined {
+  if (r.status !== 'DA_XONG') return undefined;
+  const code = r.groupSize.trim().toUpperCase();
+  return disposals.find((d) =>
+    d.status === 'DA_HUY' && d.condition === 'OK' && Boolean(d.executedAt) && d.groupSize.trim().toUpperCase() === code
+    && (normalizeStyleKey(d.styleCode) === normalizeStyleKey(r.styleCode) || !(isNoFrameCodeRequest(r) || /^GS\d/.test(code)))
+    && (!d.machineTech || getMachineTechnology(d.machineTech) === getMachineTechnology(r.machine))
+    && stampOrder(r.completedAt) < stampOrder(d.executedAt));
+}
+
+/** Kế hoạch cần lại bộ khung đã gỡ bản: mở phiếu, tích tay để dòng xanh của lần chụp cũ không đóng lại. */
+export function reopenStripped(r: PrepRequest, disposals: DisposalRequest[]): PrepRequest {
+  const stripped = strippedAfterShot(r, disposals);
+  if (!stripped) return r;
+  return {
+    ...r, status: r.plannedDate ? 'DA_XEP' : 'CHO_XEP', completedFrameIndices: [], completedAt: undefined, completedBy: undefined,
+    mergedFrameCodes: undefined, sharedColors: undefined, partialNote: undefined, screenTickManual: true,
+    screenTickNote: `Khung cũ đã gỡ bản ${stripped.executedAt!.split(' ')[0]}, phải chụp mới`,
+  };
 }
 
 /** Hai phiếu dùng chung bộ khung thật (chụp một lần là đủ cho cả hai). Size khác thì mã khung khác nên không chung. */

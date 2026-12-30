@@ -2,13 +2,19 @@ import { addIsoDays, formatVnDateFull, getMachineTechnology, getWeekMonday, TODA
 import { kehoachFrameColors, mapKhungCanChupToPrepRequests, mergeKehoachRequestProgress, type KhungCanChupResponse, type PlannedFrame } from '../services/kehoachApi';
 import type { ExtraShotConfirm, PrepRequest, ScreenRoomPlanRow } from '../types/khungban';
 import { frameCodeSize } from './scheduleGrouping';
-import { colorKey, colorShotFromPlan, foldText, isSupportShot, namesSize, refKey, sameTech, screenRowsForRef, skipsMiddleSize } from './screenRoomStatus';
+import { colorKey, colorShotFromPlan, foldText, isSupportShot, namesSize, refKey, sameCustomer, sameTech, screenRowsForRef, skipsMiddleSize } from './screenRoomStatus';
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const framesOf = (list: { frames: string }[]) => list.reduce((sum, row) => sum + (Number.parseInt(row.frames, 10) || 0), 0);
+
+/** Ghi hoặc bỏ lý do chưa tự tích; không đổi gì thì trả đúng phiếu cũ. */
+export const withTickNote = (req: PrepRequest, screenTickNote?: string): PrepRequest =>
+  req.screenTickNote === screenTickNote ? req : { ...req, screenTickNote };
 
 /**
  * Phiếu có khung ghi màu (mỗi màu một TLKT): màu nào trong file Phòng Bảng đã tô xanh đủ các dòng
  * (đúng mã hoặc mã rút gọn cùng khách, cùng công nghệ, nhóm size nằm trong nhóm size của phiếu) thì tích các khung của màu đó.
+ * Không tính dòng hỗ trợ; tổng số khung phải đủ cho màu đó (dòng không ghi màu thì đủ cho cả phiếu), thiếu thì ghi lý do để tích tay.
  * Chỉ tính dòng chụp trong 30 ngày trước ngày lên máy của màu (và không trước mốc cutoff), vì bản cũ có thể đã hủy.
  * Trả null nếu phiếu không có khung ghi màu (dùng cách đối chiếu theo mã).
  */
@@ -22,7 +28,9 @@ export function tickRequestByScreenColors(
   if (req.selectedLayers.length !== req.framesCount) return null;
   const frameColors = req.selectedLayers.map(kehoachFrameColors);
   if (!frameColors.some(Boolean)) return null;
-  const refRows = screenRowsForRef(rowsByRef, req.styleCode, req.customer.split(' · ')[0]) ?? [];
+  const refRows = (screenRowsForRef(rowsByRef, req.styleCode, req.customer.split(' · ')[0]) ?? []).filter((row) => !isSupportShot(row));
+  const colorCount = new Set(frameColors.flatMap((list) => list ?? [])).size;
+  let note: string | undefined;
   const greenByColor = new Map<string, boolean>();
   const isGreen = (color: string) => {
     if (!greenByColor.has(color)) {
@@ -31,7 +39,15 @@ export function tickRequestByScreenColors(
       const lower = windowStart > cutoffIso ? windowStart : cutoffIso;
       // Dòng chưa có ngày (chưa chụp) vẫn xét để biết màu còn thiếu; dòng có ngày chỉ lấy trong khoảng gần.
       const recent = refRows.filter((row) => (ISO.test(row.date) ? row.date >= lower : !row.shotCompleted));
-      greenByColor.set(color, colorShotFromPlan(recent, req.machine, color, req.nhomSize ?? []).status === 'done');
+      const shot = colorShotFromPlan(recent, req.machine, color, req.nhomSize ?? []);
+      const need = shot.general ? req.framesCount : frameColors.filter((list) => list?.includes(color)).length;
+      const enough = framesOf(shot.rows) >= need;
+      if (shot.status === 'done' && !enough) {
+        note ??= shot.general
+          ? `Phòng Bảng đã tô xanh ${framesOf(shot.rows)} khung${colorCount > 1 ? ', không ghi màu' : ''}; kế hoạch cần ${need} khung${colorCount > 1 ? ` cho ${colorCount} màu` : ''}`
+          : `Phòng Bảng đã tô xanh màu ${color} ${framesOf(shot.rows)} khung; kế hoạch cần ${need} khung`;
+      }
+      greenByColor.set(color, shot.status === 'done' && enough);
     }
     return greenByColor.get(color)!;
   };
@@ -41,7 +57,7 @@ export function tickRequestByScreenColors(
     if (colors && colors.every(isGreen)) after.add(idx);
   });
   const greenColors = Array.from(greenByColor.entries()).filter(([, v]) => v).map(([c]) => c);
-  if (after.size === before.size) return { req, changed: false, greenColors };
+  if (after.size === before.size) return { req: withTickNote(req, note), changed: false, greenColors };
   const indices = Array.from(after).sort((x, y) => x - y);
   if (indices.length >= req.framesCount) {
     return {
@@ -52,6 +68,7 @@ export function tickRequestByScreenColors(
         status: 'DA_XONG',
         completedFrameIndices: indices,
         partialNote: undefined,
+        screenTickNote: undefined,
         completedAt: stamp,
         completedBy: `Phòng Bảng (tô xanh màu ${greenColors.join(', ')} trong file)`,
       },
@@ -60,7 +77,7 @@ export function tickRequestByScreenColors(
   return {
     changed: true,
     greenColors,
-    req: { ...req, completedFrameIndices: indices, partialNote: `Đã chụp theo file Phòng Bảng: màu ${greenColors.join(', ')}`, partialUpdatedAt: stamp },
+    req: { ...req, completedFrameIndices: indices, partialNote: `Đã chụp theo file Phòng Bảng: màu ${greenColors.join(', ')}`, partialUpdatedAt: stamp, screenTickNote: note },
   };
 }
 
@@ -101,14 +118,13 @@ export function tickRequestBySize(
   cutoffIso: string,
   stamp: string
 ): { req: PrepRequest; changed: boolean } {
-  const withNote = (screenTickNote?: string) => ({ req: req.screenTickNote === screenTickNote ? req : { ...req, screenTickNote }, changed: false });
+  const withNote = (note?: string) => ({ req: withTickNote(req, note), changed: false });
   const windowStart = ISO.test(req.neededDate) ? addIsoDays(req.neededDate, -30) : cutoffIso;
   const lower = windowStart > cutoffIso ? windowStart : cutoffIso;
   const rows = (screenRowsForRef(rowsByRef, req.styleCode, req.customer.split(' · ')[0]) ?? []).filter((row) =>
     row.sheet === 'NANG-LUC-CHUP-BANG' && sameTech(row.technology, req.machine) && !isSupportShot(row)
     && (ISO.test(row.date) ? row.date >= lower : !row.shotCompleted));
   const textOf = (row: ScreenRoomPlanRow) => `${row.groupSize} ${row.note ?? ''}`;
-  const framesOf = (list: ScreenRoomPlanRow[]) => list.reduce((sum, row) => sum + (Number.parseInt(row.frames, 10) || 0), 0);
   const allGreen = (list: ScreenRoomPlanRow[]) => list.every((row) => row.shotCompleted);
   const tag = frameCodeSize(req.groupSize);
   const mine = tag ? rows.filter((row) => namesSize(textOf(row), tag) && !skipsMiddleSize(textOf(row), sizeTags)) : [];
@@ -153,8 +169,10 @@ export function isDamagedFrameText(text?: string): boolean {
   return /(?<![\p{L}\p{N}])(?:hỏng|rách|tụt|vỡ|hư|ng)(?![\p{L}\p{N}])/iu.test(text.normalize('NFC'));
 }
 
+/** Phiếu chụp bù: báo khẩn, khung hỏng, hoặc SX kiểm kho báo thiếu (REQ-). Khung cũ hay dòng xanh cũ không đóng thay được. */
 export function isDamagedOrReplacementRequest(r: PrepRequest): boolean {
   return (
+    r.id.startsWith('REQ-') ||
     r.type === 'AD_HOC' ||
     isDamagedFrameText(r.adHocReason) ||
     isDamagedFrameText(r.note)
@@ -286,24 +304,38 @@ export function confirmExtraShot(
   ];
 }
 
+/** Dòng xanh (không tính hỗ trợ) của một mã từ ngày `from`. Mã rút gọn thì phải cùng khách, kẻo nhận nhầm mã trùng đuôi số. */
+export function shotEntriesFor(entries: ShotEntry[], styleCode: string, customer: string, from: string): ShotEntry[] {
+  const style = normalizeStyleKey(styleCode);
+  const cust = customer.split(' · ')[0];
+  return entries.filter((entry) => entry.date >= from && !isSupportShot(entry.row) && tokensMatchStyle(entry.tokens, styleCode)
+    && (entry.tokens.includes(style) || sameCustomer(entry.row.customer, cust)));
+}
+
+export const shotEntryFrames = (entries: ShotEntry[]) => framesOf(entries.map((entry) => entry.row));
+
 /**
- * Phiếu không có khung ghi màu: có dòng xanh cùng mã hàng, cùng công nghệ, từ 30 ngày trước ngày cần thì coi là chụp xong.
+ * Phiếu không có khung ghi màu: các dòng xanh cùng mã hàng, cùng công nghệ, từ 30 ngày trước ngày cần, đủ số khung thì coi là chụp xong.
+ * Có dòng xanh mà thiếu khung thì trả phiếu còn mở kèm lý do. Không có dòng nào thì trả null.
  * Ngày trong file là ngày xếp lịch: tô xanh mà ngày còn ở tương lai là đã chụp trước, nên lấy giờ đối chiếu làm giờ xong.
  */
 export function completeRequestByShot(req: PrepRequest, entries: ShotEntry[], cutoffIso: string, stamp: string): PrepRequest | null {
   const tech = getMachineTechnology(req.machine);
   // Tự chạy định kỳ nên chỉ nhận lần chụp gần ngày cần (bản cũ có thể đã hủy).
   const lower = ISO.test(req.neededDate) ? addIsoDays(req.neededDate, -30) : cutoffIso;
-  const match = entries.find((entry) =>
-    entry.date >= lower &&
-    tokensMatchStyle(entry.tokens, req.styleCode) &&
-    (!entry.tech || entry.tech === 'Chưa gán máy' || tech === 'Chưa gán máy' || entry.tech === tech));
+  const matches = shotEntriesFor(entries, req.styleCode, req.customer ?? '', lower)
+    .filter((entry) => !entry.tech || entry.tech === 'Chưa gán máy' || tech === 'Chưa gán máy' || entry.tech === tech);
+  const match = matches[0];
   if (!match) return null;
+  if (shotEntryFrames(matches) < req.framesCount) {
+    return withTickNote(req, `Phòng Bảng đã tô xanh ${shotEntryFrames(matches)} khung; kế hoạch cần ${req.framesCount} khung`);
+  }
   return {
     ...req,
     status: 'DA_XONG',
     completedFrameIndices: Array.from({ length: req.framesCount }, (_, i) => i),
     partialNote: undefined,
+    screenTickNote: undefined,
     completedAt: match.date && match.date <= TODAY ? formatVnDateFull(match.date) : stamp,
     completedBy: 'Phòng Bảng (Tích xanh NANG-LUC-CHUP-BANG)',
   };
