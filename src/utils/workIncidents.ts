@@ -61,7 +61,9 @@ function styleItems(rs: PrepRequest[], today: string): IncidentItem[] {
   });
 }
 
-const byDue = (a: IncidentItem, b: IncidentItem) => Number(b.late) - Number(a.late) || a.due.localeCompare(b.due) || a.code.localeCompare(b.code);
+// Cùng thứ tự với shootTier: đột xuất / hỗ trợ, kế hoạch, mẫu.
+const tierOf = (i: IncidentItem) => (i.tags.includes('DOT_XUAT') ? 0 : i.tags.includes('SX') ? 1 : 2);
+const byDue = (a: IncidentItem, b: IncidentItem) => tierOf(a) - tierOf(b) || Number(b.late) - Number(a.late) || a.due.localeCompare(b.due) || a.code.localeCompare(b.code);
 const sumFrames = (items: IncidentItem[]) => items.reduce((s, i) => s + i.frames, 0);
 const counted = (pairs: [number, string][]) => pairs.filter(([n]) => n > 0).map(([n, label]) => `${n} ${label}`);
 

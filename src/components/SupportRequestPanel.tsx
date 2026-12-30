@@ -1,11 +1,11 @@
-import { useState } from 'react';
-import { ListChecks } from '@phosphor-icons/react';
+import { useState, type ReactNode } from 'react';
+import { ListChecks, Warning } from '@phosphor-icons/react';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { TODAY } from '../data/seedData';
 import type { SupportRequest } from '../types/khungban';
 import { getVietnamNow } from '../utils/prepSchedule';
 import { groupRequestsByStyle, type StyleRequestGroup } from '../utils/scheduleGrouping';
-import { isOpenSupport, supportFrames, supportWhen } from '../utils/supportRequests';
+import { isOpenSupport, setFrameCount, setsNotInPlan, supportFrames, supportWhen } from '../utils/supportRequests';
 import { dialogBtn, dialogInput } from './Dialog';
 
 /** Nhãn của đề nghị: nháy đỏ khi Phòng Bảng chưa trả lời, đứng yên khi đã nhận. */
@@ -15,6 +15,16 @@ export function SupportTag({ request }: { request: SupportRequest }) {
     <span className={`inline-flex rounded-md px-1.5 py-0.5 text-xs font-semibold whitespace-nowrap ${waiting ? 'ink-support-blink bg-red-700 text-white' : 'bg-red-50 text-red-800 ring-1 ring-inset ring-red-200'}`}>
       {waiting ? 'Cần hỗ trợ' : request.status === 'NHAN' ? `Hỗ trợ, xong lúc ${supportWhen(request.readyDate!, request.readyTime!, TODAY)}` : 'Không kịp'}
     </span>
+  );
+}
+
+/** Nhắc khi bộ khung đề nghị chưa có trong kế hoạch chụp; không chặn gửi hay nhận. */
+export function NotInPlanNote({ children }: { children: ReactNode }) {
+  return (
+    <p role="status" className="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">
+      <Warning size={16} weight="fill" className="mt-0.5 shrink-0 text-amber-700" aria-hidden="true" />
+      <span className="min-w-0 break-words"><strong className="font-semibold">Chưa có trong kế hoạch.</strong> {children}</span>
+    </p>
   );
 }
 
@@ -70,6 +80,7 @@ export function SupportRequestPanel({ canAnswer, canSend, onConfirm }: {
           const groups = sr.status === 'NHAN' ? groupRequestsByStyle(requests.filter((r) => ids.has(r.id) && r.status !== 'DA_XONG' && !r.orderCancelled), false) : [];
           const colors = [...new Set(sr.items.map((i) => i.color).filter(Boolean))];
           const formOpen = form?.id === sr.id;
+          const notInPlan = sr.status === 'CHO' ? setsNotInPlan(sr, requests) : [];
           return (
             <li key={sr.id} className="space-y-2 px-3.5 py-3">
               <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
@@ -86,13 +97,14 @@ export function SupportRequestPanel({ canAnswer, canSend, onConfirm }: {
                       <li key={n}>
                         <details>
                           <summary className="flex min-h-11 cursor-pointer items-center break-words md:min-h-7">
-                            <span className="min-w-0"><span className="underline underline-offset-2">{i.technology}, {i.frameCode || i.print}</span>{colors.length > 1 && `, màu ${i.color}`}: {i.picked.length}/{i.keys.length} khung</span>
+                            <span className="min-w-0"><span className="underline underline-offset-2">{i.technology}, {i.frameCode || i.print}</span>{colors.length > 1 && `, màu ${i.color}`}: {i.keys.length > setFrameCount(i) ? `${i.picked.length} khung, có bản chụp thêm` : `${i.picked.length}/${i.keys.length} khung`}</span>
                           </summary>
                           <ul className="mb-1 space-y-0.5 pl-3 text-ink-muted">{i.picked.map((k) => <li key={k} className="break-words">{i.labels[k]}</li>)}</ul>
                         </details>
                       </li>
                     ))}
                   </ul>
+                  {notInPlan.length > 0 && <NotInPlanNote>Kiểm tra {notInPlan.map((i) => `${i.technology}, ${i.frameCode || i.print}`).join('; ')} trước khi nhận.</NotInPlanNote>}
                   <p className="break-words text-xs text-ink-charcoal">{sr.reason}{sr.note && `: ${sr.note}`}</p>
                   <p className="break-words text-xs text-ink-muted">{sr.requestedBy} gửi lúc {sr.requestedAt}</p>
                   {sr.answeredBy && <p className="break-words text-xs text-ink-muted">{sr.answeredBy} {sr.status === 'NHAN' ? 'nhận' : 'báo không kịp'} lúc {sr.answeredAt}{sr.answerNote && <>: <strong className="font-medium text-red-800">{sr.answerNote}</strong></>}</p>}
