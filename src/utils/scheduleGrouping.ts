@@ -1,5 +1,5 @@
 import { getMachineTechnology } from '../data/seedData';
-import { formatKehoachSizeSummary, kehoachFrameColors, physicalFrameKey, sortSizesNaturally } from '../services/kehoachApi';
+import { formatKehoachSizeSummary, frameSplitText, kehoachFrameColors, physicalFrameKey, sortSizesNaturally } from '../services/kehoachApi';
 import type { PrepRequest, ShiftType, WorkOrderType } from '../types/khungban';
 import { sampleDetail } from './sampleRequests';
 
@@ -241,6 +241,13 @@ export function getRepresentativeSharedRequest(reqs: PrepRequest[]): PrepRequest
       (b.status === 'DA_XONG' ? 1 : 0) - (a.status === 'DA_XONG' ? 1 : 0) ||
       (b.completedFrameIndices?.length ?? 0) - (a.completedFrameIndices?.length ?? 0)
   )[0];
+}
+
+/** "3 chính + 1 dự phòng" của nhóm, đếm cùng cách với totalFrames: bộ khung dùng chung chỉ tính một lần. */
+export function groupSplitText(g: StyleRequestGroup): string {
+  const reps = g.sizeVariants.length ? g.sizeVariants.map((v) => getRepresentativeSharedRequest(v.requests))
+    : g.sharedFrameCode ? [getRepresentativeSharedRequest(g.requests)] : g.requests;
+  return frameSplitText(reps.flatMap((r) => r.selectedLayers));
 }
 
 function buildSizeVariants(reqs: PrepRequest[]): SizeVariantBucket[] {

@@ -57,6 +57,7 @@ import {
   getItemizedFrames,
   getRepresentativeSharedRequest,
   groupRequestsByStyle,
+  groupSplitText,
   mergedSizeSets,
   realFrameCount,
   sizeTickState,
@@ -64,7 +65,7 @@ import {
   twinSavings,
   type StyleRequestGroup,
 } from '../utils/scheduleGrouping';
-import { extractChecklistFromKhungResponse, fetchKhungByRef, findKehoachAssignmentsForStyle, formatKehoachSizeSummary, getFrameApprovalVersion, getKehoachPlannedMachineLabel, getKehoachTechnology, isRequestListedOnDay, kehoachFrameColors, kehoachRequestDays, sortSizesNaturally } from '../services/kehoachApi';
+import { extractChecklistFromKhungResponse, fetchKhungByRef, findKehoachAssignmentsForStyle, formatKehoachSizeSummary, frameSplitText, getFrameApprovalVersion, getKehoachPlannedMachineLabel, getKehoachTechnology, isRequestListedOnDay, kehoachFrameColors, kehoachRequestDays, sortSizesNaturally } from '../services/kehoachApi';
 
 /** Khóa khung đã lưu dạng ["1/1","LÓT ĐEN","1500",…]:1 đổi thành chữ đọc được; mã khung thường giữ nguyên. */
 function shotKeyLabel(key: string): string {
@@ -1204,6 +1205,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
           </div>
           <span className={`shrink-0 text-sm font-semibold tabular-nums text-ink-charcoal`}>
             {g.doneFrames}/{g.totalFrames} khung
+            {groupSplitText(g) && <span className="block text-right text-xs font-normal text-ink-muted">{groupSplitText(g)}</span>}
           </span>
         </div>
 
@@ -1394,6 +1396,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
             <span className="rounded-lg px-1.5 py-0.5 text-sm font-semibold tabular-nums bg-ink-well text-ink-charcoal">
               {g.doneFrames}/{g.totalFrames} khung
             </span>
+            {groupSplitText(g) && <span className="text-xs tabular-nums text-ink-muted">{groupSplitText(g)}</span>}
             {g.requests.length > 5 && (
               <button
                 type="button"
@@ -2404,7 +2407,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 <div>
                   <h3 className="text-sm font-semibold text-ink-charcoal">{sizeVariants.length ? `${step(2)}Chọn size đã chụp` : `${step(3)}Tích khung đã chụp`}</h3>
                   <p aria-live="polite" className="text-sm tabular-nums text-ink-muted">
-                    Đã chụp {shotFrames}/{needFrames} khung{realCheckedFrames < shotFrames ? `. Gộp size nên thực chụp ${realCheckedFrames} khung` : ''}
+                    Đã chụp {shotFrames}/{needFrames} khung{needFrames === modalAllItems.length && frameSplitText(modalAllItems.map((it) => it.label)) && ` (${frameSplitText(modalAllItems.map((it) => it.label))})`}{realCheckedFrames < shotFrames ? `. Gộp size nên thực chụp ${realCheckedFrames} khung` : ''}
                   </p>
                 </div>
                 {editableRequests.length > 0 && canConfirmFrames && (

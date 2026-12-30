@@ -5,7 +5,7 @@ import { TODAY } from '../data/seedData';
 import type { SupportRequest } from '../types/khungban';
 import { getVietnamNow } from '../utils/prepSchedule';
 import { groupRequestsByStyle, type StyleRequestGroup } from '../utils/scheduleGrouping';
-import { isOpenSupport, setFrameCount, setsNotInPlan, supportFrames, supportWhen } from '../utils/supportRequests';
+import { isOpenSupport, setsNotInPlan, supportFrames, supportItemText, supportWhen } from '../utils/supportRequests';
 import { dialogBtn, dialogInput } from './Dialog';
 
 /** Nhãn của đề nghị: nháy đỏ khi Phòng Bảng chưa trả lời, đứng yên khi đã nhận. */
@@ -88,7 +88,7 @@ export function SupportRequestPanel({ canAnswer, canSend, onConfirm }: {
                       <li key={n}>
                         <details>
                           <summary className="flex min-h-11 cursor-pointer items-center break-words md:min-h-7">
-                            <span className="min-w-0"><span className="underline underline-offset-2">{i.technology}, {i.frameCode || i.print}</span>{colors.length > 1 && `, màu ${i.color}`}: {i.keys.length > setFrameCount(i) ? `${i.picked.length} khung, có bản chụp thêm` : `${i.picked.length}/${i.keys.length} khung`}</span>
+                            <span className="min-w-0"><span className="underline underline-offset-2">{i.technology}, {i.frameCode || i.print}</span>{colors.length > 1 && `, màu ${i.color}`}: {supportItemText(i)}</span>
                           </summary>
                           <ul className="mb-1 space-y-0.5 pl-3 text-ink-muted">{i.picked.map((k) => <li key={k} className="break-words">{i.labels[k]}</li>)}</ul>
                         </details>

@@ -1,6 +1,6 @@
 import { FACTORY_MACHINE_GROUPS, formatVnDateShort, getMachineTechnology } from '../data/seedData';
 import type { PrepRequest, SupportItem, SupportRequest } from '../types/khungban';
-import { extractChecklistFromKhungResponse, kehoachFrameColors, khungItemChecklist, type KehoachKhungResponse, type KehoachTechnology } from '../services/kehoachApi';
+import { extractChecklistFromKhungResponse, isSpareFrame, kehoachFrameColors, khungItemChecklist, type KehoachKhungResponse, type KehoachTechnology } from '../services/kehoachApi';
 import { monthsAgoIso, styleKey } from './demandScope';
 
 export const SUPPORT_REASONS = ['Hỗ trợ sản xuất', 'Khung rách giữa ca', 'Khung hỏng / Tụt độ căng', 'Kiểm phát hiện thiếu', 'Đổi rập phút chót', 'Mẫu gấp', 'Đổi kế hoạch máy'];
@@ -60,6 +60,23 @@ export const MAX_COPIES = 20;
 const COPY_KEY = /#\d+$/;
 /** Số khung gốc của bộ, không tính bản chụp thêm. */
 export const setFrameCount = (item: SupportItem) => item.keys.filter((k) => !COPY_KEY.test(k)).length;
+
+/** Vì sao số khung đề nghị ít hơn TLKT: đủ khung chính, sản xuất không cần dự phòng. */
+export function skipsSpare(item: SupportItem): boolean {
+  const base = item.labels.slice(0, setFrameCount(item));
+  const picked = new Set(item.picked);
+  return base.some(isSpareFrame) && base.every((l, i) => picked.has(i) !== isSpareFrame(l));
+}
+
+/** Số khung cần chụp của một bộ, tách khung chính và dự phòng khi TLKT có dự phòng. */
+export function supportItemText(item: SupportItem): string {
+  const total = setFrameCount(item);
+  const copies = item.keys.length > total ? ', có bản chụp thêm' : '';
+  if (!item.labels.some(isSpareFrame)) return copies ? `${item.picked.length} khung${copies}` : `${item.picked.length}/${total} khung`;
+  const spare = item.picked.filter((i) => isSpareFrame(item.labels[i])).length;
+  const main = item.picked.length - spare;
+  return [main && `${main} khung chính`, spare && `${spare} khung dự phòng`, skipsSpare(item) && 'không chụp dự phòng'].filter(Boolean).join(', ') + `${copies} (TLKT ${total} khung)`;
+}
 
 /** Khung đã chọn kèm số lượng. Mỗi bản thêm là một khung riêng (khóa "#2", nhãn "Bản 2/3") để chụp và tích từng cái. */
 export function withCopies(set: SupportItem, qty: Record<number, number>): SupportItem {
@@ -156,7 +173,7 @@ export function supportTicket(sr: SupportRequest, item: SupportItem, id: string,
     neededTime: sr.neededTime,
     urgent: true,
     adHocReason: sr.reason,
-    note: sr.note,
+    note: [sr.note, skipsSpare(item) && `Không chụp dự phòng (TLKT ${setFrameCount(item)} khung)`].filter(Boolean).join('. ') || undefined,
     status: 'DA_XEP',
     plannedDate: day,
     plannedShift: 'CA_1',
@@ -213,6 +230,6 @@ export function supportSummary(sr: Pick<SupportRequest, 'items' | 'season'>): st
     sr.season && `mùa ${sr.season}`,
     uniq(sr.items.map((i) => i.color)).length > 0 && `màu ${uniq(sr.items.map((i) => i.color)).join(', ')}`,
     uniq(sr.items.map((i) => i.technology)).join(', '),
-    `${supportFrames(sr)} khung`,
+    `${supportFrames(sr)} khung${sr.items.length > 0 && sr.items.every(skipsSpare) ? ', không chụp dự phòng' : ''}`,
   ].filter(Boolean).join(', ');
 }

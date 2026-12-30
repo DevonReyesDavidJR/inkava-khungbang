@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { FACTORY_TECH_LABELS, formatVnDateShort, getMachineTechnologies, getMachineTechnology, TODAY } from '../data/seedData';
 import type { SupportItem } from '../types/khungban';
-import { fetchKhungByRef, formatKehoachSizeSummary, type KehoachKhungResponse } from '../services/kehoachApi';
+import { fetchKhungByRef, formatKehoachSizeSummary, frameSplitText, isSpareFrame, type KehoachKhungResponse } from '../services/kehoachApi';
 import { styleKey } from '../utils/demandScope';
 import { getVietnamNow } from '../utils/prepSchedule';
 import { isDamagedFrameText } from '../utils/screenRoomTick';
@@ -84,6 +84,7 @@ export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const [manualTech, setManualTech] = useState('');
   const [manualName, setManualName] = useState('');
   const [manualCount, setManualCount] = useState('1');
+  const [manualSpare, setManualSpare] = useState('0');
   const [manualSeason, setManualSeason] = useState('');
   const [manualColor, setManualColor] = useState('');
   const [neededDate, setNeededDate] = useState(TODAY);
@@ -139,21 +140,25 @@ export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const colorName = (c: string) => running.flatMap((a) => a.models ?? []).find((m) => styleKey(m.model) === styleKey(c) && m.name)?.name ?? undefined;
   const noFrames = Boolean(tlkt) && (seasons.length === 0 || (Boolean(season) && colors.length > 0 && sets.length === 0));
 
-  const count = Number(manualCount);
+  const mainCount = Number(manualCount);
+  const spareCount = Number(manualSpare);
+  const count = mainCount + spareCount;
   const items: SupportItem[] = !manual
     ? shownSets.map((s) => withCopies(s, picked[setId(s)] ?? {})).filter((s) => s.picked.length)
-    : manualTech && manualName.trim() && Number.isInteger(count) && count > 0 && count <= 50
+    : manualTech && manualName.trim() && [mainCount, spareCount].every((n) => Number.isInteger(n) && n >= 0) && count > 0 && count <= 50
       ? [{
           technology: manualTech, frameCode: manualName.trim(), sizes: [], color: manualColor.trim(), print: manualName.trim(),
           keys: Array.from({ length: count }, (_, i) => `TAY:${i + 1}/${count}`),
-          labels: Array.from({ length: count }, (_, i) => `${manualName.trim()}${count > 1 ? ` · Khung ${i + 1}/${count}` : ''}`),
+          labels: Array.from({ length: count }, (_, i) => i < mainCount
+            ? `${manualName.trim()}${mainCount > 1 ? ` · Khung ${i + 1}/${mainCount}` : ''}`
+            : `${manualName.trim()} · Khung dự phòng${spareCount > 1 ? ` ${i - mainCount + 1}/${spareCount}` : ''}`),
           picked: Array.from({ length: count }, (_, i) => i),
         }]
       : [];
   const draft: SupportDraft = { styleCode: code, customer, season: manual ? manualSeason.trim() : season ?? '', items, neededDate, neededTime, reason, note: note.trim() || undefined };
   const total = supportFrames(draft);
   const notInPlan = new Set(setsNotInPlan(draft, requests).map(setId));
-  const problem = code && manual && !items.length ? 'Nhập công nghệ, tên khung và số khung (1 đến 50).' : supportProblem(draft, supportRequests, getVietnamNow());
+  const problem = code && manual && !items.length ? 'Nhập công nghệ, tên khung và số khung (tổng 1 đến 50).' : supportProblem(draft, supportRequests, getVietnamNow());
 
   const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
   const dropPicks = (gone: (s: SupportItem) => boolean) => setPicked((prev) => {
@@ -290,7 +295,10 @@ export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 {shownSets.map((s) => {
                   const qty = picked[setId(s)] ?? {};
                   const on = Object.keys(qty).length;
-                  const all = on === s.keys.length;
+                  const mains = s.labels.flatMap((l, i) => (isSpareFrame(l) ? [] : [i]));
+                  const spares = s.labels.flatMap((l, i) => (isSpareFrame(l) ? [i] : []));
+                  const all = mains.every((i) => qty[i]);
+                  const split = frameSplitText(s.labels);
                   const shots = Object.values(qty).reduce((n, q) => n + q, 0);
                   const size = formatKehoachSizeSummary(undefined, s.sizes);
                   return (
@@ -301,17 +309,19 @@ export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                           className={dialogCheckbox}
                           checked={all}
                           ref={(el) => { if (el) el.indeterminate = on > 0 && !all; }}
-                          onChange={() => setFrames(s, all ? {} : Object.fromEntries(s.keys.map((_, i) => [i, qty[i] ?? 1])))}
+                          onChange={() => setFrames(s, all ? {} : { ...qty, ...Object.fromEntries(mains.map((i) => [i, qty[i] ?? 1])) })}
                         />
                         <span className="min-w-0 flex-1 break-words text-sm">
                           <span className="font-semibold text-ink-charcoal">{s.technology}, {s.frameCode || 'chưa có mã khung'}</span>
                           <span className="block text-xs text-ink-muted">{[size && `Size ${size}`, colors.length > 1 && `màu ${s.color}`, s.print].filter(Boolean).join(', ')}</span>
                         </span>
-                        <span className="shrink-0 text-xs tabular-nums text-ink-muted">{on}/{s.keys.length} khung{shots > on && `, chụp ${shots}`}</span>
+                        <span className="shrink-0 text-xs tabular-nums text-ink-muted">{on}/{s.keys.length} khung{shots > on && `, chụp ${shots}`}{split && <span className="block text-right">{split}</span>}</span>
                       </label>
                       {notInPlan.has(setId(s)) && <div className="border-b border-ink-border p-2"><NotInPlanNote>Kiểm tra lại mùa, màu, công nghệ và mã khung trước khi gửi.</NotInPlanNote></div>}
-                      {s.labels.map((label, i) => (
-                        <div key={s.keys[i]} className={`flex items-center gap-2 border-b border-ink-border pr-3.5 last:border-b-0 ${qty[i] ? 'bg-ink-well' : 'hover:bg-ink-paper'}`}>
+                      {[...mains, ...spares].map((i) => (
+                        <React.Fragment key={s.keys[i]}>
+                        {i === spares[0] && <p className="border-b border-ink-border bg-ink-paper px-3.5 py-2 text-xs text-ink-muted"><strong className="font-semibold text-ink-charcoal">Khung dự phòng</strong>, chỉ tích khi cần chụp thêm</p>}
+                        <div className={`flex items-center gap-2 border-b border-ink-border pr-3.5 last:border-b-0 ${qty[i] ? 'bg-ink-well' : 'hover:bg-ink-paper'}`}>
                           <label className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 py-1.5 pl-3.5">
                             <input
                               type="checkbox"
@@ -319,10 +329,11 @@ export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                               checked={Boolean(qty[i])}
                               onChange={() => { const { [i]: was, ...rest } = qty; setFrames(s, was ? rest : { ...qty, [i]: 1 }); }}
                             />
-                            <FrameLabel label={label} />
+                            <FrameLabel label={s.labels[i]} />
                           </label>
                           {qty[i] > 0 && <CopyStepper value={qty[i]} name={`khung ${i + 1}`} onChange={(n) => setFrames(s, { ...qty, [i]: n })} />}
                         </div>
+                        </React.Fragment>
                       ))}
                     </div>
                   );
@@ -351,9 +362,14 @@ export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
               <label className={field}>Màu (không bắt buộc)
                 <input value={manualColor} onChange={(e) => setManualColor(e.target.value)} className={`${dialogInput} mt-1.5`} />
               </label>
-              <label className={field}>Số khung
-                <input type="number" inputMode="numeric" min={1} max={50} value={manualCount} onChange={(e) => setManualCount(e.target.value)} className={`${dialogInput} mt-1.5 tabular-nums`} />
-              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className={field}>Khung chính
+                  <input type="number" inputMode="numeric" min={0} max={50} value={manualCount} onChange={(e) => setManualCount(e.target.value)} className={`${dialogInput} mt-1.5 tabular-nums`} />
+                </label>
+                <label className={field}>Khung dự phòng
+                  <input type="number" inputMode="numeric" min={0} max={50} value={manualSpare} onChange={(e) => setManualSpare(e.target.value)} className={`${dialogInput} mt-1.5 tabular-nums`} />
+                </label>
+              </div>
             </div>
             {notInPlan.size > 0 && <div className="mt-3"><NotInPlanNote>Kiểm tra lại mùa, màu, công nghệ và mã khung trước khi gửi.</NotInPlanNote></div>}
             <button type="button" onClick={() => setManual(false)} className={dialogBtn.link}>Chọn theo TLKT</button>
