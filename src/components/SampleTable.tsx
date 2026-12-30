@@ -72,7 +72,7 @@ export function SampleTable({ label, requests, groupOf, lastHead, last }: {
         <table className="w-full border-separate border-spacing-0 text-left text-xs text-ink-charcoal">
           <thead>
             <tr>
-              <th scope="col" className={`${head} left-0 z-30 pl-3 sm:pl-4`}>Ref, công nghệ</th>
+              <th scope="col" className={`${head} left-0 z-30 pl-3 min-[1340px]:pl-4`}>Ref, công nghệ</th>
               {columns.map((c) => <th key={c.head} scope="col" className={`${head} z-20 ${c.num ? 'text-right' : ''}`}>{c.head}</th>)}
               <th scope="col" className={`${head} z-30 ${edge}`}>{lastHead}</th>
             </tr>
@@ -97,7 +97,7 @@ export function SampleTable({ label, requests, groupOf, lastHead, last }: {
               {lines.map((l, i) => (
                 <tr key={i} className="bg-white">
                   {i === 0 && (
-                    <th rowSpan={lines.length} scope="rowgroup" className={`${cell} sticky left-0 z-10 bg-white pl-3 font-normal sm:pl-4`}>
+                    <th rowSpan={lines.length} scope="rowgroup" className={`${cell} sticky left-0 z-10 bg-white pl-3 font-normal min-[1340px]:pl-4`}>
                       <div className="min-w-22 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                           <span className="text-sm font-semibold leading-snug ">{soft(r.styleCode)}</span>
