@@ -1,7 +1,6 @@
 import { getMachineTechnology } from '../data/seedData';
 import type { DisposalRequest, PrepRequest } from '../types/khungban';
 import { stampIsoDate } from './demandScope';
-import { isManualSample } from './sampleRequests';
 import { normalizeStyleKey } from './screenRoomTick';
 
 export function isNoFrameCodeRequest(r: Pick<PrepRequest, 'kehoachNoFrameCode' | 'groupSize'>): boolean {
@@ -42,8 +41,8 @@ export function reopenStripped(r: PrepRequest, disposals: DisposalRequest[]): Pr
 
 /** Hai phiếu dùng chung bộ khung thật (chụp một lần là đủ cho cả hai). Size khác thì mã khung khác nên không chung. */
 export function sharesFrameSet(a: PrepRequest, b: PrepRequest): boolean {
-  // Mẫu nhập tay chưa có mã khung thật nên không đóng thay phiếu nào.
-  if (isManualSample(a) || isManualSample(b)) return false;
+  // Mẫu chưa có mã khung thật (ô đó ghi tên hình in) nên không đóng thay phiếu nào.
+  if (a.type === 'MAU' || b.type === 'MAU') return false;
   if (getMachineTechnology(a.machine) !== getMachineTechnology(b.machine)) return false;
   const noCodeA = isNoFrameCodeRequest(a);
   const noCodeB = isNoFrameCodeRequest(b);

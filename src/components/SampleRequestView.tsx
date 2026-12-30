@@ -5,7 +5,7 @@ import { FACTORY_TECH_LABELS, TODAY } from '../data/seedData';
 import { useKhungBan } from '../store/useKhungBanStore';
 import type { PrepRequest, SampleLine } from '../types/khungban';
 import { getVietnamNow } from '../utils/prepSchedule';
-import { canChangeSample, canWithdrawSample, draftFromSample, isManualSample, MAX_SAMPLE_FRAMES, sampleProblems, sampleSheetOf, type SampleDraft } from '../utils/sampleRequests';
+import { canChangeSample, canWithdrawSample, draftFromSample, isManualSample, MAX_SAMPLE_FRAMES, sampleProblems, sampleSheetOf, splitSampleLines, type SampleDraft } from '../utils/sampleRequests';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Dialog, dialogBtn, dialogCheckbox, dialogInput } from './Dialog';
 import { FeatureIcon } from './FeatureIcon';
@@ -84,7 +84,7 @@ export function SampleRequestView() {
 }
 
 const framesOf = (d: SampleDraft) => d.lines.reduce((s, l) => s + (l.frames || 0), 0);
-const savedText = (d: SampleDraft, edited: boolean) => `${edited ? 'Đã lưu' : 'Đã gửi'} ${d.styleCode.trim()}, ${framesOf(d)} khung ${d.technology}.`;
+const savedText = (d: SampleDraft, edited: boolean) => `${edited ? 'Đã lưu' : 'Đã gửi'} ${d.styleCode.trim()}, ${framesOf(d)} khung ${d.technology}${splitSampleLines(d.lines).length > 1 ? `, tách thành ${splitSampleLines(d.lines).length} mẫu theo hình in` : ''}.`;
 
 const SentNotice = ({ children }: { children: ReactNode }) => (
   <p role="status" className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2.5 text-sm font-medium text-emerald-900">
@@ -215,6 +215,7 @@ function SampleFormDialog({ editing, locked, requests, lists, onSave, onClose }:
 
         <section aria-labelledby={`${id}-khung`} className="space-y-3">
           <h3 id={`${id}-khung`} className="text-base font-semibold text-ink-charcoal">Khung cần chụp ({framesOf(d)} khung)</h3>
+          {splitSampleLines(d.lines).length > 1 && <p role="status" className="text-sm text-ink-muted">Có {splitSampleLines(d.lines).length} hình in khác nhau nên sẽ lưu thành {splitSampleLines(d.lines).length} mẫu riêng.</p>}
           {d.lines.map((l, i) => (
             <fieldset key={i} className="relative rounded-lg border border-ink-border p-3 xl:border-0 xl:p-0">
               <legend className="px-1 text-sm font-medium text-ink-muted xl:sr-only">Dòng {i + 1}</legend>

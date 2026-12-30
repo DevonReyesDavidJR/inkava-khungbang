@@ -70,7 +70,7 @@ import { shotRecordsFromRequests } from '../utils/shotStatus';
 import { isNoFrameCodeRequest, reopenStripped, sameStyleAndTech, sharesFrameSet, strippedAfterShot } from '../utils/frameSet';
 import { completeRequestByShot, confirmExtraShot as confirmExtraShotRecord, EXTRA_SHOT_CONFIRMER, type ShotNotInPlan, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, multiFrameSizes, shotEntriesFor, shotEntryFrames, tickRequestBySize, tickRequestByScreenColors, withTickNote } from '../utils/screenRoomTick';
 import { getPermissions } from '../auth/permissions';
-import { applySampleDraft, canWithdrawSample, isManualSample, sampleGroupKey, type SampleDraft } from '../utils/sampleRequests';
+import { applySampleDraft, canWithdrawSample, isManualSample, sampleDetail, sampleGroupKey, sampleSheetOf, splitSample, splitSampleLines, type SampleDraft } from '../utils/sampleRequests';
 import { offPlanNoteProblem, saveOffPlanNotes } from '../utils/offPlanNotes';
 import { pruneSupportRequests, resolveSupport, reviveDeclined, supportDone, supportFrames, supportProblem, supportSummary, supportTicket, type SupportDraft } from '../utils/supportRequests';
 import { errorReportProblem, errorReportText, pruneErrorReports, setErrorReportResolved, type ErrorReportDraft } from '../utils/errorReports';
@@ -437,26 +437,11 @@ function stableHash(text: string): string {
   return h.toString(36).toUpperCase();
 }
 
-function getNewSampleRows(requests: PrepRequest[], rows: SampleExcelRow[], format: SampleParseMeta['format']) {
-  if (format !== 'INKAVA_MAU') return rows;
-
-  // Match the groups produced by the PTM workbook, even if a local request already has a schedule.
-  const groupKey = sampleGroupKey;
-  const known = new Set(requests
-    .filter((request) => request.type === 'MAU' && !request.orderCancelled)
-    .flatMap((request) => [groupKey(request.styleCode, request.customer, request.neededDate, request.machine), request.sampleFileKey ?? '']));
-  return rows.filter((row) => {
-    const key = groupKey(row.maMau, row.khachHang, row.ngayCanMau, row.congNghe || 'Bàn mẫu');
-    if (known.has(key)) return false;
-    known.add(key);
-    return true;
-  });
-}
-
 /**
  * Nạp dòng file mẫu: nhóm mới thì tạo phiếu; nhóm đã có (file Phòng Mẫu) thì cập nhật số khung và khung đã hoàn thành.
  * Khung file ghi "đã hoàn thành" (X) tính là đã xong. Khung Phòng Bảng đã duyệt tay giữ nguyên (khớp theo nhãn khung).
  * Phiếu đã sửa duyệt tay (screenTickManual) thì không tự tích theo file nữa.
+ * Mỗi hình in một phiếu: phiếu cũ gộp nhiều hình in thì tách ra, khung đã tích đi theo; phiếu Phòng Mẫu nhập hoặc sửa tay giữ nguyên.
  */
 export function applySampleRows(
   prev: KhungBanState,
@@ -466,25 +451,83 @@ export function applySampleRows(
   stamp: string
 ): { requests: PrepRequest[]; added: PrepRequest[]; updated: number } {
   const rows = allRows.filter((row) => !row.detailOnly);
-  const keyOf = (row: SampleExcelRow) => sampleGroupKey(row.maMau, row.khachHang, row.ngayCanMau, row.congNghe || 'Bàn mẫu');
-  const history = new Map(allRows.filter((row) => row.detailOnly).map((row) => [keyOf(row), row]));
-  const newRows = getNewSampleRows(prev.requests, rows, format);
+  const baseOf = (row: SampleExcelRow) => sampleGroupKey(row.maMau, row.khachHang, row.ngayCanMau, row.congNghe || 'Bàn mẫu');
+  const keyOf = (row: SampleExcelRow) => sampleGroupKey(row.maMau, row.khachHang, row.ngayCanMau, row.congNghe || 'Bàn mẫu', row.sampleSheet?.lines[0]?.detail ?? '');
+  const reqBase = (r: PrepRequest) => sampleGroupKey(r.styleCode, r.customer, r.neededDate, r.machine);
+  const reqKey = (r: PrepRequest, detail = sampleDetail(r)) => sampleGroupKey(r.styleCode, r.customer, r.neededDate, r.machine, detail);
+  const isFileSample = (r: PrepRequest) => r.type === 'MAU' && !r.orderCancelled && !isManualSample(r);
+  // Tra theo khóa một hình in, hoặc khóa chung của ref (mọi hình in).
+  const indexRows = (list: SampleExcelRow[]) => {
+    const map = new Map<string, SampleExcelRow[]>();
+    for (const row of list) for (const key of [baseOf(row), keyOf(row)]) map.set(key, [...(map.get(key) ?? []), row]);
+    return map;
+  };
+  const history = indexRows(allRows.filter((row) => row.detailOnly));
+  const fileRows = indexRows(format === 'INKAVA_MAU' ? rows : []);
   const importId = Date.now().toString(36);
   const layersOf = (row: SampleExcelRow) => (row.frameDetails && row.frameDetails.length > 0 ? row.frameDetails : [`${row.soMau} màu theo file mẫu`]);
   const fileDone = (row: SampleExcelRow) => Array.from(new Set(row.doneFrameIndices ?? [])).filter((i) => i >= 0 && i < row.soMau).sort((a, b) => a - b);
   const doneBy = 'Phòng Mẫu (đã hoàn thành trong file)';
   // Khung file ghi đã hoàn thành: lấy ngày cần làm ngày xong nếu đã qua (không hiện nhầm vào "Đã chụp hôm nay").
-  const doneStamp = (row: SampleExcelRow) =>
-    /^\d{4}-\d{2}-\d{2}$/.test(row.ngayCanMau) && row.ngayCanMau < getVietnamDate()
-      ? formatVnDateFull(row.ngayCanMau)
-      : stamp;
+  const doneStampOf = (day: string) => (/^\d{4}-\d{2}-\d{2}$/.test(day) && day < getVietnamDate() ? formatVnDateFull(day) : stamp);
+  const doneStamp = (row: SampleExcelRow) => doneStampOf(row.ngayCanMau);
+
+  let updated = 0;
+  const seenIds = new Set(prev.requests.map((r) => r.id));
+  const held = new Set(prev.requests.filter((r) => r.type === 'MAU' && !r.orderCancelled).map((r) => reqKey(r)));
+  const current = prev.requests.flatMap((req) => {
+    const own = isFileSample(req) && !req.sampleFileKey ? fileRows.get(reqBase(req)) : undefined;
+    if (!own) return [req];
+    // Phiếu nạp trước khi lưu từng dòng: khung khớp đúng file thì lấy hình in của từng dòng theo file.
+    const matches = !req.sampleSheet && JSON.stringify(own.flatMap(layersOf)) === JSON.stringify(req.selectedLayers);
+    const parts = splitSample(req, matches ? own.flatMap((row) => row.sampleSheet?.lines ?? []) : sampleSheetOf(req).lines);
+    if (parts.length < 2) return [req];
+    updated += 1;
+    const ids = parts.map((part) => `MAU-AUTO-${stableHash(reqKey(part))}`);
+    const keep = Math.max(0, ids.indexOf(req.id));
+    return parts.flatMap((part, i) => {
+      if (i !== keep && (seenIds.has(ids[i]) || held.has(reqKey(part)))) return [];
+      seenIds.add(ids[i]);
+      const row = fileRows.get(reqKey(part))?.[0];
+      const byFile = !row || fileDone(row).length >= row.soMau;
+      return [{
+        ...part,
+        id: i === keep ? req.id : ids[i],
+        ...(row && { neededTime: row.khungGio, urgent: row.mucUuTien === 'CAO', note: row.note || part.note }),
+        ...(part.status !== 'DA_XONG' ? { completedAt: undefined, completedBy: undefined } : req.status !== 'DA_XONG' && {
+          completedAt: (!byFile && req.partialUpdatedAt) || doneStampOf(req.neededDate),
+          completedBy: byFile ? doneBy : req.partialUpdatedBy ?? 'Phòng Bảng',
+        }),
+      }];
+    });
+  });
+
+  // Dòng file đã có phiếu. Phiếu sửa tay lúc còn gộp giữ khóa chung của ref, nên nhận hết các hình in.
+  const wholeRef = (r: PrepRequest) => r.sampleFileKey?.split('","').length === 4;
+  const known = new Set(current.filter((r) => r.type === 'MAU' && !r.orderCancelled).flatMap((r) => {
+    const details = splitSampleLines(sampleSheetOf(r).lines).map((g) => g[0].detail);
+    const whole = wholeRef(r) || (isManualSample(r) && details.includes(''));
+    return [r.sampleFileKey ?? '', ...details.map((detail) => reqKey(r, detail)), ...(whole ? [reqBase(r)] : [])];
+  }));
+  let newRows = format === 'INKAVA_MAU' ? rows.filter((row) => !known.has(keyOf(row)) && !known.has(baseOf(row))) : rows;
+  // File sửa chữ ở ô chi tiết: đúng một phiếu mất dòng và một dòng chưa có phiếu thì là cùng một mẫu.
+  // Phiếu đã chụp mà khung khác thì coi là hình in khác, không chuyển dấu tích sang.
+  const renamed = new Map<string, SampleExcelRow>();
+  for (const row of format === 'INKAVA_MAU' ? newRows : []) {
+    if (newRows.filter((q) => baseOf(q) === baseOf(row)).length > 1) continue;
+    const lost = current.filter((r) => isFileSample(r) && !r.sampleFileKey && reqBase(r) === baseOf(row) && !fileRows.has(reqKey(r)) && !history.has(reqKey(r)));
+    if (lost.length !== 1 || ((lost[0].status === 'DA_XONG' || lost[0].completedFrameIndices?.length) && JSON.stringify(lost[0].selectedLayers) !== JSON.stringify(layersOf(row)))) continue;
+    renamed.set(lost[0].id, row);
+  }
+  const renamedRows = new Set(renamed.values());
+  newRows = newRows.filter((row) => !renamedRows.has(row));
 
   const builtReqs: PrepRequest[] = newRows.map((row, i) => {
     const done = fileDone(row);
     const allDone = done.length >= row.soMau;
     return {
       id: auto
-        ? `MAU-AUTO-${stableHash(JSON.stringify([row.maMau, row.khachHang, row.ngayCanMau, row.congNghe || 'Bàn mẫu'].map((v) => String(v).trim().toUpperCase())))}`
+        ? `MAU-AUTO-${stableHash(keyOf(row))}`
         : `MAU-${importId}-${i + 1}`,
       styleCode: row.maMau,
       poNumber: `MẪU-${row.khachHang.slice(0, 3).toUpperCase()}`,
@@ -513,35 +556,25 @@ export function applySampleRows(
     };
   });
   // Tự nạp: id theo nội dung, nên bỏ dòng đã có (kể cả do máy khác nạp) và dòng lặp ngay trong file.
-  const seenIds = new Set(prev.requests.map((r) => r.id));
   const added = auto ? builtReqs.filter((r) => !seenIds.has(r.id) && seenIds.add(r.id)) : builtReqs;
 
   // Nhóm đã có: cập nhật theo file (chỉ định dạng file Phòng Mẫu).
-  let updated = 0;
-  const newKeys = new Set(newRows.map((row) => sampleGroupKey(row.maMau, row.khachHang, row.ngayCanMau, row.congNghe || 'Bàn mẫu')));
-  const byKey = new Map<string, SampleExcelRow>();
-  if (format === 'INKAVA_MAU') {
-    for (const row of rows) {
-      const k = sampleGroupKey(row.maMau, row.khachHang, row.ngayCanMau, row.congNghe || 'Bàn mẫu');
-      if (!newKeys.has(k) && !byKey.has(k)) byKey.set(k, row);
-    }
-  }
-  const requests = prev.requests.map((req) => {
-    if (req.type !== 'MAU' || req.orderCancelled || isManualSample(req)) return req;
-    const key = sampleGroupKey(req.styleCode, req.customer, req.neededDate, req.machine);
+  const requests = current.map((req) => {
+    if (!isFileSample(req)) return req;
     if (req.sampleFileKey) {
       // Phòng Mẫu đã sửa trên app: giữ bản sửa, chỉ nhận khi file ghi đã hoàn thành hết.
-      const src = byKey.get(req.sampleFileKey) ?? byKey.get(key);
-      if (!src || req.status === 'DA_XONG' || req.screenTickManual || fileDone(src).length < src.soMau) return req;
+      const src = fileRows.get(req.sampleFileKey) ?? fileRows.get(wholeRef(req) ? reqBase(req) : reqKey(req));
+      if (!src || req.status === 'DA_XONG' || req.screenTickManual || src.some((row) => fileDone(row).length < row.soMau)) return req;
       updated += 1;
-      return { ...req, status: 'DA_XONG' as const, completedFrameIndices: req.selectedLayers.map((_, i) => i), completedAt: doneStamp(src), completedBy: doneBy };
+      return { ...req, status: 'DA_XONG' as const, completedFrameIndices: req.selectedLayers.map((_, i) => i), completedAt: doneStamp(src[0]), completedBy: doneBy };
     }
-    const row = byKey.get(key);
+    const row = fileRows.get(reqKey(req))?.[0] ?? renamed.get(req.id);
     if (!row) {
-      const past = req.sampleSheet ? undefined : history.get(key);
-      if (!past || JSON.stringify(past.frameDetails) !== JSON.stringify(req.selectedLayers)) return req;
+      const past = req.sampleSheet ? undefined : [history.get(reqKey(req)), history.get(reqBase(req))]
+        .find((list) => list && JSON.stringify(list.flatMap((h) => h.frameDetails ?? [])) === JSON.stringify(req.selectedLayers));
+      if (!past?.[0].sampleSheet) return req;
       updated += 1;
-      return { ...req, sampleSheet: past.sampleSheet };
+      return { ...req, sampleSheet: { ...past[0].sampleSheet, lines: past.flatMap((h) => h.sampleSheet?.lines ?? []) } };
     }
     const layers = layersOf(row);
     // Khung đã tích trước đó (tay hoặc file) giữ lại theo nhãn.
@@ -562,6 +595,8 @@ export function applySampleRows(
     updated += 1;
     return {
       ...req,
+      artworkCode: row.hinhIn,
+      groupSize: row.groupSize,
       selectedLayers: layers,
       framesCount: row.soMau,
       sampleSheet: row.sampleSheet,
@@ -1926,15 +1961,17 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setState((prev) => {
       if (prev.currentRole !== 'SAMPLE_TEAM') return prev;
       const by = actorLabel(prev.currentRole);
-      const id = editingId ?? newRecordId('MAU-TAY');
+      const id = newRecordId('MAU-TAY');
       const requests = applySampleDraft(prev.requests, draft, { id, by, at: nowFullStr(), requester: currentUser?.displayName ?? by }, getVietnamNow(), editingId);
-      const saved = requests?.find((r) => r.id === id);
-      if (!requests || !saved) return prev;
+      // Nhiều hình in thì thành nhiều phiếu, báo chung một tin.
+      const sent = requests?.filter((r) => !prev.requests.includes(r)) ?? [];
+      if (!requests || !sent.length) return prev;
+      const saved = { ...sent[0], framesCount: sent.reduce((s, r) => s + r.framesCount, 0) };
       const action = editingId ? 'Sửa đề nghị mẫu' : 'Đề nghị mẫu mới';
       return {
         ...prev,
         requests,
-        ...pushLogAndNotif(prev, { action, entity: `${id} / ${saved.styleCode}`, detail: sampleText(saved) },
+        ...pushLogAndNotif(prev, { action, entity: `${sent.map((r) => r.id).join(', ')} / ${saved.styleCode}`, detail: sampleText(saved) },
           sampleNotif(saved, editingId ? 'Phòng Mẫu sửa đề nghị' : 'Đề nghị mẫu mới', by, saved.urgent)),
       };
     });

@@ -4,8 +4,8 @@ import { getAuthToken, isServerApiMode, serverApiRequest } from '../services/ser
 import { useKhungBan } from '../store/useKhungBanStore';
 import { parseSampleExcelFile } from '../utils/excelUtils';
 
-// v3: nạp lại một lần để phiếu cũ có đủ các cột của sheet Mẫu.
-const MARKER_KEY = 'ink_sample_file_synced_at_v3';
+// v4: nạp lại một lần để tách phiếu cũ gộp nhiều hình in.
+const MARKER_KEY = 'ink_sample_file_synced_at_v4';
 const POLL_MS = 60_000;
 
 /**
