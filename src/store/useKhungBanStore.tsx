@@ -68,7 +68,7 @@ import {
 import { refKey as screenRefKey } from '../utils/screenRoomStatus';
 import { shotRecordsFromRequests } from '../utils/shotStatus';
 import { isNoFrameCodeRequest, sameStyleAndTech, sharesFrameSet } from '../utils/frameSet';
-import { completeRequestByShot, confirmExtraShot as confirmExtraShotRecord, EXTRA_SHOT_CONFIRMER, type ShotNotInPlan, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, multiFrameKeys, normalizeStyleKey, tickRequestByScreenColors } from '../utils/screenRoomTick';
+import { completeRequestByShot, confirmExtraShot as confirmExtraShotRecord, EXTRA_SHOT_CONFIRMER, type ShotNotInPlan, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, multiFrameSizes, tickRequestBySize, normalizeStyleKey, tickRequestByScreenColors } from '../utils/screenRoomTick';
 import { getPermissions } from '../auth/permissions';
 import { applySampleDraft, canWithdrawSample, isManualSample, sampleGroupKey, type SampleDraft } from '../utils/sampleRequests';
 import { offPlanNoteProblem, saveOffPlanNotes } from '../utils/offPlanNotes';
@@ -2230,8 +2230,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       rowsByRef.set(k, [...(rowsByRef.get(k) ?? []), row]);
     }
 
-    const tickByColor = (req: PrepRequest) => {
-      const res = tickRequestByScreenColors(req, rowsByRef, cutoffIso, completedAtTs);
+    const tickByFile = (req: PrepRequest, sizes: string[] | null) => {
+      const res = sizes ? tickRequestBySize(req, sizes, rowsByRef, cutoffIso, completedAtTs) : tickRequestByScreenColors(req, rowsByRef, cutoffIso, completedAtTs);
       if (!res || !res.changed || res.req.status === 'DA_XONG') return res;
       const live = kehoachAssignments.filter((a) => a.requestId === res.req.id);
       return live.length ? { ...res, req: placeByPendingColor(res.req, live) } : res;
@@ -2240,21 +2240,28 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     // Pure: returns the updated requests and how many were completed, so the count never depends on setState timing.
     const applyMatches = (source: PrepRequest[]) => {
       let count = 0;
-      const needsAppTick = multiFrameKeys(source);
+      let noted = false;
+      const sizesOf = multiFrameSizes(source);
       const next = source.map((req) => {
         if (req.status === 'DA_XONG' || req.orderCancelled || isDamagedOrReplacementRequest(req)) return req;
-        if (req.screenTickManual || needsAppTick(req)) return req;
-        const byColor = tickByColor(req);
-        if (byColor) {
-          if (byColor.changed) count += 1;
-          return byColor.req;
+        if (req.screenTickManual) return req;
+        const sizes = sizesOf(req);
+        if (!sizes && req.screenTickNote) {
+          noted = true;
+          req = { ...req, screenTickNote: undefined };
+        }
+        const ticked = tickByFile(req, sizes);
+        if (ticked) {
+          if (ticked.changed) count += 1;
+          else if (ticked.req !== req) noted = true;
+          return ticked.req;
         }
         const shot = completeRequestByShot(req, shotEntries, cutoffIso, completedAtTs);
         if (!shot) return req;
         count += 1;
         return shot;
       });
-      return { next, count };
+      return { next, count, noted };
     };
 
     // Khung mới chụp (tích xanh trong Phòng Bảng) thì tự xác nhận đã kiểm. Cùng mã hàng, cùng công nghệ,
@@ -2301,14 +2308,15 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
 
     const baseState = stateRef.current ?? state;
-    const matchedCount = applyMatches(baseState.requests).count;
+    const { count: matchedCount, noted: notesChanged } = applyMatches(baseState.requests);
     const checkedPreview = applyDemandChecks(baseState.demands).count;
-    if (matchedCount === 0 && checkedPreview === 0) return 0;
+    if (matchedCount === 0 && checkedPreview === 0 && !notesChanged) return 0;
 
     setState((prev) => {
-      const { next: requests, count } = applyMatches(prev.requests);
+      const { next: requests, count, noted } = applyMatches(prev.requests);
       const { next: demands, count: checked } = applyDemandChecks(prev.demands);
-      if (count === 0 && checked === 0) return prev;
+      // Chỉ đổi lý do chưa tự tích: lưu, không ghi nhật ký.
+      if (count === 0 && checked === 0) return noted ? { ...prev, requests } : prev;
       // Kho chứa khung chỉ ghi "đã chụp" từ phiếu vừa tích xong, không từ dòng xanh của file.
       const wasDone = new Set(prev.requests.filter((r) => r.status === 'DA_XONG').map((r) => r.id));
       const shotAdds = shotRecordsFromRequests(requests.filter((r) => !wasDone.has(r.id)), nowFullStr(), 'Phòng Bảng (tích xanh, tự xác nhận)');

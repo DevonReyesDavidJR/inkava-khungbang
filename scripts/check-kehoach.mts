@@ -865,7 +865,7 @@ const item = (o: Record<string, unknown>) => ({
   }
 }
 
-// Mã hàng có nhiều mã khung: file Phòng Bảng không tự tích, phải tích size trên app. Một mã khung thì vẫn tự tích.
+// Mã hàng có nhiều mã khung: dòng xanh chỉ tích đúng size nó ghi rõ, không rõ thì tích trên app. Một mã khung thì vẫn tự tích.
 {
   const tick = await import('../src/utils/screenRoomTick');
   const { TODAY, addIsoDays } = await import('../src/data/seedData');
@@ -883,21 +883,41 @@ const item = (o: Record<string, unknown>) => ({
     return progress.filter((r) => r.status === 'DA_XONG' || r.completedFrameIndices?.length).length;
   };
   for (const color of ['Black', '']) {
-    for (const groupSize of ['S + L', 'S-2XL', '']) assert.equal(done(['S', 'M', 'L', 'XL', '2XL'], groupSize, color), 0);
+    for (const [groupSize, count] of [['S + L', 2], ['S-2XL', 0], ['', 0]] as const) assert.equal(done(['S', 'M', 'L', 'XL', '2XL'], groupSize, color), count, groupSize);
     assert.equal(done(['S'], '', color), 1);
   }
   // Còn một phiếu mở, các size kia đã xong: vẫn là mã nhiều mã khung.
-  const isMulti = tick.multiFrameKeys([
+  const isMulti = tick.multiFrameSizes([
     { styleCode: 'VTS001', machine: 'MTĐ (MTD5)', groupSize: '710M_G2_SIZE S', status: 'DA_XONG' },
     { styleCode: 'VTS001', machine: 'MTĐ (MTD3)', groupSize: '710M_G2_SIZE M', status: 'DA_XEP' },
     { styleCode: 'TS201', machine: 'MTĐ', groupSize: '79M_G2_SIZE S', status: 'DA_XEP' },
   ] as any);
-  assert.equal(isMulti({ styleCode: 'VTS001', machine: 'MTĐ' } as any), true);
-  assert.equal(isMulti({ styleCode: 'TS201', machine: 'MTĐ' } as any), false);
+  assert.equal(isMulti({ styleCode: 'VTS001', machine: 'MTĐ' } as any)?.join(), 'S,M');
+  assert.equal(isMulti({ styleCode: 'TS201', machine: 'MTĐ' } as any), null);
   // Mã khung của đợt đã xong từ lâu không tính.
   const old = { styleCode: 'TS201', machine: 'MTĐ', groupSize: '72M_G2_SIZE S', status: 'DA_XONG', neededDate: addIsoDays(TODAY, -60) };
   const now = { ...old, groupSize: '79M_G2_SIZE S', status: 'DA_XEP', neededDate: TODAY };
-  assert.equal(tick.multiFrameKeys([old, now] as any)(now as any), false);
+  assert.equal(tick.multiFrameSizes([old, now] as any)(now as any), null);
+
+  // Mã 8129: 8-10A đủ khung thì tự xong; 2-3A hai màu mà file chỉ 19 khung, không ghi màu: tích tay kèm lý do; 4-7A chưa xanh.
+  const tags = ['2-3A', '4-7A', '8-10A'];
+  const ticket = (size: string, colors: string[], o = {}) => ({ id: size, styleCode: 'LCB-TE8129', customer: 'LACOSTE · X', machine: 'Oval (OV18M)', groupSize: `314OV_G2_SIZE ${size}`, neededDate: TODAY, status: 'CHO_XEP',
+    framesCount: colors.length * 17, selectedLayers: colors.flatMap((c) => Array.from({ length: 17 }, (_, i) => `Màu ${c} · Cá sấu #${i + 1}`)), ...o }) as any;
+  const line = (groupSize: string, o = {}) => ({ sheet: 'NANG-LUC-CHUP-BANG', ref: '8129', customer: '', technology: 'OVAL', color: '', groupSize, frames: '19', date: TODAY, shotCompleted: true, ...o }) as any;
+  const run = (req: any, lines: any[], sizes = tags) => {
+    const { req: r } = tick.tickRequestBySize(req, sizes, new Map([['8129', lines]]), addIsoDays(TODAY, -60), 'x');
+    return [r.status, r.completedFrameIndices?.length ?? 0, r.screenTickNote];
+  };
+  const sheet = [line('8-10A RIÊNG'), line('2-3A CHUNG BẢNG 7947'), line('4-7A', { shotCompleted: false }), line('SIZE 4-7A', { note: 'HỖ TRỢ' })];
+  assert.deepEqual(run(ticket('8-10A', ['S3C']), sheet), ['DA_XONG', 17, undefined]);
+  assert.deepEqual(run(ticket('4-7A', ['S3C', 'UGW']), sheet), ['CHO_XEP', 0, undefined]);
+  assert.deepEqual(run(ticket('2-3A', ['S3C', 'UGW']), sheet), ['CHO_XEP', 0, 'Phòng Bảng đã tô xanh size 2-3A 19 khung, không ghi màu; kế hoạch cần 34 khung cho 2 màu']);
+  // Dòng ghi màu nào thì chỉ tích màu đó; dòng cùng size chưa xanh, dòng quá 30 ngày, size có hai mã khung, chưa có số khung: không tích.
+  assert.deepEqual(run(ticket('2-3A', ['S3C', 'UGW']), [line('2-3A', { color: 'UGW' })]).slice(0, 2), ['CHO_XEP', 17]);
+  assert.equal(run(ticket('8-10A', ['S3C']), [line('8-10A'), line('8-10A', { shotCompleted: false, date: '' })])[1], 0);
+  assert.deepEqual(run(ticket('8-10A', ['S3C']), [line('8-10A', { date: addIsoDays(TODAY, -31) })]), ['CHO_XEP', 0, undefined]);
+  assert.equal(run(ticket('8-10A', ['S3C']), sheet, [...tags, '8-10A'])[1], 0);
+  assert.equal(run(ticket('8-10A', ['S3C'], { frameApprovalKeys: ['KCC-FALLBACK:1'] }), sheet)[1], 0);
 }
 
 // Ô tích theo size: đủ, một phần, chưa có.

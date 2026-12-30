@@ -165,6 +165,8 @@ export interface PrepRequest {
   kehoachColorDays?: Record<string, string>;
   /** Phòng Bảng đã sửa duyệt tay: không tự tích theo file Phòng Bảng nữa. */
   screenTickManual?: boolean;
+  /** File Phòng Bảng có dòng xanh nhưng chưa đủ rõ để tự tích: lý do, để Phòng Bảng tích tay. */
+  screenTickNote?: string;
   extraShotFrames?: ExtraShotFrame[]; // Mã khung Phòng Bảng chụp ngoài kế hoạch
   droppedShotKeys?: string[];        // Khóa khung đã chụp mà Kế hoạch đã bỏ khỏi phiếu
   /** Người và lúc bỏ tích khung đã duyệt (khung bỏ tích tính lại là chưa chụp). */

@@ -382,6 +382,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     return null;
   };
 
+  /** Phòng Bảng đã tô xanh nhưng app chưa tự tích được: nói rõ vì sao, để tích tay. */
+  const renderTickNotes = (group: StyleRequestGroup) => {
+    const notes = [...new Set(group.requests.flatMap((r) => (r.status !== 'DA_XONG' && !r.screenTickManual && r.screenTickNote ? [r.screenTickNote] : [])))];
+    return notes.map((note) => <p key={note} className="mt-0.5 break-words text-xs text-amber-900">{note}. Cần tích tay.</p>);
+  };
+
   /** Phiếu có khung bị bỏ tích sau khi đã duyệt: khung đó tính lại là chưa chụp. */
   const renderEditedBadge = (group: StyleRequestGroup) => {
     const edited = group.requests.filter((r) => r.screenEditedAt);
@@ -1210,6 +1216,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         </div>
         {renderColors(g)}
         {renderConfirmationMeta(g)}
+        {renderTickNotes(g)}
 
         <div className="flex flex-wrap gap-1">
           {g.sizeVariants.length > 1 ? (
@@ -1379,6 +1386,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
           </div>
           {renderColors(g)}
           {renderConfirmationMeta(g)}
+          {renderTickNotes(g)}
         </td>
         <td className="px-3 py-2.5 align-middle">
           <div className="flex flex-wrap items-center gap-1.5 mb-1">
