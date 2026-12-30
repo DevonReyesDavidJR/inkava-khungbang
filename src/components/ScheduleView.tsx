@@ -124,6 +124,8 @@ interface ScheduleViewProps {
   onOpenAdHoc?: () => void;
 }
 
+const PAUSE_REASONS = ['Chèn đơn gấp', 'Chờ khung nhôm', 'Chờ bản in'];
+
 export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const {
     currentRole,
@@ -632,7 +634,6 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const fullSizeIds = new Set(fullSizeRequests.map((req) => req.id));
   const fullSizeTags = sizeVariants.filter((v) => v.requests.some((req) => fullSizeIds.has(req.id))).map((v) => v.sizeTag);
   const openSizeTags = sizeVariants.filter((v) => v.requests.some((req) => req.status !== 'DA_XONG' && !fullSizeIds.has(req.id))).map((v) => v.sizeTag);
-  const fullSizeFrames = new Set(fullSizeRequests.flatMap((req) => actualSourceItems(req).map((it) => it.key))).size;
   const canFinish = editableRequests.length > 0 && (allFramesChecked || canConfirmSizes);
   // Gộp khung: chỉ khi các size sắp xác nhận đều đủ khung. App không tự đoán, Phòng Bảng tự tích.
   const fullSizeCodes = sizeVariants.filter((v) => v.requests.some((req) => fullSizeIds.has(req.id))).map((v) => v.frameCode);
@@ -647,8 +648,6 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const twinColors = [...new Set(suggestedTwins.flatMap(({ req, groups }) => groups.flat().map((i) => kehoachFrameColors(req.selectedLayers[i])!.join(', '))))];
   const activeTwins = sharedColors.length > 1 ? twinGroups(sharedColors) : [];
   const chosenColors = activeTwins.some((t) => t.groups.length) ? sharedColors : undefined;
-  const savedBy = (twins: typeof suggestedTwins, onlyTicked = false) => twins.reduce((n, { req, groups }) =>
-    n + twinSavings(groups, (i) => !onlyTicked || Boolean(checkedFrames[`${req.id}::${i}`])), 0);
   const twinKeys = new Map<string, string[]>(activeTwins.flatMap(({ req, groups }) => groups.flatMap((g) => g.map((i) => [`${req.id}::${i}`, g.map((x) => `${req.id}::${x}`)] as const))));
   const withTwins = (keys: string[]): string[] => [...new Set(keys.flatMap((k) => twinKeys.get(k) ?? [k]))];
   /** Đổi màu dùng chung: khung trùng của màu vừa thêm được tích theo; màu vừa bỏ thì gỡ dấu tích theo, trừ khung đã lưu là chụp riêng. */
@@ -666,11 +665,27 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     setCheckedFrames(next);
     setSharedColors(colors);
   };
-  const realCheckedFrames = !sizeVariants.length ? checkedCount - savedBy(activeTwins, true) : realFrameCount(
-    Object.fromEntries(sizeVariants.map((v) => [v.frameCode, modalAllItems.filter((it) => it.frameCode === v.frameCode && checkedFrames[it.key]).length -
-      savedBy(activeTwins.filter((t) => t.req.groupSize.trim() === v.frameCode), true)])),
+  /** Đếm khung phải chụp: các khung dùng chung tính một lần. */
+  const countFrames = (keys: string[]) => new Set(keys.map((k) => twinKeys.get(k)?.[0] ?? k)).size;
+  const keysOf = (items: ModalFrameItem[], onlyTicked = false) => items.filter((it) => !onlyTicked || checkedFrames[it.key]).map((it) => it.key);
+  const needFrames = countFrames(keysOf(modalAllItems));
+  const shotFrames = countFrames(keysOf(modalAllItems, true));
+  const actualFrames = countFrames(editableRequests.flatMap((req) => keysOf(actualSourceItems(req), true)));
+  const fullSizeFrames = countFrames(fullSizeRequests.flatMap((req) => keysOf(actualSourceItems(req))));
+  const suggestedNeed = totalConfirmFrames - suggestedTwins.reduce((n, t) => n + twinSavings(t.groups), 0);
+  // Gộp size chụp chung một bộ thì số khung thực chụp còn ít hơn nữa.
+  const realCheckedFrames = !sizeVariants.length ? shotFrames : realFrameCount(
+    Object.fromEntries(sizeVariants.map((v) => [v.frameCode, countFrames(keysOf(modalAllItems.filter((it) => it.frameCode === v.frameCode), true))])),
     mergeSizes ? [...confirmedSets, fullSizeCodes] : confirmedSets
   );
+  /** Khung chung: ghi rõ màu nào chụp, màu nào dùng lại. */
+  const twinNote = (item: ModalFrameItem) => {
+    const twins = twinKeys.get(item.key);
+    if (!twins) return undefined;
+    const layers = scopedConfirmRequests.find((r) => r.id === item.reqId)?.selectedLayers ?? [];
+    const colorOf = (key: string) => kehoachFrameColors(layers[Number(key.slice(item.reqId.length + 2))] ?? '')?.join(', ') ?? '';
+    return twins[0] === item.key ? `Dùng chung cho màu ${sizeNames(twins.slice(1).map(colorOf))}` : `Dùng khung của màu ${colorOf(twins[0])}`;
+  };
   const sizeNames = (tags: string[]) => tags.length < 2 ? tags.join('') : `${tags.slice(0, -1).join(', ')} và ${tags[tags.length - 1]}`;
 
   // Tích hoặc bỏ tích hết khung của một size. Phiếu đã xong không đổi ở đây, muốn sửa thì bỏ tích từng khung.
@@ -726,11 +741,11 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         savePartialProgress(req.id, checkedIdx, partialNote, getFrameApprovalVersion(req), chosenColors);
       }
     }
-    const remaining = Math.max(0, totalConfirmFrames - checkedCount);
+    const remaining = Math.max(0, needFrames - shotFrames);
     const missing = missingChecklists.length ? ` ${missingChecklists.length} bộ khung chưa có danh sách chi tiết.` : '';
     setAlertMsg({
       type: 'warning',
-      text: `Xác nhận tạm ${confirmingGroup.sharedFrameCode || confirmingGroup.styleCode}: đã duyệt ${checkedCount}/${totalConfirmFrames} khung${completedReqs > 0 ? ` (${completedReqs} bộ rập xong)` : ''}. Còn ${remaining} khung trong danh sách.${missing}${partialNote.trim() ? ` Lý do: ${partialNote.trim()}.` : ''}`,
+      text: `Xác nhận tạm ${confirmingGroup.sharedFrameCode || confirmingGroup.styleCode}: đã duyệt ${shotFrames}/${needFrames} khung${completedReqs > 0 ? ` (${completedReqs} bộ rập xong)` : ''}. Còn ${remaining} khung trong danh sách.${missing}${partialNote.trim() ? ` Lý do: ${partialNote.trim()}.` : ''}`,
     });
     closeApproval();
   };
@@ -776,7 +791,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       : `mã ${confirmingGroup.styleCode}`;
     setAlertMsg({
       type: skipped > 0 ? 'warning' : 'success',
-      text: `Đã xác nhận hoàn tất thực tế ${actualCheckedCount} khung cho ${label} (API ghi ${totalConfirmFrames} khung).` +
+      text: `Đã xác nhận hoàn tất thực tế ${actualFrames} khung cho ${label} (cần ${needFrames} khung).` +
         (skipped > 0 ? ` ${skipped} phiếu chưa tích khung nào nên vẫn để mở.` : ''),
     });
     closeApproval();
@@ -794,7 +809,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     setAlertMsg({
       type: 'success',
       text: allFramesChecked
-        ? `Đã xác nhận hoàn tất đủ ${totalConfirmFrames}/${totalConfirmFrames} khung cho ${label}.${mergedNote}`
+        ? `Đã xác nhận hoàn tất đủ ${needFrames}/${needFrames} khung cho ${label}.${mergedNote}`
         : `Đã xác nhận size ${fullSizeTags.join(', ')} (${fullSizeFrames} khung) cho ${label}. Còn size ${openSizeTags.join(', ')} chưa xong.${mergedNote}`,
     });
     closeApproval();
@@ -2144,6 +2159,10 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       {confirmingGroup && (() => {
         const group = confirmingGroup;
         const allDone = editableRequests.length === 0 && editedDoneRequests.length === 0;
+        const askColors = twinColors.length > 1 && canConfirmFrames && editableRequests.length > 0;
+        // Chỉ đánh số khi có từ hai bước; bước không có thì bước sau dồn lên.
+        const steps = [askColors, sizeVariants.length > 0, true];
+        const step = (n: number) => (steps.filter(Boolean).length > 1 ? `${steps.slice(0, n).filter(Boolean).length}. ` : '');
         const isPartial = !canFinish && editableRequests.length > 0 && canSavePartial;
         const newTicks = modalAllItems.some((it) => it.reqStatus !== 'DA_XONG' && checkedFrames[it.key] &&
           !group.requests.find((r) => r.id === it.reqId)?.completedFrameIndices?.includes(it.globalIndex));
@@ -2211,7 +2230,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                   disabled={!canConfirmFrames}
                   onChange={() => setCheckedFrames((prev) => ({ ...prev, ...Object.fromEntries(withTwins([item.key]).map((k) => [k, !prev[item.key]])) }))}
                 />
-                <FrameLabel label={item.label} table />
+                <FrameLabel label={item.label} table note={twinNote(item)} />
                 {isDoneItem ? (
                   <span className={`w-16 shrink-0 text-xs font-medium ${isChecked ? 'text-emerald-900' : 'text-amber-900'}`}>{isChecked ? 'Đã xong' : 'Bỏ tích'}</span>
                 ) : isSupportFrame(item) ? (
@@ -2249,6 +2268,27 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 </>
               ) : isPartial ? (
                 <>
+                  <div className="w-full space-y-2 text-sm text-ink-charcoal sm:flex sm:items-center sm:gap-2 sm:space-y-0">
+                    <label htmlFor="partial-pause-note" className="block shrink-0 font-medium">Còn {needFrames - shotFrames} khung chưa chụp. Lý do, nếu có:</label>
+                    <input
+                      id="partial-pause-note"
+                      list="partial-pause-reasons"
+                      type="text"
+                      value={partialNote}
+                      onChange={(e) => setPartialNote(e.target.value)}
+                      placeholder="Vd: máy K3 chèn đơn"
+                      className={`${dialogInput} sm:min-w-40 sm:flex-1`}
+                    />
+                    {/* Điện thoại: gợi ý nằm trong ô nhập, khỏi che danh sách khung. */}
+                    <datalist id="partial-pause-reasons">{PAUSE_REASONS.map((r) => <option key={r} value={r} />)}</datalist>
+                    <div className="hidden gap-2 sm:flex">
+                      {PAUSE_REASONS.map((preset) => (
+                        <button key={preset} type="button" onClick={() => setPartialNote(preset)} className="min-h-11 whitespace-nowrap rounded-lg border border-ink-border bg-white px-3 text-xs font-medium hover:bg-ink-well">
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <button
                     type="button"
                     disabled={actualCheckedCount <= 0}
@@ -2256,7 +2296,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                     title="Chốt hoàn tất theo đúng số khung thực tế đã chụp (vd K3 chỉ chụp 2 khung thay vì 4 khung theo công thức mực)"
                     className={`${dialogBtn.secondary} flex-1 sm:flex-none`}
                   >
-                    Chốt xong với {actualCheckedCount} khung
+                    Chốt {actualFrames} khung, không chụp thêm
                   </button>
                   <button type="button" onClick={handleSavePartial} className={`${dialogBtn.primary} flex-1 sm:flex-none`}>
                     Lưu tạm, chụp tiếp sau
@@ -2268,115 +2308,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                   <button type="button" disabled={!canFinish} onClick={handleConfirmComplete} className={`${dialogBtn.primary} flex-1 sm:flex-none`}>
                     {!canFinish
                       ? sizeVariants.length ? 'Chọn size đã chụp' : 'Chọn khung đã chụp'
-                      : fullSizeTags.length ? `Xác nhận ${sizeNames(fullSizeTags)} đã xong` : `Xác nhận đủ ${totalConfirmFrames} khung`}
+                      : fullSizeTags.length ? `Xác nhận ${sizeNames(fullSizeTags)} đã xong` : `Xác nhận đủ ${needFrames} khung`}
                   </button>
                 </>
               )
             }
           >
-            <div className="space-y-3 border-b border-ink-border bg-white px-4 pb-4 sm:sticky sm:top-0 sm:z-10 sm:px-5">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-sm font-semibold text-ink-charcoal">{sizeVariants.length ? 'Chạm size đã chụp' : 'Tích khung đã chụp'}</h3>
-                  <p aria-live="polite" className="text-sm tabular-nums text-ink-muted">
-                    Đã tích {checkedCount}/{totalConfirmFrames} khung{realCheckedFrames < checkedCount ? `, ${realCheckedFrames} khung thật` : ''}
-                  </p>
-                </div>
-                {editableRequests.length > 0 && canConfirmFrames && (
-                  <button type="button" onClick={toggleAllModalFrames} className={dialogBtn.link}>
-                    {allAvailableChecked ? 'Bỏ chọn hết' : 'Chọn tất cả'}
-                  </button>
-                )}
-              </div>
-              {sizeVariants.length > 0 && (
-                <div role="group" aria-label="Size đã chụp" className="grid grid-cols-[repeat(auto-fit,minmax(3.75rem,1fr))] gap-2">
-                  {sizeVariants.map((v) => {
-                    const items = modalAllItems.filter((it) => it.frameCode === v.frameCode);
-                    const ticked = items.filter((it) => checkedFrames[it.key]).length;
-                    const state = sizeTickState(items.map((it) => it.key), checkedFrames);
-                    const isDone = items.length > 0 && items.every((it) => it.reqStatus === 'DA_XONG');
-                    const set = confirmedSets.find((codes) => codes.includes(v.frameCode));
-                    const word = !items.length ? 'Chưa có khung'
-                      : isDone ? (state !== 'all' ? 'Đang sửa' : set ? `Bộ ${set.map((c) => sizeVariants.find((x) => x.frameCode === c)?.sizeTag).join('+')}` : 'Đã xong')
-                        : state === 'all' ? 'Đang chọn' : state === 'some' ? `Còn ${items.length - ticked}` : 'Chưa chụp';
-                    return (
-                      <button
-                        key={v.frameCode}
-                        type="button"
-                        role="checkbox"
-                        aria-checked={state === 'all' ? true : state === 'some' ? 'mixed' : false}
-                        aria-label={`Size ${v.sizeTag}, ${ticked}/${items.length} khung, ${word}`}
-                        title={v.frameCode}
-                        disabled={!canConfirmFrames || isDone || !items.length}
-                        onClick={() => { toggleFrames(items); setOpenSize(v.frameCode); }}
-                        className={`flex min-h-24 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg border-2 px-1 py-2 text-center tabular-nums transition-colors disabled:cursor-default ${
-                          isDone && state === 'all' ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
-                            : state === 'some' || isDone ? 'border-amber-500 bg-amber-50 text-amber-950'
-                              : state === 'all' ? 'border-ink-accent bg-ink-accent text-white'
-                                : 'border-slate-300 bg-white text-ink-charcoal enabled:hover:bg-ink-well'
-                        }`}
-                      >
-                        <span className="max-w-full break-words text-xl font-semibold">{v.sizeTag}</span>
-                        <span className="text-sm">{ticked}/{items.length}</span>
-                        <span className="text-xs font-medium">{word}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              {twinColors.length > 1 && canConfirmFrames && editableRequests.length > 0 && (
-                <div className="rounded-lg bg-ink-well px-3.5 py-2">
-                  <label className="flex min-h-11 cursor-pointer items-center gap-3">
-                    <input
-                      type="checkbox"
-                      className={dialogCheckbox}
-                      checked={Boolean(chosenColors)}
-                      onChange={(e) => changeSharedColors(e.target.checked ? twinColors : [])}
-                    />
-                    <span className="min-w-0 text-sm">
-                      <span className="block font-semibold text-ink-charcoal">Dùng chung khung trùng film: màu {sizeNames(chosenColors ?? twinColors)}</span>
-                      <span className="block text-xs text-ink-muted">
-                        {chosenColors
-                          ? `Tích một khung thì khung trùng của màu kia tích theo. Cần chụp ${totalConfirmFrames - savedBy(activeTwins)} khung thật.`
-                          : `Đề xuất: còn ${totalConfirmFrames - savedBy(suggestedTwins)} khung thật thay vì ${totalConfirmFrames}. Không tích nếu mỗi màu chụp riêng.`}
-                      </span>
-                    </span>
-                  </label>
-                  {chosenColors && twinColors.length > 2 && (
-                    <div role="group" aria-label="Màu dùng chung khung" className="flex flex-wrap gap-x-5 pl-8">
-                      {twinColors.map((c) => (
-                        <label key={c} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-ink-charcoal">
-                          <input
-                            type="checkbox"
-                            className={dialogCheckbox}
-                            checked={sharedColors.includes(c)}
-                            onChange={() => changeSharedColors(twinColors.filter((x) => (x === c) !== sharedColors.includes(x)))}
-                          />
-                          {c}
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-              {canMergeSizes && canConfirmFrames && (
-                <label className="flex min-h-15 cursor-pointer items-center gap-3 rounded-lg bg-ink-well px-3.5 py-2">
-                  <input
-                    type="checkbox"
-                    className={dialogCheckbox}
-                    checked={mergeSizes}
-                    onChange={(e) => setMergeKey(e.target.checked ? fullSizeCodes.join('|') : null)}
-                  />
-                  <span className="min-w-0 text-sm">
-                    <span className="block font-semibold text-ink-charcoal">Gộp khung: {sizeNames(fullSizeTags)} chụp chung 1 bộ</span>
-                    <span className="block text-xs text-ink-muted">
-                      {mergeSizes ? 'Số khung từng size vẫn ghi đủ, khung thật chỉ tính 1 bộ.' : 'Không tích nếu mỗi size chụp một bộ riêng.'}
-                    </span>
-                  </span>
-                </label>
-              )}
-            </div>
-
             {(missingChecklists.length > 0 || dropped.length > 0 || enrichingChecklist || mergedPrintLabel || sharedNote || (editedDoneRequests.length > 0 && newTicks)) && (
               <div className="space-y-2 border-b border-ink-border px-4 py-3 text-sm text-ink-charcoal sm:px-5">
                 {editedDoneRequests.length > 0 && newTicks && (
@@ -2408,27 +2345,121 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
               </div>
             )}
 
-            {isPartial && editedDoneRequests.length === 0 && (
-              <div className="space-y-2 border-b border-ink-border bg-amber-50 px-4 py-3 text-sm text-amber-950 sm:px-5">
-                <label htmlFor="partial-pause-note" className="block font-medium">
-                  Còn {totalConfirmFrames - checkedCount} khung chưa tích. Lý do dừng (không bắt buộc)
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  <input
-                    id="partial-pause-note"
-                    type="text"
-                    value={partialNote}
-                    onChange={(e) => setPartialNote(e.target.value)}
-                    placeholder="Vd: máy K3 chèn đơn"
-                    className={`${dialogInput} sm:w-auto sm:min-w-40 sm:flex-1`}
-                  />
-                  {['Chèn đơn gấp', 'Chờ khung nhôm', 'Chờ bản in'].map((preset) => (
-                    <button key={preset} type="button" onClick={() => setPartialNote(preset)} className="min-h-11 rounded-lg border border-amber-300 bg-white px-3 font-medium hover:bg-amber-100">
-                      {preset}
-                    </button>
-                  ))}
+            {askColors ? (
+              <fieldset className="border-b border-ink-border px-4 py-4 sm:px-5">
+                <legend className="float-left mb-2 w-full text-sm font-semibold text-ink-charcoal">{step(1)}Các màu chụp riêng hay dùng chung khung?</legend>
+                <div className="clear-both grid gap-2 sm:grid-cols-2">
+                  {([
+                    [false, 'Mỗi màu chụp riêng', `${totalConfirmFrames} khung`],
+                    [true, 'Dùng chung khung trùng film', `${chosenColors ? needFrames : suggestedNeed} khung${chosenColors && needFrames !== suggestedNeed ? '' : ', app đề xuất'}`],
+                  ] as const).map(([shared, name, frames]) => {
+                    const on = Boolean(chosenColors) === shared;
+                    return (
+                      <label key={name} className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-lg border-2 px-3.5 py-2 ${on ? 'border-ink-accent bg-ink-well' : 'border-slate-300 bg-white hover:bg-ink-paper'}`}>
+                        <input type="radio" name="shared-colors" className={dialogCheckbox} checked={on} onChange={() => changeSharedColors(shared ? twinColors : [])} />
+                        <span className="min-w-0 text-sm">
+                          <span className="block font-semibold text-ink-charcoal">{name}</span>
+                          <span className="block tabular-nums text-ink-muted">{frames}</span>
+                        </span>
+                      </label>
+                    );
+                  })}
                 </div>
+                {chosenColors && twinColors.length > 2 && (
+                  <div role="group" aria-label="Màu dùng chung khung" className="mt-2 flex flex-wrap items-center gap-x-5 text-sm text-ink-charcoal">
+                    <span className="text-ink-muted">Màu dùng chung:</span>
+                    {twinColors.map((c) => (
+                      <label key={c} className="flex min-h-11 cursor-pointer items-center gap-2 font-medium">
+                        <input
+                          type="checkbox"
+                          className={dialogCheckbox}
+                          checked={sharedColors.includes(c)}
+                          onChange={() => changeSharedColors(twinColors.filter((x) => (x === c) !== sharedColors.includes(x)))}
+                        />
+                        {c}
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </fieldset>
+            ) : chosenColors && (
+              <p className="border-b border-ink-border px-4 py-3 text-sm text-ink-charcoal sm:px-5">Màu {sizeNames(chosenColors)} dùng chung khung trùng film.</p>
+            )}
+
+            <div className="space-y-3 border-b border-ink-border bg-white px-4 py-4 sm:sticky sm:top-0 sm:z-10 sm:px-5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-ink-charcoal">{sizeVariants.length ? `${step(2)}Chọn size đã chụp` : `${step(3)}Tích khung đã chụp`}</h3>
+                  <p aria-live="polite" className="text-sm tabular-nums text-ink-muted">
+                    Đã chụp {shotFrames}/{needFrames} khung{realCheckedFrames < shotFrames ? `. Gộp size nên thực chụp ${realCheckedFrames} khung` : ''}
+                  </p>
+                </div>
+                {editableRequests.length > 0 && canConfirmFrames && (
+                  <button type="button" onClick={toggleAllModalFrames} className={dialogBtn.link}>
+                    {allAvailableChecked ? 'Bỏ chọn hết' : 'Chọn tất cả'}
+                  </button>
+                )}
               </div>
+              {sizeVariants.length > 0 && (
+                <div role="group" aria-label="Size đã chụp" className="grid grid-cols-[repeat(auto-fit,minmax(3.75rem,1fr))] gap-2">
+                  {sizeVariants.map((v) => {
+                    const items = modalAllItems.filter((it) => it.frameCode === v.frameCode);
+                    const need = countFrames(keysOf(items));
+                    const ticked = countFrames(keysOf(items, true));
+                    const state = sizeTickState(items.map((it) => it.key), checkedFrames);
+                    const isDone = items.length > 0 && items.every((it) => it.reqStatus === 'DA_XONG');
+                    const set = confirmedSets.find((codes) => codes.includes(v.frameCode));
+                    const word = !items.length ? 'Chưa có khung'
+                      : isDone ? (state !== 'all' ? 'Đang sửa' : set ? `Bộ ${set.map((c) => sizeVariants.find((x) => x.frameCode === c)?.sizeTag).join('+')}` : 'Đã xong')
+                        : state === 'all' ? 'Đang chọn' : state === 'some' ? `Còn ${need - ticked}` : 'Chưa chụp';
+                    return (
+                      <button
+                        key={v.frameCode}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={state === 'all' ? true : state === 'some' ? 'mixed' : false}
+                        aria-label={`Size ${v.sizeTag}, ${ticked}/${need} khung, ${word}`}
+                        title={v.frameCode}
+                        disabled={!canConfirmFrames || isDone || !items.length}
+                        onClick={() => { toggleFrames(items); setOpenSize(v.frameCode); }}
+                        className={`flex min-h-24 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg border-2 px-1 py-2 text-center tabular-nums transition-colors disabled:cursor-default ${
+                          isDone && state === 'all' ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
+                            : state === 'some' || isDone ? 'border-amber-500 bg-amber-50 text-amber-950'
+                              : state === 'all' ? 'border-ink-accent bg-ink-accent text-white'
+                                : 'border-slate-300 bg-white text-ink-charcoal enabled:hover:bg-ink-well'
+                        }`}
+                      >
+                        <span className="max-w-full break-words text-xl font-semibold">{v.sizeTag}</span>
+                        <span className="text-sm">{ticked}/{need}</span>
+                        <span className="text-xs font-medium">{word}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {canMergeSizes && canConfirmFrames && (
+                <label className="flex min-h-15 cursor-pointer items-center gap-3 rounded-lg bg-ink-well px-3.5 py-2">
+                  <input
+                    type="checkbox"
+                    className={dialogCheckbox}
+                    checked={mergeSizes}
+                    onChange={(e) => setMergeKey(e.target.checked ? fullSizeCodes.join('|') : null)}
+                  />
+                  <span className="min-w-0 text-sm">
+                    <span className="block font-semibold text-ink-charcoal">Gộp khung: {sizeNames(fullSizeTags)} chụp chung 1 bộ</span>
+                    <span className="block text-xs text-ink-muted">
+                      {mergeSizes ? 'Số khung từng size vẫn ghi đủ, thực chụp chỉ tính 1 bộ.' : 'Không tích nếu mỗi size chụp một bộ riêng.'}
+                    </span>
+                  </span>
+                </label>
+              )}
+            </div>
+
+            {sizeVariants.length > 0 && (
+              <h3 className="border-b border-ink-border px-4 pb-2 pt-4 text-sm font-semibold text-ink-charcoal sm:px-5">
+                {step(3)}Kiểm từng khung
+                <span className="block font-normal text-ink-muted">Bỏ tích khung chưa chụp. Size chụp đủ thì bỏ qua bước này.</span>
+              </h3>
             )}
 
             {sizeVariants.length > 0 ? sizeVariants.map((v) => {
@@ -2450,7 +2481,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                       <span className="font-semibold text-ink-charcoal">Size {v.sizeTag}</span>
                       <span className="ml-2 font-mono text-xs text-ink-muted">{v.frameCode}</span>
                     </span>
-                    <span className="shrink-0 text-xs tabular-nums text-ink-muted">{items.filter((it) => checkedFrames[it.key]).length}/{items.length} khung</span>
+                    <span className="shrink-0 text-xs tabular-nums text-ink-muted">{countFrames(keysOf(items, true))}/{countFrames(keysOf(items))} khung</span>
                     <CaretDown size={16} aria-hidden="true" className={`shrink-0 text-ink-muted transition-transform ${isOpen ? 'rotate-180' : ''}`} />
                   </button>
                   </div>

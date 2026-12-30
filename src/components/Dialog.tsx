@@ -128,12 +128,15 @@ export function FrameSpecHeader() {
 }
 
 /** Chi tiết một khung như tài liệu kỹ thuật. table: xếp thẳng cột với FrameSpecHeader trên màn hình rộng. */
-export function FrameLabel({ label, table = false }: { label: string; table?: boolean }) {
+export function FrameLabel({ label, table = false, note }: { label: string; table?: boolean; note?: string }) {
   const spec = parseFrameLabel(label);
   if (!spec) return <span className="min-w-0 flex-1 break-words text-sm font-medium text-ink-charcoal">{label}</span>;
   return (
     <span className={`min-w-0 flex-1 break-words text-sm ${table ? SPEC_GRID : ''}`}>
-      <span className="block font-medium text-ink-charcoal">{spec.ink || 'Chưa có code mực'}</span>
+      <span className="block font-medium text-ink-charcoal">
+        {spec.ink || 'Chưa có code mực'}
+        {note && <span className="block text-xs font-normal text-ink-muted">{note}</span>}
+      </span>
       {!table && spec.head && <span className="block text-xs text-ink-muted">{spec.head}</span>}
       {SPEC_COLUMNS.filter((c) => table || spec[c.key]).map((c) => (
         <span key={c.key} className={`text-ink-charcoal ${spec[c.key] ? 'mr-4 inline-block text-xs' : 'hidden'} ${table ? 'lg:mr-0 lg:block lg:text-sm' : ''}`}>

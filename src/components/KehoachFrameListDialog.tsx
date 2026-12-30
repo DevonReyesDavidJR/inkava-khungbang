@@ -125,12 +125,12 @@ function ColorSizeMatrix({ blocks, tickets }: { blocks: { name: string; cells: S
           ))}
           {blocks.some((b) => b.cells.some((c) => c.frames.some((f) => f.twins.length))) && (
             <tr className="bg-ink-paper">
-              <th scope="row" className="px-3.5 py-2.5 text-left font-semibold">Đề xuất <span className="block text-xs font-normal text-ink-muted">nếu các màu dùng chung khung trùng film</span></th>
+              <th scope="row" className="px-3.5 py-2.5 text-left font-semibold">Nếu dùng chung khung <span className="block text-xs font-normal text-ink-muted">Đề xuất theo film trùng, chọn khi xác nhận</span></th>
               {sizes.map((size) => {
                 const codes = new Set(blocks.flatMap((b) => b.cells.filter((c) => c.size === size).map((c) => refKey(c.code))));
                 const list = tickets.filter((r) => codes.has(refKey(r.groupSize)));
                 const need = list.reduce((n, r) => n + r.framesCount - twinSavings(colorTwins(r)), 0);
-                return <td key={size} className="whitespace-nowrap px-3.5 py-2.5 text-right font-semibold text-ink-charcoal">{list.length ? `${need} khung` : '–'}</td>;
+                return <td key={size} className="whitespace-nowrap px-3.5 py-2.5 text-right font-semibold text-ink-charcoal">{list.length ? need : '–'}{list.length > 0 && list.every((r) => r.sharedColors) && <span className="block text-xs font-normal text-emerald-800">Đã chọn</span>}</td>;
               })}
             </tr>
           )}
