@@ -1,6 +1,6 @@
 import { FACTORY_MACHINE_GROUPS, formatVnDateShort, getMachineTechnology } from '../data/seedData';
 import type { PrepRequest, SupportItem, SupportRequest } from '../types/khungban';
-import { extractChecklistFromKhungResponse, frameLabelImage, kehoachFrameColors, khungItemChecklist, physicalFrameKey, type KehoachKhungResponse, type KehoachTechnology } from '../services/kehoachApi';
+import { extractChecklistFromKhungResponse, kehoachFrameColors, khungItemChecklist, type KehoachKhungResponse, type KehoachTechnology } from '../services/kehoachApi';
 import { monthsAgoIso, styleKey } from './demandScope';
 
 export const SUPPORT_REASONS = ['Hỗ trợ sản xuất', 'Khung rách giữa ca', 'Khung hỏng / Tụt độ căng', 'Kiểm phát hiện thiếu', 'Đổi rập phút chót', 'Mẫu gấp', 'Đổi kế hoạch máy'];
@@ -66,8 +66,6 @@ export function resolveSupport(sr: Pick<SupportRequest, 'styleCode' | 'season' |
   const open = requests.filter((r) => r.status !== 'DA_XONG' && !r.orderCancelled && same(r.styleCode, sr.styleCode) && (!r.kehoachSeason || !sr.season || same(r.kehoachSeason, sr.season)));
   for (const item of sr.items) {
     const tickets = open.filter((r) => getMachineTechnology(r.machine) === item.technology && (r.kehoachNoFrameCode ? !item.frameCode : same(r.groupSize, item.frameCode || item.print)));
-    const taken = new Set<string>();
-    const images = item.labels.map(frameLabelImage);
     const left = item.picked.filter((i) => !tickets.some((t) => {
       const keys = t.frameApprovalKeys ?? [];
       // Phiếu chưa có chi tiết từng khung: không biết khung nào nên tính theo cả phiếu.
@@ -76,23 +74,15 @@ export function resolveSupport(sr: Pick<SupportRequest, 'styleCode' | 'season' |
         return true;
       }
       const bare = keys.map(bareKey);
-      const sharedSet = item.keys.every((k) => bare.includes(k)); // màu khác nhưng cùng một bộ khung
+      // Màu khác nhưng cùng một bộ khung; phiếu đã có khung riêng của màu này thì chỉ lấy khung của màu đó.
+      const sharedSet = item.keys.every((k) => bare.includes(k)) && !t.selectedLayers.some((l) => kehoachFrameColors(l)?.some((c) => same(c, item.color)));
       const done = new Set(t.completedFrameIndices ?? []);
-      let at = bare.findIndex((k, idx) => {
+      const at = bare.findIndex((k, idx) => {
         if (k !== item.keys[i] || done.has(idx)) return false;
         const colors = kehoachFrameColors(t.selectedLayers[idx] ?? '');
         return sharedSet || !colors || colors.some((c) => same(c, item.color));
       });
-      // Khung dùng chung với màu khác, khác code mực nên khác khóa.
-      const physical = physicalFrameKey(item.keys[i]);
-      if (at < 0 && physical !== null) at = bare.findIndex((k, idx) => {
-        const label = t.selectedLayers[idx] ?? '';
-        const colors = kehoachFrameColors(label) ?? [];
-        return !done.has(idx) && !taken.has(`${t.id}:${idx}`) && !item.keys.includes(k) && physicalFrameKey(k) === physical &&
-          colors.length > 1 && colors.some((c) => same(c, item.color)) && frameLabelImage(label) === images[i];
-      });
       if (at < 0) return false;
-      taken.add(`${t.id}:${at}`);
       const cur = links.get(t.id);
       if (cur !== null) links.set(t.id, (cur ?? new Set()).add(keys[at]));
       return true;

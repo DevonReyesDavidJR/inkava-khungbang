@@ -618,7 +618,7 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(empty.extraFrames, 0);
 }
 
-// 22a. Hai màu có khung trùng film, lụa, tiêu chuẩn, độ dày và hình in thì chỉ chụp một lần, dù khác code mực; khác film thì chụp riêng.
+// 22a. Mỗi màu luôn đủ khung riêng; khung trùng film giữa các màu chỉ là đề xuất, Phòng Bảng tự chọn dùng chung.
 {
   const { mapKhungCanChupToPrepRequests, mergeKehoachRequestProgress, physicalFrameKey } = await import('../src/services/kehoachApi');
   const row = (bangFilm: string, codeMuc: string, soKhung: number, o: Record<string, unknown> = {}) => ({ bangFilm, codeMuc, lua: '1000 - XÉO', mesh: 1000, khungXeo: true, khungDp: null, tieuChuanChup: 'TPL', doDayKhung: '122', soLanGat: '1', soLanIn: 1, soKhung, tongSoKhungNhom: soKhung, ...o });
@@ -629,34 +629,33 @@ const item = (o: Record<string, unknown>) => ({
     const prints = [print(1, 'S3C', first), { ...print(2, 'UGW', second), print: image }];
     return mapKhungCanChupToPrepRequests({ ...base, items: [{ chupKhung: { state: 'chua' }, machineType: 'oval', machineLabel: 'Oval', khung: '9OV_SIZE S', colors: ['S3C', 'UGW'], nhomSize: ['S'], sizes: ['S'], soKhung: 3, tongSoKhung: 3, firstNeeded: '2026-12-28T06:00', prints, jobs: [job(1, 'S3C'), job(2, 'UGW')] }] } as any).pendingRequests[0];
   };
-  const colorsOf = (r: any) => r.selectedLayers.map((l: string) => l.match(/^Màu ([^·]+) ·/)![1]);
-  // Khoảng trắng trong ô lụa, số lần gạt và khung dự phòng không làm khung khác đi.
-  const part = ticket([row('1/2', 'PHỦ MỜ', 1, { lua: '1000-xéo', soLanGat: '2', khungDp: '1' }), row('2/3', 'MÀU VÀNG', 1)]);
-  assert.deepEqual(colorsOf(part), ['S3C, UGW', 'S3C', 'S3C', 'UGW']);
-  assert.equal(part.framesCount, 4);
-  assert.deepEqual(colorsOf(ticket([row('1/2', 'PHỦ MỜ', 2), row('2/2', 'MÀU VÀNG', 1)])), ['S3C, UGW', 'S3C, UGW', 'S3C, UGW']);
-  assert.equal(ticket([row('1/2', 'PHỦ MỜ', 2, { doDayKhung: '152' }), row('2/2', 'MÀU VÀNG', 1, { lua: '1200' })]).framesCount, 6);
-  // Khác code mực vẫn chung, nhãn ghi đủ mực hai màu; trùng tên film nhưng khác hình in thì không chung.
-  const inks = ticket([row('1/2', 'PHỦ MỜ', 2), row('2/2', 'MÀU XANH', 1)]);
-  assert.equal(inks.framesCount, 3);
-  assert.ok(inks.selectedLayers[2].includes('· MÀU VÀNG / MÀU XANH (UGW) ·'), inks.selectedLayers[2]);
-  assert.equal(ticket([row('1/2', 'PHỦ MỜ', 2), row('2/2', 'MÀU VÀNG', 1)], 'B').framesCount, 6);
-  // Đã chụp khung chung, sau đó màu S3C hết lệnh: khung còn lại của UGW (mực khác) vẫn là đã chụp.
-  const alone = { ...inks, frameApprovalKeys: inks.frameApprovalKeys!.map((k: string) => k.replace('MÀU VÀNG', 'MÀU XANH')), selectedLayers: inks.selectedLayers.map((l: string) => l.replace('S3C, UGW', 'UGW')) } as any;
-  const later = mergeKehoachRequestProgress(alone, { ...inks, status: 'DA_XEP', completedFrameIndices: [2] } as any);
-  assert.deepEqual([later.completedFrameIndices, later.droppedShotKeys], [[2], undefined]);
-  // Báo hỗ trợ khung UGW đang nằm trong khung chung: dùng phiếu có sẵn, không tạo phiếu trùng.
+  const { colorTwins, twinSavings, requestColorFrames } = await import('../src/utils/scheduleGrouping');
+  const same = ticket([row('1/2', 'PHỦ MỜ', 2), row('2/2', 'MÀU VÀNG', 1)]);
+  assert.equal(same.framesCount, 6);
+  assert.deepEqual(requestColorFrames(same).map((c) => [c.color, c.total]), [['S3C', 3], ['UGW', 3]]);
+  assert.deepEqual(colorTwins(same), [[0, 3], [1, 4], [2, 5]]);
+  assert.deepEqual(colorTwins(same, ['S3C']), []);
+  // Khác code mực, số lần gạt, khung dự phòng vẫn chung được; khung giống hệt được ghép trước.
+  const inks = ticket([row('2/2', 'MÀU XANH', 1), row('1/2', 'PHỦ MỜ', 1, { lua: '1000-xéo', soLanGat: '2', khungDp: '1' })]);
+  assert.deepEqual(colorTwins(inks), [[0, 4], [2, 3]]);
+  assert.equal(twinSavings(colorTwins(inks)), 2);
+  assert.equal(twinSavings(colorTwins(inks), (i) => i === 0 || i === 4 || i === 2), 1);
+  // Khác film, lụa, độ dày hay khác hình in thì không đề xuất.
+  assert.deepEqual(colorTwins(ticket([row('1/3', 'PHỦ MỜ', 1), row('1/2', 'PHỦ MỜ', 1, { doDayKhung: '152' }), row('2/2', 'MÀU VÀNG', 1, { lua: '1200' })])), []);
+  assert.deepEqual(colorTwins(ticket([row('1/2', 'PHỦ MỜ', 2)], 'B')), []);
+  // Phiếu cũ gộp sẵn hai màu trên một khung, đang tích dở: tách ra thì khung của cả hai màu vẫn là đã chụp.
+  const old = { ...same, status: 'DA_XEP', framesCount: 3, frameApprovalKeys: same.frameApprovalKeys!.slice(0, 3), selectedLayers: same.selectedLayers.slice(0, 3).map((l: string) => l.replace('S3C', 'S3C, UGW')), completedFrameIndices: [0, 2] } as any;
+  assert.deepEqual(mergeKehoachRequestProgress(same, old).completedFrameIndices, [0, 2, 3, 5]);
+  // Lựa chọn dùng chung được giữ qua lần đồng bộ sau.
+  const chosen = mergeKehoachRequestProgress(same, { ...same, status: 'DA_XEP', completedFrameIndices: [0, 3], sharedColors: ['S3C', 'UGW'] } as any);
+  assert.deepEqual([chosen.sharedColors, chosen.completedFrameIndices], [['S3C', 'UGW'], [0, 3]]);
+  // Báo hỗ trợ khung UGW: trỏ đúng khung của UGW, không lấy khung cùng thông số của S3C; đã chụp thì tạo phiếu mới.
   const { resolveSupport } = await import('../src/utils/supportRequests');
   const { getMachineTechnology } = await import('../src/data/seedData');
-  const ask = { technology: getMachineTechnology(inks.machine), frameCode: inks.groupSize, sizes: ['S'], color: 'UGW', print: 'A', keys: alone.frameApprovalKeys, labels: alone.selectedLayers, picked: [2] } as any;
-  const found = resolveSupport({ styleCode: inks.styleCode, season: inks.kehoachSeason ?? '', items: [ask] }, [inks]);
-  assert.deepEqual(found, { links: [{ requestId: inks.id, keys: [inks.frameApprovalKeys![2]] }], fresh: [] });
-  // Phiếu cũ đã tích khung của màu UGW: nay nhập chung thì vẫn là đã chụp, không báo lệch.
-  const own = part.frameApprovalKeys!;
-  const old = { ...part, status: 'DA_XEP', framesCount: 5, frameApprovalKeys: [...own.slice(0, 3), `P2|${own[0]}`, own[3]], selectedLayers: [...part.selectedLayers.slice(0, 3), 'Màu UGW · A #2 · x', part.selectedLayers[3]], completedFrameIndices: [3, 4] } as any;
-  const merged = mergeKehoachRequestProgress(part, old);
-  assert.deepEqual(merged.completedFrameIndices, [0, 3]);
-  assert.equal(merged.droppedShotKeys, undefined);
+  const ask = { technology: getMachineTechnology(same.machine), frameCode: same.groupSize, sizes: ['S'], color: 'UGW', print: 'A', keys: same.frameApprovalKeys!.slice(0, 3), labels: same.selectedLayers.slice(3), picked: [2] } as any;
+  const sr = { styleCode: same.styleCode, season: same.kehoachSeason ?? '', items: [ask] };
+  assert.deepEqual(resolveSupport(sr, [same]), { links: [{ requestId: same.id, keys: [same.frameApprovalKeys![5]] }], fresh: [] });
+  assert.equal(resolveSupport(sr, [{ ...same, completedFrameIndices: [5] }]).fresh.length, 1);
   assert.equal(physicalFrameKey('KCC-SLOT:oval:X:1/2'), null);
 }
 

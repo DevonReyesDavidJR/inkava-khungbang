@@ -7,7 +7,7 @@ import { exportKehoachFrameApproval } from '../utils/excelUtils';
 import { formatVnDateFull, formatVnDateShort, TODAY } from '../data/seedData';
 import type { PrepRequest } from '../types/khungban';
 import { backlogRequests, backlogSince } from '../utils/backlog';
-import { requestColorFrames, requestSizeTag } from '../utils/scheduleGrouping';
+import { colorTwins, requestColorFrames, requestSizeTag, twinSavings } from '../utils/scheduleGrouping';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { ScreenRoomPlanByRef } from './ScreenRoomPlanByRef';
 import { pickScreenRowsForRef, refKey } from '../utils/screenRoomStatus';
@@ -68,8 +68,7 @@ interface SizeCell {
   code: string;
   total: number;
   done: number;
-  /** sharedWith: màu khác dùng chung khung này. */
-  frames: { label: string; done: boolean; sharedWith?: string }[];
+  frames: ReturnType<typeof requestColorFrames>[number]['frames'];
   /** Có phiếu chụp trong app hay không; phiếu không ghi màu thì số khung là của cả phiếu. */
   source: 'color' | 'whole' | 'none';
 }
@@ -86,10 +85,7 @@ function sizeCellsFor(b: ColorBlock, requests: PrepRequest[]): SizeCell[] {
       size, code,
       total: used.reduce((n, c) => n + c.total, 0),
       done: used.reduce((n, c) => n + c.done, 0),
-      frames: used.flatMap((c) => {
-        const sharedWith = own.length ? c.color.split(', ').filter((v) => !b.colors.includes(v)).join(', ') : '';
-        return c.frames.map((f) => ({ ...f, sharedWith }));
-      }),
+      frames: used.flatMap((c) => c.frames),
       source: own.length ? 'color' : 'whole',
     };
   });
@@ -127,14 +123,14 @@ function ColorSizeMatrix({ blocks, tickets }: { blocks: { name: string; cells: S
               })}
             </tr>
           ))}
-          {blocks.some((b) => b.cells.some((c) => c.frames.some((f) => f.sharedWith))) && (
+          {blocks.some((b) => b.cells.some((c) => c.frames.some((f) => f.twins.length))) && (
             <tr className="bg-ink-paper">
-              <th scope="row" className="px-3.5 py-2.5 text-left font-semibold">Tổng cần chụp <span className="block text-xs font-normal text-ink-muted">khung giống nhau chỉ tính 1 màu</span></th>
+              <th scope="row" className="px-3.5 py-2.5 text-left font-semibold">Đề xuất <span className="block text-xs font-normal text-ink-muted">nếu các màu dùng chung khung trùng film</span></th>
               {sizes.map((size) => {
                 const codes = new Set(blocks.flatMap((b) => b.cells.filter((c) => c.size === size).map((c) => refKey(c.code))));
-                const list = tickets.filter((r) => codes.has(refKey(r.groupSize))).flatMap(requestColorFrames);
-                const sum = { done: list.reduce((n, c) => n + c.done, 0), total: list.reduce((n, c) => n + c.total, 0), source: 'color' as const };
-                return <td key={size} className={`whitespace-nowrap px-3.5 py-2.5 text-right font-semibold ${cellTone(sum)}`}>{list.length ? `${sum.done}/${sum.total}` : '–'}</td>;
+                const list = tickets.filter((r) => codes.has(refKey(r.groupSize)));
+                const need = list.reduce((n, r) => n + r.framesCount - twinSavings(colorTwins(r)), 0);
+                return <td key={size} className="whitespace-nowrap px-3.5 py-2.5 text-right font-semibold text-ink-charcoal">{list.length ? `${need} khung` : '–'}</td>;
               })}
             </tr>
           )}
@@ -146,11 +142,11 @@ function ColorSizeMatrix({ blocks, tickets }: { blocks: { name: string; cells: S
 
 /** Một size của một màu; mở ra xem từng khung. */
 function SizeRow({ cell }: { cell: SizeCell }) {
-  const shared = cell.frames.filter((f) => f.sharedWith).length;
+  const shared = cell.frames.filter((f) => f.twins.length).length;
   const head = (
     <>
       <span className="min-w-14 text-sm font-semibold tabular-nums text-ink-charcoal">{cell.size}</span>
-      <span className="min-w-0 break-words text-xs text-ink-muted max-sm:order-last max-sm:basis-full sm:flex-1">{cell.code}{cell.source === 'whole' ? ', phiếu không chia màu' : ''}{shared ? `. ${shared} khung dùng chung với màu khác` : ''}</span>
+      <span className="min-w-0 break-words text-xs text-ink-muted max-sm:order-last max-sm:basis-full sm:flex-1">{cell.code}{cell.source === 'whole' ? ', phiếu không chia màu' : ''}{shared ? `. ${shared} khung trùng film với màu khác` : ''}</span>
       <span className={`text-sm font-medium tabular-nums max-sm:flex-1 ${cellTone(cell)}`}>
         {cell.source === 'none' ? (cell.total ? `${cell.total} khung. ` : '') : `${cell.done}/${cell.total} khung. `}{cellStatus(cell)}
       </span>
@@ -168,7 +164,7 @@ function SizeRow({ cell }: { cell: SizeCell }) {
         <ol className="divide-y divide-ink-border border-t border-ink-border bg-ink-paper/60 text-xs">
           {cell.frames.map((f, i) => (
             <li key={i} className="flex items-start justify-between gap-3 px-3.5 py-2">
-              <span className="flex min-w-0 gap-2"><span className="w-5 shrink-0 text-right tabular-nums text-ink-muted">{i + 1}</span><span className="min-w-0"><FrameLabel label={f.label} />{f.sharedWith && <span className="block text-xs text-ink-muted">Chung với màu {f.sharedWith}, chỉ chụp một lần</span>}</span></span>
+              <span className="flex min-w-0 gap-2"><span className="w-5 shrink-0 text-right tabular-nums text-ink-muted">{i + 1}</span><span className="min-w-0"><FrameLabel label={f.label} />{f.twins.length > 0 && <span className="block text-xs text-ink-muted">{f.shared ? 'Dùng chung khung với' : 'Trùng film, có thể dùng chung với'} màu {f.twins.join(', ')}</span>}</span></span>
               <span className={`shrink-0 font-semibold ${f.done ? 'text-emerald-800' : 'text-amber-900'}`}>{f.done ? 'Đã chụp' : 'Chưa chụp'}</span>
             </li>
           ))}

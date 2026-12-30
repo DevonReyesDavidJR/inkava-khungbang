@@ -59,9 +59,11 @@ import {
   mergedSizeSets,
   realFrameCount,
   sizeTickState,
+  colorTwins,
+  twinSavings,
   type StyleRequestGroup,
 } from '../utils/scheduleGrouping';
-import { extractChecklistFromKhungResponse, fetchKhungByRef, findKehoachAssignmentsForStyle, formatKehoachSizeSummary, getFrameApprovalVersion, getKehoachPlannedMachineLabel, getKehoachTechnology, isRequestListedOnDay, kehoachRequestDays, sortSizesNaturally } from '../services/kehoachApi';
+import { extractChecklistFromKhungResponse, fetchKhungByRef, findKehoachAssignmentsForStyle, formatKehoachSizeSummary, getFrameApprovalVersion, getKehoachPlannedMachineLabel, getKehoachTechnology, isRequestListedOnDay, kehoachFrameColors, kehoachRequestDays, sortSizesNaturally } from '../services/kehoachApi';
 
 /** Khóa khung đã lưu dạng ["1/1","LÓT ĐEN","1500",…]:1 đổi thành chữ đọc được; mã khung thường giữ nguyên. */
 function shotKeyLabel(key: string): string {
@@ -209,6 +211,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const [openSize, setOpenSize] = useState<string | null>(null);
   // Bộ size vừa tích "Gộp khung" (các mã khung nối lại): đổi size đang chọn thì tự hết tích.
   const [mergeKey, setMergeKey] = useState<string | null>(null);
+  /** Các màu Phòng Bảng chọn dùng chung khung trùng film; dưới 2 màu là không dùng chung. */
+  const [sharedColors, setSharedColors] = useState<string[]>([]);
   const [enrichingChecklist, setEnrichingChecklist] = useState(false);
   const [mergedPrintLabel, setMergedPrintLabel] = useState<string | null>(null);
   const [frameList, setFrameList] = useState<{ group?: StyleRequestGroup; ref: string } | null>(null);
@@ -518,6 +522,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const openConfirmGroupModal = (group: StyleRequestGroup, startSize?: string) => {
     setOpenSize(startSize ?? group.sizeVariants.find((v) => v.doneFrames < v.totalFrames)?.frameCode ?? null);
     setMergeKey(null);
+    setSharedColors(group.requests.find((r) => r.sharedColors)?.sharedColors ?? []);
     const items = buildGroupModalItems(group);
     setConfirmingGroup(group);
     const initialChecked: Record<string, boolean> = {};
@@ -634,8 +639,36 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const canMergeSizes = canFinish && fullSizeCodes.length > 1;
   const mergeSizes = canMergeSizes && mergeKey === fullSizeCodes.join('|');
   const confirmedSets = mergedSizeSets(sizeVariants);
-  const realCheckedFrames = realFrameCount(
-    Object.fromEntries(sizeVariants.map((v) => [v.frameCode, modalAllItems.filter((it) => it.frameCode === v.frameCode && checkedFrames[it.key]).length])),
+  // Khung trùng film giữa các màu: app chỉ đề xuất, Phòng Bảng chọn màu nào dùng chung.
+  const modalReqIds = new Set(modalAllItems.map((it) => it.reqId));
+  const twinGroups = (colors?: string[]) => scopedConfirmRequests.filter((r) => modalReqIds.has(r.id))
+    .map((r) => ({ req: r, groups: colorTwins(r, colors) }));
+  const suggestedTwins = twinGroups();
+  const twinColors = [...new Set(suggestedTwins.flatMap(({ req, groups }) => groups.flat().map((i) => kehoachFrameColors(req.selectedLayers[i])!.join(', '))))];
+  const activeTwins = sharedColors.length > 1 ? twinGroups(sharedColors) : [];
+  const chosenColors = activeTwins.some((t) => t.groups.length) ? sharedColors : undefined;
+  const savedBy = (twins: typeof suggestedTwins, onlyTicked = false) => twins.reduce((n, { req, groups }) =>
+    n + twinSavings(groups, (i) => !onlyTicked || Boolean(checkedFrames[`${req.id}::${i}`])), 0);
+  const twinKeys = new Map<string, string[]>(activeTwins.flatMap(({ req, groups }) => groups.flatMap((g) => g.map((i) => [`${req.id}::${i}`, g.map((x) => `${req.id}::${x}`)] as const))));
+  const withTwins = (keys: string[]): string[] => [...new Set(keys.flatMap((k) => twinKeys.get(k) ?? [k]))];
+  /** Đổi màu dùng chung: khung trùng của màu vừa thêm được tích theo; màu vừa bỏ thì gỡ dấu tích theo, trừ khung đã lưu là chụp riêng. */
+  const changeSharedColors = (colors: string[]) => {
+    const next = { ...checkedFrames };
+    for (const { req, groups } of activeTwins) {
+      if (req.status === 'DA_XONG') continue;
+      for (const g of groups) for (const i of g.slice(1)) {
+        if (req.sharedColors || !req.completedFrameIndices?.includes(i)) next[`${req.id}::${i}`] = false;
+      }
+    }
+    for (const { req, groups } of colors.length > 1 ? twinGroups(colors) : []) {
+      for (const g of groups) if (g.some((i) => next[`${req.id}::${i}`])) for (const i of g) next[`${req.id}::${i}`] = true;
+    }
+    setCheckedFrames(next);
+    setSharedColors(colors);
+  };
+  const realCheckedFrames = !sizeVariants.length ? checkedCount - savedBy(activeTwins, true) : realFrameCount(
+    Object.fromEntries(sizeVariants.map((v) => [v.frameCode, modalAllItems.filter((it) => it.frameCode === v.frameCode && checkedFrames[it.key]).length -
+      savedBy(activeTwins.filter((t) => t.req.groupSize.trim() === v.frameCode), true)])),
     mergeSizes ? [...confirmedSets, fullSizeCodes] : confirmedSets
   );
   const sizeNames = (tags: string[]) => tags.length < 2 ? tags.join('') : `${tags.slice(0, -1).join(', ')} và ${tags[tags.length - 1]}`;
@@ -645,7 +678,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     const keys = items.filter((it) => it.reqStatus !== 'DA_XONG').map((it) => it.key);
     setCheckedFrames((prev) => {
       const tick = sizeTickState(keys, prev) !== 'all';
-      return { ...prev, ...Object.fromEntries(keys.map((k) => [k, tick])) };
+      return { ...prev, ...Object.fromEntries(withTwins(keys).map((k) => [k, tick])) };
     });
   };
 
@@ -687,10 +720,10 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         ? sharedCheckedIdx.filter((idx) => idx < req.framesCount)
         : reqItems.filter((it) => Boolean(checkedFrames[it.key])).map((it) => it.globalIndex);
       if (checkedIdx.length === reqItems.length && reqItems.length > 0) {
-        markRequestDone(req.id, getFrameApprovalVersion(req));
+        markRequestDone(req.id, getFrameApprovalVersion(req), undefined, undefined, chosenColors);
         completedReqs += 1;
       } else if (checkedIdx.length > 0 || (req.completedFrameIndices?.length ?? 0) > 0) {
-        savePartialProgress(req.id, checkedIdx, partialNote, getFrameApprovalVersion(req));
+        savePartialProgress(req.id, checkedIdx, partialNote, getFrameApprovalVersion(req), chosenColors);
       }
     }
     const remaining = Math.max(0, totalConfirmFrames - checkedCount);
@@ -736,7 +769,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         checkedIndices: indicesById[req.id],
         siblingIndices: indicesById,
         actualNote,
-      });
+      }, undefined, chosenColors);
     }
     const label = confirmingGroup.styleCodes.length > 1
       ? `${confirmingGroup.sharedFrameCode} (${confirmingGroup.styleCodes.length} mã dùng chung)`
@@ -752,7 +785,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   const handleConfirmComplete = () => {
     if (!confirmingGroup || !canFinish || !checkCurrentApproval()) return;
     for (const req of allFramesChecked ? editableRequests : fullSizeRequests) {
-      markRequestDone(req.id, getFrameApprovalVersion(req), undefined, mergeSizes ? fullSizeCodes : undefined);
+      markRequestDone(req.id, getFrameApprovalVersion(req), undefined, mergeSizes ? fullSizeCodes : undefined, chosenColors);
     }
     const mergedNote = mergeSizes ? ` Size ${sizeNames(fullSizeTags)} chụp chung 1 bộ khung.` : '';
     const label = confirmingGroup.styleCodes.length > 1
@@ -2176,7 +2209,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                   className={dialogCheckbox}
                   checked={isChecked}
                   disabled={!canConfirmFrames}
-                  onChange={() => setCheckedFrames((prev) => ({ ...prev, [item.key]: !prev[item.key] }))}
+                  onChange={() => setCheckedFrames((prev) => ({ ...prev, ...Object.fromEntries(withTwins([item.key]).map((k) => [k, !prev[item.key]])) }))}
                 />
                 <FrameLabel label={item.label} table />
                 {isDoneItem ? (
@@ -2246,7 +2279,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 <div>
                   <h3 className="text-sm font-semibold text-ink-charcoal">{sizeVariants.length ? 'Chạm size đã chụp' : 'Tích khung đã chụp'}</h3>
                   <p aria-live="polite" className="text-sm tabular-nums text-ink-muted">
-                    Đã tích {checkedCount}/{totalConfirmFrames} khung{sizeVariants.length > 0 && realCheckedFrames < checkedCount ? `, ${realCheckedFrames} khung thật` : ''}
+                    Đã tích {checkedCount}/{totalConfirmFrames} khung{realCheckedFrames < checkedCount ? `, ${realCheckedFrames} khung thật` : ''}
                   </p>
                 </div>
                 {editableRequests.length > 0 && canConfirmFrames && (
@@ -2289,6 +2322,41 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                       </button>
                     );
                   })}
+                </div>
+              )}
+              {twinColors.length > 1 && canConfirmFrames && editableRequests.length > 0 && (
+                <div className="rounded-lg bg-ink-well px-3.5 py-2">
+                  <label className="flex min-h-11 cursor-pointer items-center gap-3">
+                    <input
+                      type="checkbox"
+                      className={dialogCheckbox}
+                      checked={Boolean(chosenColors)}
+                      onChange={(e) => changeSharedColors(e.target.checked ? twinColors : [])}
+                    />
+                    <span className="min-w-0 text-sm">
+                      <span className="block font-semibold text-ink-charcoal">Dùng chung khung trùng film: màu {sizeNames(chosenColors ?? twinColors)}</span>
+                      <span className="block text-xs text-ink-muted">
+                        {chosenColors
+                          ? `Tích một khung thì khung trùng của màu kia tích theo. Cần chụp ${totalConfirmFrames - savedBy(activeTwins)} khung thật.`
+                          : `Đề xuất: còn ${totalConfirmFrames - savedBy(suggestedTwins)} khung thật thay vì ${totalConfirmFrames}. Không tích nếu mỗi màu chụp riêng.`}
+                      </span>
+                    </span>
+                  </label>
+                  {chosenColors && twinColors.length > 2 && (
+                    <div role="group" aria-label="Màu dùng chung khung" className="flex flex-wrap gap-x-5 pl-8">
+                      {twinColors.map((c) => (
+                        <label key={c} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-ink-charcoal">
+                          <input
+                            type="checkbox"
+                            className={dialogCheckbox}
+                            checked={sharedColors.includes(c)}
+                            onChange={() => changeSharedColors(twinColors.filter((x) => (x === c) !== sharedColors.includes(x)))}
+                          />
+                          {c}
+                        </label>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
               {canMergeSizes && canConfirmFrames && (

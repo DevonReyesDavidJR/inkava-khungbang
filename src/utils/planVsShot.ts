@@ -1,7 +1,7 @@
 import { addIsoDays, formatVnDateFull, getMachineTechnologies, getMachineTechnology, getWeekMonday } from '../data/seedData';
 import type { OffPlanNote, PrepRequest, ScreenRoomPlanRow, SupportRequest } from '../types/khungban';
 import { sortSizesNaturally } from '../services/kehoachApi';
-import { requestColorFrames, requestSizeTag } from './scheduleGrouping';
+import { colorTwins, requestColorFrames, requestSizeTag, twinSavings } from './scheduleGrouping';
 import { refKey } from './screenRoomStatus';
 import { getShotEntries, normalizeStyleKey, shotsNotInPlan, tokensMatchStyle } from './screenRoomTick';
 
@@ -26,7 +26,7 @@ export interface PlanVsShotDetail {
   /** Khung cần đến hôm nay theo từng màu và size; rỗng khi kế hoạch chỉ có một màu, một size. */
   sizes: { size: string; color: string; frames: number; shot: number; /** Khung dùng chung với màu khác, chỉ chụp một lần. */ shared: number }[];
   /** Size đã chụp nhưng file không ghi màu, trong khi kế hoạch có nhiều màu: không biết là của màu nào. */
-  noColor: { size: string; shot: number; need: number; colors: { color: string; frames: number }[] }[];
+  noColor: { size: string; shot: number; need: number; /** Số khung nếu các màu dùng chung khung trùng film. */ needShared: number; colors: { color: string; frames: number }[] }[];
   /** Có dòng chụp không ghi rõ size: size chưa thấy chụp chỉ là chưa rõ. */
   unclear: boolean;
   /** Từng dòng Phòng Bảng đã chụp, giữ nguyên chữ trong file. */
@@ -107,7 +107,7 @@ function shotDetail(due: PrepRequest[], shots: ScreenRoomPlanRow[]): PlanVsShotD
     });
     const open = perColor.filter((c) => c.shot < c.frames);
     if (byColor.size > 1 && unnamed > 0 && open.length > 0) {
-      noColor.push({ size, shot: unnamed, need, colors: open.map((c) => ({ color: c.color, frames: c.frames })) });
+      noColor.push({ size, shot: unnamed, need, needShared: need - bySize.get(size)!.reduce((sum, r) => sum + twinSavings(colorTwins(r)), 0), colors: open.map((c) => ({ color: c.color, frames: c.frames })) });
       sizes.push(...perColor.filter((c) => c.shot >= c.frames));
     } else sizes.push(...perColor);
   }
@@ -381,7 +381,7 @@ export function missingSizeLines(m: PlanVsShotDetail): { label: string; text: st
   return [
     { label: 'Đã chụp', text: pick((s) => s.shot >= s.frames, (s) => s.size), tone: 'done' as const },
     { label: 'Còn thiếu', text: pick((s) => s.shot > 0 && s.shot < s.frames, (s) => `${s.size} (${s.shot}/${s.frames} khung${shared(s)})`), tone: 'missing' as const },
-    { label: 'Chưa rõ màu', text: m.noColor.map((n) => `${n.size} đã chụp ${n.shot} khung, cần ${n.need} (${n.colors.map((c) => `${name(c.color)} ${c.frames}`).join(', ')})`).join('; '), tone: 'unclear' as const },
+    { label: 'Chưa rõ màu', text: m.noColor.map((n) => `${n.size} đã chụp ${n.shot} khung, cần ${n.need} (${n.colors.map((c) => `${name(c.color)} ${c.frames}`).join(', ')}${n.needShared < n.need ? `; dùng chung khung trùng film thì ${n.needShared}` : ''})`).join('; '), tone: 'unclear' as const },
     { label: m.unclear ? 'Chưa rõ' : 'Chưa chụp', text: pick((s) => s.shot === 0 && s.frames > 0, (s) => `${s.size} (${s.frames} khung${shared(s)})`), tone: m.unclear ? 'unclear' as const : 'missing' as const },
   ].filter((l) => l.text);
 }

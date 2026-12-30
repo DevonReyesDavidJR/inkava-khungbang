@@ -1,5 +1,5 @@
 import { getMachineTechnology } from '../data/seedData';
-import { formatKehoachSizeSummary, kehoachFrameColors, sortSizesNaturally } from '../services/kehoachApi';
+import { formatKehoachSizeSummary, kehoachFrameColors, physicalFrameKey, sortSizesNaturally } from '../services/kehoachApi';
 import type { PrepRequest, ShiftType, WorkOrderType } from '../types/khungban';
 
 interface ItemizedFrame {
@@ -152,8 +152,45 @@ export interface ColorFrames {
   color: string;
   total: number;
   done: number;
-  frames: { label: string; done: boolean }[];
+  /** twins: màu khác có khung trùng film; shared: Phòng Bảng đã chọn dùng chung. */
+  frames: { label: string; done: boolean; twins: string[]; shared: boolean }[];
 }
+
+const frameColorName = (label: string) => kehoachFrameColors(label)?.join(', ') ?? '';
+
+/**
+ * Khung của các màu có thể dùng chung: cùng hình in, film, lụa, tiêu chuẩn chụp, độ dày. Mỗi nhóm là vị trí khung, mỗi màu một khung.
+ * Chỉ là đề xuất, Phòng Bảng quyết định. Truyền `colors` để chỉ ghép trong các màu đó.
+ */
+export function colorTwins(r: Pick<PrepRequest, 'frameApprovalKeys' | 'selectedLayers'>, colors?: string[]): number[][] {
+  const keys = r.frameApprovalKeys ?? [];
+  const names = (r.selectedLayers ?? []).map(frameColorName);
+  const order = [...new Set(names)].filter((c) => c && (!colors || colors.includes(c)));
+  if (keys.length !== names.length || order.length < 2) return [];
+  const frames = keys.map((key, i) => {
+    const physical = physicalFrameKey(key);
+    const image = r.selectedLayers[i].match(/^Màu [^·]+ · (.+?) #\d+/)?.[1] ?? '';
+    return { i, color: names[i], spec: physical && `${physical}|${image.normalize('NFC').replace(/\s+/g, '').toUpperCase()}`, key: key.replace(/^P\d+\|/, '') };
+  }).filter((f) => f.spec);
+  const groups: (typeof frames)[] = [];
+  for (const color of order) {
+    let left = frames.filter((f) => f.color === color);
+    // Ghép khung giống hệt (cả code mực) trước, rồi mới tới khung chỉ trùng film.
+    for (const exact of [true, false]) {
+      left = left.filter((f) => {
+        const twin = groups.find((g) => g[0].spec === f.spec && g.every((x) => x.color !== color) && (!exact || g.some((x) => x.key === f.key)));
+        twin?.push(f);
+        return !twin;
+      });
+    }
+    groups.push(...left.map((f) => [f]));
+  }
+  return groups.filter((g) => g.length > 1).map((g) => g.map((f) => f.i));
+}
+
+/** Số khung bớt được khi dùng chung; `ticked` để chỉ tính trong các khung đã tích. */
+export const twinSavings = (groups: number[][], ticked: (i: number) => boolean = () => true) =>
+  groups.reduce((sum, g) => sum + Math.max(0, g.filter(ticked).length - 1), 0);
 
 /** Khung của một phiếu chia theo màu, kèm khung nào đã chụp. */
 export function requestColorFrames(r: PrepRequest): ColorFrames[] {
@@ -164,14 +201,20 @@ export function requestColorFrames(r: PrepRequest): ColorFrames[] {
   if (labels.length !== r.framesCount) {
     return [{ color: '', total: r.framesCount || 0, done: r.status === 'DA_XONG' ? r.framesCount || 0 : done.size, frames: [] }];
   }
+  const names = labels.map(frameColorName);
+  const twinsOf = new Map<number, { colors: string[]; shared: boolean }>();
+  for (const shared of [false, true]) {
+    if (shared && !r.sharedColors) break;
+    for (const g of colorTwins(r, shared ? r.sharedColors : undefined)) for (const i of g) twinsOf.set(i, { colors: g.filter((x) => x !== i).map((x) => names[x]), shared });
+  }
   const byColor = new Map<string, ColorFrames>();
   labels.forEach((label, i) => {
-    const color = kehoachFrameColors(label)?.join(', ') ?? '';
+    const color = names[i];
     const c = byColor.get(color) ?? byColor.set(color, { color, total: 0, done: 0, frames: [] }).get(color)!;
     c.total += 1;
     if (isDone(i)) c.done += 1;
     // Màu và hình in đã nằm ở tiêu đề.
-    c.frames.push({ label: color ? label.replace(/^Màu [^·]+·\s*(?:[^·]*#\d+\s*·\s*)?/, '') : label, done: isDone(i) });
+    c.frames.push({ label: color ? label.replace(/^Màu [^·]+·\s*(?:[^·]*#\d+\s*·\s*)?/, '') : label, done: isDone(i), twins: twinsOf.get(i)?.colors ?? [], shared: twinsOf.get(i)?.shared ?? false });
   });
   return [...byColor.values()];
 }
