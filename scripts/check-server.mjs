@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { assertSharePointUrl } from '../server/sharepoint.mjs';
-import { createKehoachCache } from '../server/kehoachCache.mjs';
+import { createKehoachCache, planRefs } from '../server/kehoachCache.mjs';
 
 const PORT = 18000 + Math.floor(Math.random() * 1000);
 const BASE = `http://127.0.0.1:${PORT}/api/v1/screen-ops`;
@@ -548,4 +548,30 @@ test('nhiều máy hỏi cùng một mã chỉ gọi API Kế hoạch một lầ
   assert.equal(calls, 7);
   await assert.rejects(get('mat-mang', true, async () => { throw new Error('mạng'); }));
   assert.equal((await get('mat-mang', true, load('ok'))).text, 'ok');
+});
+
+test('TLKT: trả ngay bản đã lưu khi được phép, vẫn tải bản mới ở phía sau; mã sắp cần được tải sẵn trước', async () => {
+  const db = new Map();
+  const plans = [];
+  let clock = 0;
+  const get = createKehoachCache(() => clock, { saved: { get: (u) => db.get(u) ?? null, set: (u, t) => db.set(u, t) }, onNewPlan: (t) => plans.push(t) });
+  const load = (text, ok = true) => async () => { await new Promise((r) => setTimeout(r, 5)); return { status: ok ? 200 : 502, ok, text }; };
+  assert.deepEqual(await get('ref', true, load('v1'), true), { status: 200, ok: true, text: 'v1' }); // chưa có bản lưu thì đợi bản mới
+  assert.equal((await get('ref', true, load('x'), true)).old, undefined); // bản đang nhớ còn mới
+  clock = 11 * 60_000;
+  assert.deepEqual(await get('ref', true, load('v2'), true), { status: 200, ok: true, text: 'v1', old: true });
+  assert.equal((await get('ref', true, load('x'))).text, 'v2'); // hỏi bản mới thì dùng chung lần tải phía sau
+  assert.equal(db.get('ref'), 'v2');
+  clock = 22 * 60_000;
+  assert.equal((await get('ref', true, load('', false), true)).text, 'v2'); // API lỗi vẫn xem được bản cũ
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal((await get('ref', true, load('', false))).ok, false); // nhưng hỏi bản mới thì báo lỗi
+  assert.equal(db.get('ref'), 'v2');
+  await get('plan', false, load('{"datasetVersion":1}'));
+  await get('plan2', false, load('{"datasetVersion":1}'));
+  assert.equal(plans.length, 1);
+
+  const item = (firstNeeded, ...refs) => ({ firstNeeded, prints: refs.map((ref) => ({ ref })) });
+  assert.deepEqual(planRefs(JSON.stringify({ items: [item('2026-12-28', 'CU'), item('2027-01-02', 'B', 'A'), item('2026-12-30', 'A'), item('2026-12-28', 'B'), {}] }), '2026-12-30'), ['A', 'B', 'CU']);
+  assert.deepEqual(planRefs('{}', '2026-12-30'), []);
 });

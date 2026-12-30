@@ -3,8 +3,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { FACTORY_TECH_LABELS, formatVnDateShort, getMachineTechnologies, getMachineTechnology, TODAY } from '../data/seedData';
 import type { SupportItem } from '../types/khungban';
-import { fetchKhungByRef, formatKehoachSizeSummary, frameSplitText, isSpareFrame, type KehoachKhungResponse } from '../services/kehoachApi';
+import { formatKehoachSizeSummary, frameSplitText, isSpareFrame } from '../services/kehoachApi';
 import { styleKey } from '../utils/demandScope';
+import { useTlkt } from '../utils/useTlkt';
 import { getVietnamNow } from '../utils/prepSchedule';
 import { isDamagedFrameText } from '../utils/screenRoomTick';
 import { colorsOf, MAX_COPIES, seasonsOf, setsNotInPlan, SUPPORT_REASONS, supportFrames, supportProblem, tlktFrameSets, withCopies, type SupportDraft } from '../utils/supportRequests';
@@ -73,9 +74,7 @@ export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const [search, setSearch] = useState('');
   const [listOpen, setListOpen] = useState(false);
   const [code, setCode] = useState('');
-  const [tlkt, setTlkt] = useState<KehoachKhungResponse | null>(null);
-  const [error, setError] = useState('');
-  const [attempt, setAttempt] = useState(0);
+  const { data: tlkt, error, note: tlktNote, changes, retry } = useTlkt(code);
   const [seasonPick, setSeasonPick] = useState<string>();
   const [colorPicks, setColorPicks] = useState<string[]>([]);
   const [techPicks, setTechPicks] = useState<string[]>([]);
@@ -110,20 +109,14 @@ export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const q = styleKey(search);
   const suggestions = styles.filter((s) => !q || [s.code, s.customer, ...s.techs].some((t) => styleKey(t).includes(q)));
 
+  // Bản TLKT mới khác bản đang xem: vị trí khung có thể đổi, không giữ lựa chọn cũ.
   useEffect(() => {
-    if (!code) return;
-    const controller = new AbortController();
-    fetchKhungByRef(code, undefined, controller.signal)
-      .then((data) => { if (!controller.signal.aborted) setTlkt(data); })
-      .catch((e: unknown) => {
-        if (!controller.signal.aborted) setError(e instanceof Error && e.name !== 'AbortError' ? e.message : 'API Kế hoạch chưa trả lời.');
-      });
-    return () => controller.abort();
-  }, [code, attempt]);
+    if (changes) setPicked({});
+  }, [changes]);
 
   const chooseCode = (next: string) => {
     setCode(next.trim());
-    setTlkt(null); setError(''); setSeasonPick(undefined); setColorPicks([]); setTechPicks([]); setPicked({}); setManual(false); setListOpen(false); setTried(false);
+    setSeasonPick(undefined); setColorPicks([]); setTechPicks([]); setPicked({}); setManual(false); setListOpen(false); setTried(false);
   };
 
   const customer = styles.find((s) => styleKey(s.code) === styleKey(code))?.customer ?? tlkt?.items[0]?.customer ?? 'Nội bộ';
@@ -258,10 +251,11 @@ export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         {code && !manual && (
           <>
             {!tlkt && !error && <p role="status" className="rounded-lg bg-ink-well px-3 py-2.5 text-sm text-ink-charcoal">Đang tra TLKT mã {code}. Lần đầu có thể mất khoảng 15 giây.</p>}
+            {tlktNote && <p role="status" className={`rounded-lg px-3 py-2.5 text-sm ${changes ? 'bg-amber-50 text-amber-950' : 'bg-ink-well text-ink-charcoal'}`}>{tlktNote}{changes > 0 && ' Kiểm tra và chọn lại khung cần chụp.'}</p>}
             {(error || noFrames) && (
               <div role="alert" className="rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-950">
                 <p>{error || `TLKT chưa có khung cho mã ${code}${season ? ` mùa ${season}` : ''}${colors.length ? ` màu ${colors.join(', ')}` : ''}.`}</p>
-                {error && <button type="button" onClick={() => { setError(''); setAttempt((n) => n + 1); }} className={`${dialogBtn.link} mr-4`}>Tra lại</button>}
+                {error && <button type="button" onClick={retry} className={`${dialogBtn.link} mr-4`}>Tra lại</button>}
               </div>
             )}
             {seasons.length > 0 && (
