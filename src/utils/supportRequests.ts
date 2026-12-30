@@ -56,18 +56,60 @@ export function tlktFrameSets(response: KehoachKhungResponse, season: string, co
   return out;
 }
 
+export const MAX_COPIES = 20;
+const COPY_KEY = /#\d+$/;
+/** Số khung gốc của bộ, không tính bản chụp thêm. */
+export const setFrameCount = (item: SupportItem) => item.keys.filter((k) => !COPY_KEY.test(k)).length;
+
+/** Khung đã chọn kèm số lượng. Mỗi bản thêm là một khung riêng (khóa "#2", nhãn "Bản 2/3") để chụp và tích từng cái. */
+export function withCopies(set: SupportItem, qty: Record<number, number>): SupportItem {
+  const keys = [...set.keys];
+  const labels = [...set.labels];
+  const picked: number[] = [];
+  set.keys.forEach((key, i) => {
+    const n = qty[i] ?? 0;
+    if (n < 1) return;
+    picked.push(i);
+    if (n > 1) labels[i] = `${set.labels[i]} · Bản 1/${n}`;
+    for (let c = 2; c <= n; c += 1) {
+      picked.push(keys.length);
+      keys.push(`${key}#${c}`);
+      labels.push(`${set.labels[i]} · Bản ${c}/${n}`);
+    }
+  });
+  return { ...set, keys, labels, picked };
+}
+
 const bareKey = (key: string) => key.replace(/^P\d+\|/, '');
 const same = (a: string | undefined, b: string | undefined) => styleKey(a ?? '') === styleKey(b ?? '');
 
+type SupportScope = Pick<SupportRequest, 'styleCode' | 'season' | 'items'>;
+const sameStyle = (r: PrepRequest, sr: SupportScope) => !r.orderCancelled && same(r.styleCode, sr.styleCode) && (!r.kehoachSeason || !sr.season || same(r.kehoachSeason, sr.season));
+const sameSet = (r: PrepRequest, item: SupportItem) => getMachineTechnology(r.machine) === item.technology && (r.kehoachNoFrameCode ? !item.frameCode : same(r.groupSize, item.frameCode || item.print));
+
+/** Bộ khung không có phiếu kế hoạch nào (kể cả đã chụp) cho đúng mã, mùa, màu, công nghệ: nhắc người gửi và Phòng Bảng kiểm tra lại. */
+export function setsNotInPlan(sr: SupportScope, requests: PrepRequest[]): SupportItem[] {
+  const plan = requests.filter((r) => r.type === 'SAN_XUAT');
+  if (!plan.length) return []; // chưa đọc được kế hoạch thì không kết luận
+  return sr.items.filter((item) => !plan.some((r) => {
+    if (!sameStyle(r, sr) || !sameSet(r, item)) return false;
+    const colors = [...Object.keys(r.kehoachColorDays ?? {}), ...r.selectedLayers.flatMap((l) => kehoachFrameColors(l) ?? [])];
+    return !item.color || !colors.length || colors.some((c) => same(c, item.color));
+  }));
+}
+
 /** Khung đã chọn đang nằm ở phiếu nào chưa chụp; `fresh` là khung chưa có phiếu hoặc đã chụp, cần tạo phiếu. */
-export function resolveSupport(sr: Pick<SupportRequest, 'styleCode' | 'season' | 'items'>, requests: PrepRequest[]) {
+export function resolveSupport(sr: SupportScope, requests: PrepRequest[]) {
   const links = new Map<string, Set<string> | null>(); // null: tính theo cả phiếu
   const fresh: SupportItem[] = [];
-  const open = requests.filter((r) => r.status !== 'DA_XONG' && !r.orderCancelled && same(r.styleCode, sr.styleCode) && (!r.kehoachSeason || !sr.season || same(r.kehoachSeason, sr.season)));
+  const open = requests.filter((r) => r.status !== 'DA_XONG' && sameStyle(r, sr));
   for (const item of sr.items) {
-    const tickets = open.filter((r) => getMachineTechnology(r.machine) === item.technology && (r.kehoachNoFrameCode ? !item.frameCode : same(r.groupSize, item.frameCode || item.print)));
+    const tickets = open.filter((r) => sameSet(r, item));
     const left = item.picked.filter((i) => !tickets.some((t) => {
       const keys = t.frameApprovalKeys ?? [];
+      // Bản chụp thêm không có trong phiếu kế hoạch, chỉ trỏ về phiếu đã có đúng bản đó.
+      const copy = COPY_KEY.test(item.keys[i]);
+      if (copy && !keys.map(bareKey).includes(item.keys[i])) return false;
       // Phiếu chưa có chi tiết từng khung: không biết khung nào nên tính theo cả phiếu.
       if (t.kehoachNoFrameCode || keys.length === 0 || keys.every((k) => k.startsWith('KCC-FALLBACK:'))) {
         links.set(t.id, null);
@@ -75,7 +117,7 @@ export function resolveSupport(sr: Pick<SupportRequest, 'styleCode' | 'season' |
       }
       const bare = keys.map(bareKey);
       // Màu khác nhưng cùng một bộ khung; phiếu đã có khung riêng của màu này thì chỉ lấy khung của màu đó.
-      const sharedSet = item.keys.every((k) => bare.includes(k)) && !t.selectedLayers.some((l) => kehoachFrameColors(l)?.some((c) => same(c, item.color)));
+      const sharedSet = item.keys.every((k) => COPY_KEY.test(k) || bare.includes(k)) && !t.selectedLayers.some((l) => kehoachFrameColors(l)?.some((c) => same(c, item.color)));
       const done = new Set(t.completedFrameIndices ?? []);
       const at = bare.findIndex((k, idx) => {
         if (k !== item.keys[i] || done.has(idx)) return false;
@@ -132,6 +174,10 @@ export function dropUnshotSupportTickets(sr: SupportRequest, requests: PrepReque
 
 export const supportFrames = (sr: Pick<SupportRequest, 'items'>) => sr.items.reduce((n, i) => n + i.picked.length, 0);
 export const isOpenSupport = (sr: SupportRequest) => sr.status === 'CHO' || sr.status === 'NHAN';
+
+/** Phiếu (và khung) nằm trong các đề nghị hỗ trợ đang mở. */
+export const openSupportLinks = (list: SupportRequest[] | undefined, requests: PrepRequest[]) =>
+  (list ?? []).filter(isOpenSupport).flatMap((sr) => (sr.links ?? resolveSupport(sr, requests).links).map((l) => ({ ...l, sr })));
 
 /** Đề nghị đã nhận mà mọi khung đã chụp. Phiếu không còn trong app thì chưa coi là xong. */
 export function supportDone(sr: SupportRequest, requests: PrepRequest[]): boolean {

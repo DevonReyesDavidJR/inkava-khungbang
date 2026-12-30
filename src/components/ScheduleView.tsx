@@ -1,6 +1,6 @@
 import { StatusTile, WORK_TYPE_TONE } from './StatusTile';
 import { DayStrip, dayTitle } from './DayStrip';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FileXls,
   Lightning,
@@ -35,7 +35,7 @@ import { OffPlanNoteControl } from './OffPlanNoteControl';
 import { offPlanInfo } from '../utils/offPlanNotes';
 import { ErrorReportList } from './ErrorReportList';
 import { SupportRequestPanel, SupportTag } from './SupportRequestPanel';
-import { isOpenSupport, resolveSupport } from '../utils/supportRequests';
+import { openSupportLinks } from '../utils/supportRequests';
 import { errorReportText, errorReportsForCodes, openErrorReports, SIDE_LABEL } from '../utils/errorReports';
 import { registerFrameKey } from '../utils/registerFrame';
 import { ShotsNotInPlan } from './ShotsNotInPlan';
@@ -49,7 +49,7 @@ import { EmptyFrameIllustration } from './ScreenMotif';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { getPermissions } from '../auth/permissions';
 import { Dialog, dialogBtn, dialogCheckbox, dialogInput, FrameLabel, FrameSpecHeader, NextWeekTag } from './Dialog';
-import { getPrepPriority } from '../utils/prepSchedule';
+import { getPrepPriority, shootTier } from '../utils/prepSchedule';
 import { stampIsoDate } from '../utils/demandScope';
 import { sharesFrameSet } from '../utils/frameSet';
 import {
@@ -120,6 +120,13 @@ function OtherMachineFrames({ requests }: { requests: PrepRequest[] }) {
 }
 
 const COLORS_PREVIEW = 3;
+
+/** Mỗi loại một khối riêng, đúng thứ tự của shootTier. */
+const LIST_KINDS: { type: WorkOrderType; label: string; dot: string }[] = [
+  { type: 'AD_HOC', label: 'Hỗ trợ / đột xuất', dot: 'bg-red-700' },
+  { type: 'SAN_XUAT', label: 'Kế hoạch', dot: WORK_TYPE_TONE.SAN_XUAT.dot },
+  { type: 'MAU', label: 'Mẫu', dot: WORK_TYPE_TONE.MAU.dot },
+];
 
 interface ScheduleViewProps {
   onOpenAdHoc?: () => void;
@@ -927,11 +934,21 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       return map;
     }, new Map<string, number>());
 
+  // Phiếu nằm trong đề nghị chụp hỗ trợ đang mở: gắn nhãn và lên đầu danh sách.
+  const supportLinks = openSupportLinks(supportRequests, requests);
+  const supportByReq = new Map(supportLinks.map((l) => [l.requestId, l.sr] as const));
+  const byTier = (a: PrepRequest, b: PrepRequest) => shootTier(a, supportByReq) - shootTier(b, supportByReq);
+
   const waitingList = scopedRequests
     .filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled && !r.kehoachLate && matchesFilters(r))
-    .sort((a, b) => getPrepPriority(a) - getPrepPriority(b) || a.neededDate.localeCompare(b.neededDate));
+    .sort((a, b) => byTier(a, b) || getPrepPriority(a) - getPrepPriority(b) || a.neededDate.localeCompare(b.neededDate));
 
-  const waitingGroups = groupRequestsByStyle(waitingList, false);
+  // Tách loại trước khi nhóm mã, để phiếu hỗ trợ không gộp chung hàng với phiếu kế hoạch dùng cùng khung.
+  const splitByKind = (list: PrepRequest[]) => LIST_KINDS
+    .map((k) => ({ ...k, groups: groupRequestsByStyle(list.filter((r) => r.type === k.type), false) }))
+    .filter((k) => k.groups.length > 0);
+
+  const waitingSections = splitByKind(waitingList);
   const waitingCount = scopedRequests.filter((r) => r.status === 'CHO_XEP' && !r.orderCancelled && !r.kehoachLate).length;
 
   const weekDateSet = new Set(dayLoadSummaries.map((d) => d.date));
@@ -940,7 +957,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     : dayLoadSummaries.reduce((s, d) => s + d.plannedRemaining, 0); // mỗi khung tính một lần, không cộng dồn qua các ngày chạy
 
   // Tìm mã trong hàng tồn theo chữ trên phiếu, vì phiếu Kế hoạch không còn thì không có trong lịch API.
-  const backlogGroups = isSampleTeam ? [] : groupRequestsByStyle(backlogRequests(syncedRequests, TODAY).filter((r) => matchesFilters(r, false)), false);
+  const backlogSections = isSampleTeam ? [] : splitByKind(backlogRequests(syncedRequests, TODAY).filter((r) => matchesFilters(r, false)).sort(byTier));
+  const backlogGroups = backlogSections.flatMap((k) => k.groups);
   const weekPlanned = dayLoadSummaries.reduce((s, d) => s + d.total, 0);
 
   const inDay = (r: (typeof scopedRequests)[number], day: string) => {
@@ -955,9 +973,6 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     return Boolean(realtimeSync.from && realtimeSync.to && r.plannedDate >= realtimeSync.from && r.plannedDate <= realtimeSync.to);
   };
 
-  // Phiếu nằm trong đề nghị chụp hỗ trợ đang mở: gắn nhãn và lên đầu ngày của nó.
-  const supportLinks = (supportRequests ?? []).filter(isOpenSupport).flatMap((sr) => (sr.links ?? resolveSupport(sr, requests).links).map((l) => ({ ...l, sr })));
-  const supportByReq = new Map(supportLinks.map((l) => [l.requestId, l.sr] as const));
   /** Khung đang được đề nghị chụp hỗ trợ, để Phòng Bảng biết chụp khung nào trước trong bộ. */
   const isSupportFrame = (item: ModalFrameItem) => {
     const key = requests.find((r) => r.id === item.reqId)?.frameApprovalKeys?.[item.globalIndex];
@@ -968,13 +983,13 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     .filter((r) => matchesFilters(r) && inDay(r, selectedDay))
     .sort(
       (a, b) =>
+        byTier(a, b) ||
         (a.plannedDate || '9999-99-99').localeCompare(b.plannedDate || '9999-99-99') ||
-        Number(supportByReq.has(b.id)) - Number(supportByReq.has(a.id)) ||
         getPrepPriority(a) - getPrepPriority(b) ||
         a.styleCode.localeCompare(b.styleCode)
     );
 
-  const dayGroups = groupRequestsByStyle(dayList, false);
+  const daySections = splitByKind(dayList);
 
   // Lịch sử: khung đã xong trong ngày đang xem (tuần thì lấy hôm nay). Chỉ để xem/sửa duyệt, không tính vào số khung cần chụp.
   const historyDay = selectedDay === 'WEEK' ? TODAY : selectedDay;
@@ -1510,6 +1525,20 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   });
   const dayErrors = openErrors.filter((r) => r.scope === 'DAY' && (selectedDay === 'WEEK' ? days.some((d) => d.date === r.day) : r.day === selectedDay));
 
+  const kindTitle = (k: (typeof daySections)[number]) => (
+    <>
+      <span aria-hidden="true" className={`mr-2 inline-block size-2.5 rounded-[2px] ${k.dot}`} />
+      {k.label}
+      <span className="ml-2 text-xs font-normal tabular-nums text-ink-muted">
+        {new Set(k.groups.flatMap((g) => g.styleCodes)).size} mã · {k.groups.reduce((n, g) => n + g.doneFrames, 0)}/{k.groups.reduce((n, g) => n + g.totalFrames, 0)} khung đã chụp
+      </span>
+    </>
+  );
+  const kindCard = (k: (typeof daySections)[number]) => <h3 className="bg-ink-paper px-4 py-2 text-sm font-semibold text-ink-charcoal">{kindTitle(k)}</h3>;
+  const kindRow = (k: (typeof daySections)[number], cols: number) => (
+    <tr className="bg-ink-paper"><th scope="rowgroup" colSpan={cols} className="px-4 py-2 text-left text-sm font-semibold text-ink-charcoal">{kindTitle(k)}</th></tr>
+  );
+
   const TABLE_HEAD = (
     <>
       <colgroup>
@@ -1712,13 +1741,13 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         <section key={`waiting-${typeFilter}`} className="ink-panel-in min-w-0 max-w-full overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
           {/* Mobile Cards (< md) - Grouped by Style Code */}
           <div className="divide-y divide-ink-border md:hidden">
-            {waitingGroups.length === 0 ? (
+            {waitingSections.length === 0 ? (
               <div className="p-6 text-center text-sm text-ink-muted">
                 <EmptyFrameIllustration compact />
                 Không có yêu cầu nào đang chờ xếp theo bộ lọc hiện tại.
               </div>
             ) : (
-              waitingGroups.map((g) => {
+              waitingSections.map((k) => <Fragment key={k.type}>{kindCard(k)}{k.groups.map((g) => {
                 const defaultDate = days.some((d) => d.date === g.earliestNeededDate)
                   ? g.earliestNeededDate
                   : days[0].date;
@@ -1811,7 +1840,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                     )}
                   </div>
                 );
-              })
+              })}</Fragment>)
             )}
           </div>
 
@@ -1833,7 +1862,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-ink-border">
-                {waitingGroups.length === 0 ? (
+                {waitingSections.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="px-4 py-8 text-center text-sm text-ink-muted">
                       <EmptyFrameIllustration compact />
@@ -1841,7 +1870,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                     </td>
                   </tr>
                 ) : (
-                  waitingGroups.map((g) => {
+                  waitingSections.map((k) => <Fragment key={k.type}>{kindRow(k, 4)}{k.groups.map((g) => {
                     const defaultDate = days.some((d) => d.date === g.earliestNeededDate)
                       ? g.earliestNeededDate
                       : days[0].date;
@@ -1941,7 +1970,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                         </td>
                       </tr>
                     );
-                  })
+                  })}</Fragment>)
                 )}
               </tbody>
             </table>
@@ -1974,10 +2003,10 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
 
           {!isSampleTeam && (
             <BacklogMenu groups={backlogGroups} filtered={hasActiveFilters} open={backlogOpen} onToggle={() => setBacklogOpen((v) => !v)}>
-              <div className="divide-y divide-ink-border md:hidden">{backlogGroups.map((g) => renderCard(g, true))}</div>
+              <div className="divide-y divide-ink-border md:hidden">{backlogSections.map((k) => <Fragment key={k.type}>{kindCard(k)}{k.groups.map((g) => renderCard(g, true))}</Fragment>)}</div>
               <table className="hidden w-full table-fixed border-collapse text-left text-xs md:table lg:text-sm">
                 {TABLE_HEAD}
-                <tbody className="divide-y divide-ink-border">{backlogGroups.map((g) => renderRow(g, true))}</tbody>
+                <tbody className="divide-y divide-ink-border">{backlogSections.map((k) => <Fragment key={k.type}>{kindRow(k, 3)}{k.groups.map((g) => renderRow(g, true))}</Fragment>)}</tbody>
               </table>
             </BacklogMenu>
           )}
@@ -2004,64 +2033,37 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
             </div>
           )}
 
-          <section key={`day-${selectedDay}-${typeFilter}`} className="ink-panel-in min-w-0 max-w-full overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
-            {/* Mobile Stacked Cards (< md) - Clean Confirmation View */}
-            <div className="divide-y divide-ink-border md:hidden">
-              {dayGroups.length === 0 ? (
-                <div className="p-6 text-center text-sm text-ink-muted">
-                  <EmptyFrameIllustration compact />
-                  <p>
-                    {hasActiveFilters
-                      ? 'Không có khung nào khớp bộ lọc hiện tại.'
-                      : `Chưa có khung nào được xếp ${selectedDay === 'WEEK' ? 'trong tuần này' : `vào ngày ${formatVnDateFull(selectedDay)}`}.`}
-                  </p>
-                  {hasActiveFilters && (
-                    <button
-                      type="button"
-                      onClick={clearAllFilters}
-                      className="mt-3 inline-flex min-h-9 items-center gap-1 rounded-lg border border-ink-border bg-white px-3 text-xs font-medium text-ink-accent hover:bg-ink-paper"
-                    >
-                      <X size={13} aria-hidden="true" /> Xóa bộ lọc
-                    </button>
-                  )}
-                </div>
-              ) : (
-                dayGroups.map((g) => renderCard(g))
-              )}
-            </div>
-
-            {/* Desktop Table (md+) - Clean 3-Column Full-Day Confirmation Schedule */}
-            <div className="hidden md:block">
-              <table className="w-full table-fixed border-collapse text-left text-xs lg:text-sm">
+          {daySections.length === 0 && (
+            <section key={`day-${selectedDay}-${typeFilter}`} className="ink-panel-in min-w-0 max-w-full overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
+              <div className="p-6 text-center text-sm text-ink-muted">
+                <EmptyFrameIllustration compact />
+                <p>
+                  {hasActiveFilters
+                    ? 'Không có khung nào khớp bộ lọc hiện tại.'
+                    : `Chưa có khung nào được xếp ${selectedDay === 'WEEK' ? 'trong tuần này' : `vào ngày ${formatVnDateFull(selectedDay)}`}.`}
+                </p>
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={clearAllFilters}
+                    className="mt-3 inline-flex min-h-9 items-center gap-1 rounded-lg border border-ink-border bg-white px-3 text-xs font-medium text-ink-accent hover:bg-ink-paper"
+                  >
+                    <X size={13} aria-hidden="true" /> Xóa bộ lọc
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
+          {daySections.map((k) => (
+            <section key={`day-${selectedDay}-${typeFilter}-${k.type}`} aria-labelledby={`day-${k.type}`} className="ink-panel-in min-w-0 max-w-full overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
+              <h3 id={`day-${k.type}`} className="border-b border-ink-border px-4 py-3 text-base font-semibold text-ink-charcoal">{kindTitle(k)}</h3>
+              <div className="divide-y divide-ink-border md:hidden">{k.groups.map((g) => renderCard(g))}</div>
+              <table className="hidden w-full table-fixed border-collapse text-left text-xs md:table lg:text-sm">
                 {TABLE_HEAD}
-                <tbody className="divide-y divide-ink-border">
-                  {dayGroups.length === 0 ? (
-                    <tr>
-                      <td colSpan={3} className="px-4 py-8 text-center text-sm text-ink-muted">
-                        <EmptyFrameIllustration compact />
-                        <p>
-                          {hasActiveFilters
-                            ? 'Không có khung nào khớp bộ lọc hiện tại.'
-                            : `Chưa có khung nào được xếp ${selectedDay === 'WEEK' ? 'trong tuần này' : `vào ngày ${formatVnDateFull(selectedDay)}`}.`}
-                        </p>
-                        {hasActiveFilters && (
-                          <button
-                            type="button"
-                            onClick={clearAllFilters}
-                            className="mt-3 inline-flex min-h-9 items-center gap-1 rounded-lg border border-ink-border bg-white px-3 text-xs font-medium text-ink-accent hover:bg-ink-paper"
-                          >
-                            <X size={13} aria-hidden="true" /> Xóa bộ lọc
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ) : (
-                    dayGroups.map((g) => renderRow(g))
-                  )}
-                </tbody>
+                <tbody className="divide-y divide-ink-border">{k.groups.map((g) => renderRow(g))}</tbody>
               </table>
-            </div>
-          </section>
+            </section>
+          ))}
 
           {historyGroups.length > 0 && (
             <section aria-labelledby="history-title" className="min-w-0 max-w-full overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">

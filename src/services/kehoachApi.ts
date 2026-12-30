@@ -994,7 +994,7 @@ function minusOneDayIso(isoDate: string): string {
  * (Phòng Bảng xác nhận 30/12/2026). Tên film hay lặp ("1/1") nên nơi gọi phải so thêm hình in. Khung tạm (chưa có chi tiết): null.
  */
 export function physicalFrameKey(key: string): string | null {
-  const json = key.replace(/^P\d+\|/, '').replace(/:\d+$/, '');
+  const json = key.replace(/^P\d+\|/, '').replace(/(:\d+)?(#\d+)?$/, '');
   if (!json.startsWith('[')) return null;
   const [film, , lua, mesh, xeo, , standard, thickness] = JSON.parse(json) as string[];
   return [film, lua || mesh, xeo, standard, thickness].map((v) => v.replace(/\s+/g, '').toUpperCase()).join('|');

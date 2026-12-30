@@ -19,6 +19,8 @@ import { TodayShootSuggestions } from './TodayShootSuggestions';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
 import { PlanVsShotPanel } from './PlanVsShotPanel';
 import type { PrepRequest } from '../types/khungban';
+import { shootTier } from '../utils/prepSchedule';
+import { openSupportLinks } from '../utils/supportRequests';
 
 interface DashboardViewProps {
   onNavigate: (tab: string) => void;
@@ -77,6 +79,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     currentRole,
     dayLoadSummaries,
     requests,
+    supportRequests,
     disposals,
     shortageAlerts,
     demands,
@@ -96,9 +99,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     .sort((a, b) => Number(b.urgent) - Number(a.urgent) || a.neededDate.localeCompare(b.neededDate));
   const doneRequests = activeRequests.filter((r) => r.status === 'DA_XONG');
 
+  const supportIds = new Set(openSupportLinks(supportRequests, requests).map((l) => l.requestId));
   const openUrgentRequests = activeRequests.filter(
     (r) => r.status !== 'DA_XONG' && (r.urgent || r.type === 'AD_HOC')
-  );
+  ).sort((a, b) => shootTier(a, supportIds) - shootTier(b, supportIds) || a.neededDate.localeCompare(b.neededDate));
 
   const todaySummary = dayLoadSummaries.find((d) => d.date === TODAY) ?? dayLoadSummaries[0];
   const overloadDays = dayLoadSummaries.filter((d) => d.over > 0);

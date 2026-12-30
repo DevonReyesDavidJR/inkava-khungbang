@@ -1,3 +1,4 @@
+import { Minus, Plus } from '@phosphor-icons/react';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { FACTORY_TECH_LABELS, formatVnDateShort, getMachineTechnologies, getMachineTechnology, TODAY } from '../data/seedData';
@@ -6,7 +7,8 @@ import { fetchKhungByRef, formatKehoachSizeSummary, type KehoachKhungResponse } 
 import { styleKey } from '../utils/demandScope';
 import { getVietnamNow } from '../utils/prepSchedule';
 import { isDamagedFrameText } from '../utils/screenRoomTick';
-import { colorsOf, seasonsOf, SUPPORT_REASONS, supportFrames, supportProblem, tlktFrameSets, type SupportDraft } from '../utils/supportRequests';
+import { colorsOf, MAX_COPIES, seasonsOf, setsNotInPlan, SUPPORT_REASONS, supportFrames, supportProblem, tlktFrameSets, withCopies, type SupportDraft } from '../utils/supportRequests';
+import { NotInPlanNote } from './SupportRequestPanel';
 import { Dialog, dialogBtn, dialogCheckbox, DialogChoices, dialogInput, FrameLabel } from './Dialog';
 
 const field = 'block text-sm font-medium text-ink-charcoal';
@@ -42,9 +44,32 @@ function MultiChoices({ legend, options, value, onToggle }: {
   );
 }
 
+/** Số bản cần chụp của một khung. */
+function CopyStepper({ value, name, onChange }: { value: number; name: string; onChange: (n: number) => void }) {
+  const btn = 'grid size-11 place-items-center text-ink-charcoal hover:bg-ink-well disabled:text-slate-400 md:size-9';
+  return (
+    <span className="flex shrink-0 items-center gap-2">
+      <span className="text-xs text-ink-muted max-sm:sr-only" aria-hidden="true">Số lượng</span>
+      <span className="flex overflow-hidden rounded-lg border border-slate-400 bg-white">
+        <button type="button" aria-label={`Bớt 1 bản ${name}`} disabled={value <= 1} onClick={() => onChange(value - 1)} className={btn}><Minus size={14} weight="bold" aria-hidden="true" /></button>
+        <input
+          type="text"
+          inputMode="numeric"
+          aria-label={`Số lượng ${name}`}
+          value={value}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => onChange(Math.min(MAX_COPIES, Math.max(1, Number(e.target.value.replace(/\D/g, '')) || 1)))}
+          className="w-10 border-x border-slate-400 text-center text-sm font-semibold tabular-nums text-ink-charcoal"
+        />
+        <button type="button" aria-label={`Thêm 1 bản ${name}`} disabled={value >= MAX_COPIES} onClick={() => onChange(value + 1)} className={btn}><Plus size={14} weight="bold" aria-hidden="true" /></button>
+      </span>
+    </span>
+  );
+}
+
 /** Đề nghị Phòng Bảng chụp gấp: mã, mùa, màu, công nghệ, rồi khung theo TLKT. */
 export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
-  const { addSupportRequest, demands, kehoachAssignments, supportRequests } = useKhungBan();
+  const { addSupportRequest, demands, kehoachAssignments, requests, supportRequests } = useKhungBan();
   const [search, setSearch] = useState('');
   const [listOpen, setListOpen] = useState(false);
   const [code, setCode] = useState('');
@@ -54,7 +79,7 @@ export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const [seasonPick, setSeasonPick] = useState<string>();
   const [colorPicks, setColorPicks] = useState<string[]>([]);
   const [techPicks, setTechPicks] = useState<string[]>([]);
-  const [picked, setPicked] = useState<Record<string, number[]>>({});
+  const [picked, setPicked] = useState<Record<string, Record<number, number>>>({}); // bộ khung -> vị trí khung -> số lượng;
   const [manual, setManual] = useState(false);
   const [manualTech, setManualTech] = useState('');
   const [manualName, setManualName] = useState('');
@@ -116,7 +141,7 @@ export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
   const count = Number(manualCount);
   const items: SupportItem[] = !manual
-    ? shownSets.filter((s) => picked[setId(s)]?.length).map((s) => ({ ...s, picked: picked[setId(s)] }))
+    ? shownSets.map((s) => withCopies(s, picked[setId(s)] ?? {})).filter((s) => s.picked.length)
     : manualTech && manualName.trim() && Number.isInteger(count) && count > 0 && count <= 50
       ? [{
           technology: manualTech, frameCode: manualName.trim(), sizes: [], color: manualColor.trim(), print: manualName.trim(),
@@ -127,6 +152,7 @@ export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
       : [];
   const draft: SupportDraft = { styleCode: code, customer, season: manual ? manualSeason.trim() : season ?? '', items, neededDate, neededTime, reason, note: note.trim() || undefined };
   const total = supportFrames(draft);
+  const notInPlan = new Set(setsNotInPlan(draft, requests).map(setId));
   const problem = code && manual && !items.length ? 'Nhập công nghệ, tên khung và số khung (1 đến 50).' : supportProblem(draft, supportRequests, getVietnamNow());
 
   const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
@@ -135,7 +161,7 @@ export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     sets.filter(gone).forEach((s) => delete next[setId(s)]);
     return next;
   });
-  const setFrames = (s: SupportItem, frames: number[]) => setPicked((prev) => ({ ...prev, [setId(s)]: frames }));
+  const setFrames = (s: SupportItem, qty: Record<number, number>) => setPicked((prev) => ({ ...prev, [setId(s)]: qty }));
 
   return (
     <Dialog
@@ -262,8 +288,10 @@ export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
               <section className="space-y-3">
                 <h3 className="text-sm font-medium text-ink-charcoal">Khung cần chụp</h3>
                 {shownSets.map((s) => {
-                  const on = picked[setId(s)] ?? [];
-                  const all = on.length === s.keys.length;
+                  const qty = picked[setId(s)] ?? {};
+                  const on = Object.keys(qty).length;
+                  const all = on === s.keys.length;
+                  const shots = Object.values(qty).reduce((n, q) => n + q, 0);
                   const size = formatKehoachSizeSummary(undefined, s.sizes);
                   return (
                     <div key={setId(s)} className="overflow-hidden rounded-lg border border-ink-border">
@@ -272,25 +300,29 @@ export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                           type="checkbox"
                           className={dialogCheckbox}
                           checked={all}
-                          ref={(el) => { if (el) el.indeterminate = on.length > 0 && !all; }}
-                          onChange={() => setFrames(s, all ? [] : s.keys.map((_, i) => i))}
+                          ref={(el) => { if (el) el.indeterminate = on > 0 && !all; }}
+                          onChange={() => setFrames(s, all ? {} : Object.fromEntries(s.keys.map((_, i) => [i, qty[i] ?? 1])))}
                         />
                         <span className="min-w-0 flex-1 break-words text-sm">
                           <span className="font-semibold text-ink-charcoal">{s.technology}, {s.frameCode || 'chưa có mã khung'}</span>
                           <span className="block text-xs text-ink-muted">{[size && `Size ${size}`, colors.length > 1 && `màu ${s.color}`, s.print].filter(Boolean).join(', ')}</span>
                         </span>
-                        <span className="shrink-0 text-xs tabular-nums text-ink-muted">{on.length}/{s.keys.length} khung</span>
+                        <span className="shrink-0 text-xs tabular-nums text-ink-muted">{on}/{s.keys.length} khung{shots > on && `, chụp ${shots}`}</span>
                       </label>
+                      {notInPlan.has(setId(s)) && <div className="border-b border-ink-border p-2"><NotInPlanNote>Kiểm tra lại mùa, màu, công nghệ và mã khung trước khi gửi.</NotInPlanNote></div>}
                       {s.labels.map((label, i) => (
-                        <label key={s.keys[i]} className={`flex min-h-12 cursor-pointer items-center gap-3 border-b border-ink-border px-3.5 py-1.5 last:border-b-0 ${on.includes(i) ? 'bg-ink-well' : 'hover:bg-ink-paper'}`}>
-                          <input
-                            type="checkbox"
-                            className={dialogCheckbox}
-                            checked={on.includes(i)}
-                            onChange={() => setFrames(s, on.includes(i) ? on.filter((x) => x !== i) : [...on, i].sort((a, b) => a - b))}
-                          />
-                          <FrameLabel label={label} />
-                        </label>
+                        <div key={s.keys[i]} className={`flex items-center gap-2 border-b border-ink-border pr-3.5 last:border-b-0 ${qty[i] ? 'bg-ink-well' : 'hover:bg-ink-paper'}`}>
+                          <label className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 py-1.5 pl-3.5">
+                            <input
+                              type="checkbox"
+                              className={dialogCheckbox}
+                              checked={Boolean(qty[i])}
+                              onChange={() => { const { [i]: was, ...rest } = qty; setFrames(s, was ? rest : { ...qty, [i]: 1 }); }}
+                            />
+                            <FrameLabel label={label} />
+                          </label>
+                          {qty[i] > 0 && <CopyStepper value={qty[i]} name={`khung ${i + 1}`} onChange={(n) => setFrames(s, { ...qty, [i]: n })} />}
+                        </div>
                       ))}
                     </div>
                   );
@@ -323,6 +355,7 @@ export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 <input type="number" inputMode="numeric" min={1} max={50} value={manualCount} onChange={(e) => setManualCount(e.target.value)} className={`${dialogInput} mt-1.5 tabular-nums`} />
               </label>
             </div>
+            {notInPlan.size > 0 && <div className="mt-3"><NotInPlanNote>Kiểm tra lại mùa, màu, công nghệ và mã khung trước khi gửi.</NotInPlanNote></div>}
             <button type="button" onClick={() => setManual(false)} className={dialogBtn.link}>Chọn theo TLKT</button>
           </section>
         )}

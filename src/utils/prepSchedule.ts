@@ -16,6 +16,12 @@ export function getPrepPriority(request: PrepRequest, todayIso?: string): number
   return 3;
 }
 
+/** Thứ tự chụp: hỗ trợ / đột xuất trước, rồi kế hoạch, mẫu sau cùng (kể cả mẫu khẩn). `supportIds`: phiếu kế hoạch hoặc mẫu đang được đề nghị hỗ trợ. */
+export function shootTier(r: Pick<PrepRequest, 'id' | 'type'>, supportIds?: { has(id: string): boolean }): number {
+  if (r.type === 'AD_HOC' || supportIds?.has(r.id)) return 0;
+  return r.type === 'MAU' ? 2 : 1;
+}
+
 export function getVietnamDate(): string {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
 }

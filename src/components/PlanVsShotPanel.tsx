@@ -27,12 +27,12 @@ const PERIODS: { id: Period; label: string; prev?: string; now?: string; next?: 
   { id: 'CUSTOM', label: 'Tùy chọn' },
 ];
 
-// Việc còn phải làm đứng trước, mã chưa cần chụp đứng cuối.
+// Hỗ trợ đứng đầu, rồi việc còn phải làm, mã chưa cần chụp đứng cuối.
 const EXTRA_RESULTS: PlanVsShotResult[] = ['NGOAI_KH', 'HO_TRO', 'CHUP_THEM'];
 const GROUPS: { label: string; hint?: string; mark: string; results: PlanVsShotResult[] }[] = [
+  { label: 'Hỗ trợ', hint: 'chụp khung lẻ, không trừ vào kế hoạch', mark: 'bg-red-700', results: ['HO_TRO'] },
   { label: 'Kế hoạch chưa chụp', mark: 'border-[1.5px] border-red-700', results: ['CHUA_CHUP'] },
   { label: 'Phát sinh ngoài kế hoạch', hint: 'không có trong kế hoạch', mark: 'bg-amber-500', results: ['NGOAI_KH'] },
-  { label: 'Hỗ trợ', hint: 'chụp khung lẻ, không trừ vào kế hoạch', mark: 'bg-red-700', results: ['HO_TRO'] },
   { label: 'Chụp thêm', hint: 'có lịch in, Kế hoạch đã báo đủ khung', mark: 'bg-gray-500', results: ['CHUP_THEM'] },
   { label: 'Chưa rõ', hint: 'file Phòng Bảng không ghi rõ size hoặc màu', mark: 'bg-violet-600', results: ['CHUA_RO'] },
   { label: 'Chụp trước cho tuần sau', hint: 'có trong kế hoạch tuần sau', mark: 'bg-blue-700', results: ['TUAN_SAU'] },

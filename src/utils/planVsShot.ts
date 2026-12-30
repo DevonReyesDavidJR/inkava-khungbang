@@ -44,7 +44,7 @@ export interface PlanVsShotSummary {
   rows: PlanVsShotRow[];
 }
 
-const RESULT_ORDER: Record<PlanVsShotResult, number> = { NGOAI_KH: 0, CHUP_THEM: 0, TUAN_SAU: 1, CHUA_RO: 2, HO_TRO: 1, CHUA_CHUP: 1, CHUA_TOI_NGAY: 4, KHAC_CN: 2, THIEU: 2, DU: 2, DUNG: 3, XONG_TRUOC_KY: 4 };
+const RESULT_ORDER: Record<PlanVsShotResult, number> = { NGOAI_KH: 0, CHUP_THEM: 0, TUAN_SAU: 1, CHUA_RO: 2, HO_TRO: -1, CHUA_CHUP: 1, CHUA_TOI_NGAY: 4, KHAC_CN: 2, THIEU: 2, DU: 2, DUNG: 3, XONG_TRUOC_KY: 4 };
 const UNASSIGNED = 'Chưa gán máy';
 
 const planDay = (r: PrepRequest) => r.plannedDate || r.neededDate || '';

@@ -420,15 +420,15 @@ const item = (o: Record<string, unknown>) => ({
   assert.deepEqual(out.map((b) => b.items.length), [2, 2, 1]);
   assert.deepEqual(out.map((b) => b.tab), ['schedule', 'schedule', 'disposal']);
   const [urgent, sample, dispose] = out;
-  // Xếp theo ngày cần; mã tồn lên đầu
-  assert.deepEqual(urgent.items.map((i) => i.code), ['U1', 'A1']);
-  assert.deepEqual(urgent.items[0].tags, ['TON', 'KHAN', 'SX']);
-  assert.deepEqual(urgent.items[1].tags, ['DOT_XUAT']);
-  assert.equal(urgent.items[1].meta, 'ARENA · K3-03 · Khung rách lưới');
-  assert.equal(urgent.items[0].late, true);
-  assert.equal(urgent.items[0].frames, 6); // 3 phiếu × 2 khung
-  assert.equal(urgent.items[0].meta, 'ARENA · SS27 · K3-03, K3-04');
-  assert.equal(urgent.items[0].due, '2026-12-21');
+  // Đột xuất / hỗ trợ trước, rồi kế hoạch; cùng loại thì mã tồn lên đầu
+  assert.deepEqual(urgent.items.map((i) => i.code), ['A1', 'U1']);
+  assert.deepEqual(urgent.items[1].tags, ['TON', 'KHAN', 'SX']);
+  assert.deepEqual(urgent.items[0].tags, ['DOT_XUAT']);
+  assert.equal(urgent.items[0].meta, 'ARENA · K3-03 · Khung rách lưới');
+  assert.equal(urgent.items[1].late, true);
+  assert.equal(urgent.items[1].frames, 6); // 3 phiếu × 2 khung
+  assert.equal(urgent.items[1].meta, 'ARENA · SS27 · K3-03, K3-04');
+  assert.equal(urgent.items[1].due, '2026-12-21');
   assert.equal(urgent.frames, 8);
   assert.deepEqual(urgent.summary, ['1 tồn ngày trước', '1 đột xuất']);
   assert.equal(sample.items[0].meta, 'ARENA · SS27 · K3-03');
@@ -614,7 +614,8 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(s.extraFrames, 4);
   const inPlan = s.rows.filter((r) => ['DUNG', 'THIEU', 'DU', 'KHAC_CN'].includes(r.result)).reduce((sum, r) => sum + (r.shot?.frames ?? 0), 0);
   assert.equal(s.shotFrames - s.extraFrames, inPlan);
-  assert.equal(s.rows[0].result === 'NGOAI_KH' || s.rows[0].result === 'CHUP_THEM', true); // phát sinh lên đầu
+  assert.equal(s.rows[0].result, 'HO_TRO'); // hỗ trợ lên đầu, rồi phát sinh
+  assert.equal(s.rows[1].result, 'NGOAI_KH');
   const empty = buildPlanVsShot([], requests, '2026-12-28', '2026-12-31');
   assert.equal(empty.shotFrames, 0);
   assert.equal(empty.extraFrames, 0);
@@ -1060,6 +1061,22 @@ const item = (o: Record<string, unknown>) => ({
   assert.deepEqual(sup.resolveSupport({ ...sr, items: [{ ...c2, picked: [0] }] }, [two]).links, [{ requestId: 'T', keys: [`P4|${c2.keys[0]}`] }]);
   const made = sup.supportTicket(sr, item, 'ADH1', '2026-12-26', '');
   assert.deepEqual([made.framesCount, made.type, made.adHocReason, made.plannedDate], [2, 'AD_HOC', 'Hỗ trợ sản xuất', '2026-12-26']);
+  // Nhắc kiểm tra khi bộ khung chưa có trong kế hoạch: phiếu đã chụp vẫn là có; khác màu, khác công nghệ, phiếu đột xuất là chưa có.
+  const miss = (o: any) => sup.setsNotInPlan(sr, [ticket({ type: 'SAN_XUAT', ...o })]).length;
+  assert.deepEqual([{}, { status: 'DA_XONG' }, { kehoachSeason: 'SS27' }, { machine: 'K3-01' }, { groupSize: 'OV9' }, { selectedLayers: c2.labels }, { orderCancelled: true }].map(miss), [0, 0, 1, 1, 1, 1, 1]);
+  assert.equal(sup.setsNotInPlan(sr, [ticket({ type: 'SAN_XUAT', styleCode: 'M2' }), ticket({ type: 'AD_HOC' })]).length, 1);
+  assert.equal(sup.setsNotInPlan(sr, []).length, 0);
+  // Số lượng: bản đầu trỏ về phiếu kế hoạch đang mở, bản thêm thành khung riêng phải tích đủ mới xong.
+  const many = sup.withCopies(set, { 0: 3, 2: 1 });
+  assert.deepEqual([sup.supportFrames({ items: [many] }), sup.setFrameCount(many), new Set(many.keys).size], [4, 3, 5]);
+  const split = sup.resolveSupport({ ...sr, items: [many] }, [ticket()]);
+  assert.deepEqual(split.links, [{ requestId: 'T', keys: [set.keys[0], set.keys[2]] }]);
+  const extra = sup.supportTicket(sr, split.fresh[0], 'ADH2', '2026-12-26', '');
+  assert.deepEqual([extra.framesCount, extra.selectedLayers.map((l) => l.split(' · ').pop())], [2, ['Bản 2/3', 'Bản 3/3']]);
+  assert.equal(sup.resolveSupport({ ...sr, items: [many] }, [ticket({ frameApprovalKeys: [] })]).fresh[0].picked.length, 2);
+  const { physicalFrameKey } = await import('../src/services/kehoachApi');
+  assert.equal(physicalFrameKey(extra.frameApprovalKeys![0]), physicalFrameKey(set.keys[0]));
+  assert.deepEqual(sup.withCopies(set, { 1: 1 }), { ...set, picked: [1] });
   // Chụp đủ các khung đã chọn thì xong, dù phiếu còn khung khác.
   const taken = { ...sr, status: 'NHAN', links: [{ requestId: 'T', keys: [set.keys[0], set.keys[1]] }] };
   assert.equal(sup.supportDone(taken, [ticket({ completedFrameIndices: [0] })]), false);
@@ -1205,6 +1222,14 @@ const item = (o: Record<string, unknown>) => ({
   assert.deepEqual(resolvePermissions('SAMPLE_TEAM').allowedTabs, ['samples', 'dashboard']);
   assert.deepEqual(resolvePermissions('SAMPLE_TEAM', { baseRev: 4, allowedTabs: ['dashboard'] }).allowedTabs, ['samples', 'dashboard']);
   assert.equal(resolvePermissions('ADMIN').allowedTabs.includes('samples'), false);
+}
+
+{
+  // Hỗ trợ > kế hoạch > mẫu; mẫu khẩn vẫn sau kế hoạch, phiếu kế hoạch được đề nghị hỗ trợ lên đầu.
+  const { shootTier } = await import('../src/utils/prepSchedule');
+  const list = [{ id: 'mau', type: 'MAU', urgent: true }, { id: 'kh', type: 'SAN_XUAT' }, { id: 'kh-hotro', type: 'SAN_XUAT' }, { id: 'dx', type: 'AD_HOC' }] as const;
+  const support = new Set(['kh-hotro']);
+  assert.deepEqual([...list].sort((a, b) => shootTier(a, support) - shootTier(b, support)).map((r) => r.id), ['kh-hotro', 'dx', 'kh', 'mau']);
 }
 
 console.log('check-kehoach: OK');
