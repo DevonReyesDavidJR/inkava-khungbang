@@ -4,8 +4,8 @@ import { getAuthToken, isServerApiMode, serverApiRequest } from '../services/ser
 import { useKhungBan } from '../store/useKhungBanStore';
 import { parseSampleExcelFile } from '../utils/excelUtils';
 
-// v2: nạp lại một lần để dòng đã hoàn thành được tính là khung đã xong.
-const MARKER_KEY = 'ink_sample_file_synced_at_v2';
+// v3: nạp lại một lần để phiếu cũ có đủ các cột của sheet Mẫu.
+const MARKER_KEY = 'ink_sample_file_synced_at_v3';
 const POLL_MS = 60_000;
 
 /**
@@ -38,7 +38,7 @@ export function AutoSampleSync() {
         const file = new File([await res.blob()], meta.data.name, { type: 'application/octet-stream' });
         const parsed = await parseSampleExcelFile(file);
         if (stopped || !parsed.valid || parsed.rows.length === 0) return;
-        importRef.current(parsed.rows, parsed.meta?.format ?? 'STANDARD', true, true);
+        importRef.current([...parsed.rows, ...(parsed.history ?? [])], parsed.meta?.format ?? 'STANDARD', true, true);
         localStorage.setItem(MARKER_KEY, meta.data.syncedAt);
       } catch {
         // lần sau thử lại

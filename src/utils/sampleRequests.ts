@@ -1,5 +1,5 @@
 import { getMachineTechnology } from '../data/seedData';
-import type { PrepRequest, SampleLine } from '../types/khungban';
+import type { PrepRequest, SampleLine, SampleSheet } from '../types/khungban';
 import { styleKey } from './demandScope';
 
 /** Đề nghị mẫu Phòng Mẫu nhập tay: phần chung và các dòng khung, theo các cột của sheet Mẫu. */
@@ -106,21 +106,50 @@ export const draftFromSample = (r: PrepRequest): SampleDraft => ({
   neededTime: r.neededTime ?? '',
   urgent: r.urgent,
   reshoot: r.sampleSheet?.reshoot ?? '',
-  lines: sampleLines(r),
+  lines: sampleSheetOf(r).lines,
 });
 
-const sampleLines = (r: PrepRequest): SampleLine[] => {
-  const lines = r.sampleSheet?.lines ?? [];
-  if (lines.reduce((s, l) => s + l.frames, 0) === r.framesCount) return lines;
-  // Phiếu nạp trước khi lưu chi tiết từng dòng: nhãn khung đã gồm film, kích thước, lụa.
-  return r.selectedLayers.map((film) => ({ detail: '', frames: 1, frameSize: '', film: film.replace(/^Film /, ''), mesh: '', standard: '', thickness: '', note: '' }));
-};
+/** Tách nhãn khung (xem sampleLineLabels) về lại các cột. */
+function lineFromLabel(label: string): SampleLine {
+  const out: SampleLine = { detail: '', frames: 1, frameSize: '', film: '', mesh: '', standard: '', thickness: '', note: '' };
+  const parts = label.replace(/ \(#\d+\/\d+\)$/, '').split(' · ');
+  if (!/^(Film|Khung|Lụa|TC) /.test(parts[0])) return { ...out, film: label };
+  for (const part of parts) {
+    const [, name, value] = part.match(/^(Film|Khung|Lụa|TC) (.*)$/) ?? [];
+    if (name === 'Film') out.film = value;
+    else if (name === 'Khung') out.frameSize = value;
+    else if (name === 'Lụa') out.mesh = value;
+    else if (name === 'TC') out.standard = value;
+    else out.thickness = part;
+  }
+  return out;
+}
+
+/** Các cột sheet Mẫu của phiếu. Phiếu nạp trước khi lưu các cột này thì lấy lại từ nhãn khung và ghi chú. */
+export function sampleSheetOf(r: PrepRequest): SampleSheet {
+  if (r.sampleSheet && r.sampleSheet.lines.reduce((s, l) => s + l.frames, 0) === r.framesCount) return r.sampleSheet;
+  const lines: SampleLine[] = [];
+  for (let i = 0; i < r.selectedLayers.length; ) {
+    const n = Number(r.selectedLayers[i].match(/ \(#1\/(\d+)\)$/)?.[1] ?? 1);
+    const frames = Math.min(n, r.selectedLayers.length - i);
+    lines.push({ ...lineFromLabel(r.selectedLayers[i]), frames });
+    i += frames;
+  }
+  const notes = (r.note ?? '').split(' | ').filter(Boolean);
+  const take = (name: string) => notes.filter((t) => t.startsWith(`${name}: `)).map((t) => t.slice(name.length + 2)).join(', ');
+  if (lines[0]) {
+    // File chỉ giữ chi tiết và note của dòng đầu.
+    if (r.artworkCode !== lines[0].film && r.artworkCode !== 'Hình in mẫu') lines[0].detail = r.artworkCode;
+    lines[0].note = notes.filter((t) => !/^(Chụp lại|Mùa|Đề nghị|Ưu tiên): /.test(t)).join(', ');
+  }
+  return { requestedAt: '', season: take('Mùa'), requester: take('Đề nghị'), reshoot: take('Chụp lại'), ...r.sampleSheet, lines };
+}
 
 /** Các dòng của phiếu như trong sheet Mẫu, kèm số khung đã chụp của từng dòng. */
 export function sampleRows(r: PrepRequest): Array<SampleLine & { done: number }> {
   const shot = new Set(r.completedFrameIndices ?? []);
   let at = 0;
-  return sampleLines(r).map((l) => {
+  return sampleSheetOf(r).lines.map((l) => {
     const from = at;
     at += l.frames;
     return { ...l, done: r.status === 'DA_XONG' ? l.frames : Array.from({ length: l.frames }, (_, i) => from + i).filter((i) => shot.has(i)).length };

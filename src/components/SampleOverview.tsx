@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { styleKey } from '../utils/demandScope';
-import { sampleState, type SampleState } from '../utils/sampleRequests';
+import { sampleSheetOf, sampleState, type SampleState } from '../utils/sampleRequests';
 import { dialogInput } from './Dialog';
 import { PageHeader } from './PageHeader';
 import { SampleTable } from './SampleTable';
@@ -22,7 +22,7 @@ export function SampleOverview() {
 
   const q = styleKey(search);
   const samples = requests
-    .filter((r) => r.type === 'MAU' && !r.orderCancelled && (!q || [r.styleCode, r.customer, r.sampleSheet?.requester ?? ''].some((v) => styleKey(v).includes(q))))
+    .filter((r) => r.type === 'MAU' && !r.orderCancelled && (!q || [r.styleCode, r.customer, sampleSheetOf(r).requester].some((v) => styleKey(v).includes(q))))
     .map((r) => ({ r, state: sampleState(r) }))
     // Chưa xong lên trước: khẩn, rồi ngày cần sớm. Đã xong: mới nhất trước.
     .sort((a, b) => Number(a.state === 'XONG') - Number(b.state === 'XONG')
@@ -64,7 +64,7 @@ export function SampleOverview() {
             label="Tình trạng chụp từng mẫu"
             requests={shown}
             lastHead="Đã hoàn thành"
-            last={{ cell: (_, l) => l && (
+            last={{ cell: (_, l) => (
               <span className={`font-medium tabular-nums ${l.done === l.frames ? 'text-emerald-800' : l.done ? 'text-amber-900' : 'text-ink-muted'}`}>
                 {l.done === l.frames ? 'Xong' : l.done ? `${l.done}/${l.frames} khung` : 'Chưa'}
               </span>

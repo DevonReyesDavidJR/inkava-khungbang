@@ -1084,12 +1084,13 @@ const item = (o: Record<string, unknown>) => ({
 
 // 23. Đề nghị mẫu nhập tay, theo các cột của sheet Mẫu.
 {
-  const { buildSampleRequest, sampleProblems, draftFromSample, canChangeSample, applySampleDraft, sampleRows, sampleState } = await import('../src/utils/sampleRequests');
+  const { buildSampleRequest, sampleProblems, draftFromSample, canChangeSample, applySampleDraft, sampleRows, sampleSheetOf, sampleState } = await import('../src/utils/sampleRequests');
   const { sharesFrameSet } = await import('../src/utils/frameSet');
   const { groupRequestsByStyle } = await import('../src/utils/scheduleGrouping');
   const { applySampleRows } = await import('../src/store/useKhungBanStore');
   const { parseSampleExcelFile } = await import('../src/utils/excelUtils');
   const { resolvePermissions } = await import('../src/auth/permissions');
+  const { addIsoDays, TODAY } = await import('../src/data/seedData');
   const line = { detail: 'AW1', frames: 1, frameSize: '45*65', film: 'BL GIA', mesh: '1200', standard: 'TPL', thickness: '152', note: 'ĐÃ CỘNG LỤA' };
   const d = { styleCode: ' M01 ', customer: 'ARENA', season: 'SS28', technology: 'K3', neededDate: '2026-12-31', neededTime: '08:00', urgent: true, reshoot: '',
     lines: [line, { ...line, film: '1/1', mesh: '1200 XÉO', frames: 2 }] };
@@ -1126,8 +1127,15 @@ const item = (o: Record<string, unknown>) => ({
   const part = { ...r, completedFrameIndices: [0, 2] };
   assert.deepEqual(sampleRows(part).map((l) => [l.film, l.done, l.frames]), [['BL GIA', 1, 1], ['1/1', 1, 2]]);
   assert.deepEqual([r, part, { ...r, status: 'DA_XONG' as const }].map(sampleState), ['CHUA', 'DANG', 'XONG']);
-  // Phiếu nạp trước khi có chi tiết dòng: mỗi khung một dòng theo nhãn.
-  assert.deepEqual(sampleRows({ ...part, sampleSheet: undefined }).map((l) => l.done), [1, 0, 1]);
+  // Phiếu nạp trước khi có chi tiết dòng: tách lại các cột từ nhãn khung và ghi chú, không dồn vào cột Film.
+  const old = { ...part, sampleSheet: undefined };
+  assert.deepEqual(sampleRows(old).map(({ done, ...l }) => [done, l]), [
+    [1, { ...line, detail: 'AW1' }],
+    [1, { ...line, detail: '', note: '', film: '1/1', mesh: '1200 XÉO', frames: 2 }],
+  ]);
+  assert.deepEqual([sampleSheetOf(old).season, sampleSheetOf(old).requestedAt], ['SS28', '']); // giờ nạp file không phải giờ đề nghị
+  assert.equal(sampleSheetOf({ ...old, note: 'Đề nghị: NHI | Ưu tiên: TRUNG_BINH' }).requester, 'NHI');
+  assert.deepEqual(sampleRows({ ...old, selectedLayers: ['4 màu theo file mẫu'], framesCount: 1 }).map((l) => l.film), ['4 màu theo file mẫu']);
 
   // Chụp lần hai không tự xong theo lần một; mẫu khác, và lệnh sản xuất trùng mã, không gộp vào nhau.
   assert.equal(sharesFrameSet({ ...r, id: 'MAU-TAY-2', neededDate: '2027-01-05' }, r), false);
@@ -1153,6 +1161,18 @@ const item = (o: Record<string, unknown>) => ({
   const again = applySampleRows({ requests: [{ ...imported[0], sampleSheet: undefined }], days: [], currentRole: 'ADMIN' } as any, parsed.rows, 'INKAVA_MAU', true, '');
   assert.deepEqual([again.added.length, again.updated, again.requests[0].sampleSheet?.lines.length], [0, 1, 2]);
   assert.equal(applySampleRows({ requests: again.requests, days: [], currentRole: 'ADMIN' } as any, parsed.rows, 'INKAVA_MAU', true, '').updated, 0);
+  // Mẫu xong đã lâu: không nạp thành phiếu mới, chỉ bổ sung chi tiết cho phiếu cũ khớp từng khung.
+  const oldBook = XLSX.utils.book_new();
+  const oldDay = addIsoDays(TODAY, -20).split('-').reverse().join('/');
+  XLSX.utils.book_append_sheet(oldBook, XLSX.utils.aoa_to_sheet([head, [oldDay, '9H', oldDay, '8H', 'NHI', 'ARENA', 'SS28', 'M09', 'AW1', 1, 'K3', '45*65', 'BL GIA', '1200', 'TPL', '152', 'ĐÃ CỘNG LỤA', '', 'X', 'X'],
+    [TODAY.split('-').reverse().join('/'), '9H', TODAY.split('-').reverse().join('/'), '8H', 'NHI', 'ARENA', '', 'M10', '', 1, 'K3', '45*65', '1/1', '1200', 'TPL', '152', '', '', 'X', '']]), 'MẪU');
+  const oldParsed = await parseSampleExcelFile(new File([XLSX.write(oldBook, { type: 'array', bookType: 'xlsx' })], 'mau.xlsx'));
+  assert.deepEqual([oldParsed.rows.map((q) => q.maMau), oldParsed.history?.map((q) => q.maMau)], [['M10'], ['M09']]);
+  const shotLong = { ...imported[0], id: 'MAU-AUTO-9', styleCode: 'M09', neededDate: addIsoDays(TODAY, -20), status: 'DA_XONG' as const, framesCount: 1, selectedLayers: [r.selectedLayers[0]], sampleSheet: undefined };
+  const filled = applySampleRows({ requests: [shotLong], days: [], currentRole: 'ADMIN' } as any, [...oldParsed.rows, ...oldParsed.history!], 'INKAVA_MAU', true, '');
+  assert.deepEqual([filled.added.map((q) => q.styleCode), filled.updated], [['M10'], 1]);
+  assert.deepEqual({ ...filled.requests[1], sampleSheet: undefined }, shotLong);
+  assert.equal(filled.requests[1].sampleSheet?.requester, 'NHI');
   // Dòng trùng với đề nghị nhập tay: không tạo phiếu thứ hai, không đè.
   const mine = { ...r, neededDate: '2099-12-31', framesCount: 3 };
   const fromFile = applySampleRows({ requests: [mine], days: [], currentRole: 'ADMIN' } as any, parsed.rows, 'INKAVA_MAU', true, '');

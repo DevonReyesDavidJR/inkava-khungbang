@@ -463,11 +463,14 @@ function getNewSampleRows(requests: PrepRequest[], rows: SampleExcelRow[], forma
  */
 export function applySampleRows(
   prev: KhungBanState,
-  rows: SampleExcelRow[],
+  allRows: SampleExcelRow[],
   format: SampleParseMeta['format'],
   auto: boolean,
   stamp: string
 ): { requests: PrepRequest[]; added: PrepRequest[]; updated: number } {
+  const rows = allRows.filter((row) => !row.detailOnly);
+  const keyOf = (row: SampleExcelRow) => sampleGroupKey(row.maMau, row.khachHang, row.ngayCanMau, row.congNghe || 'Bàn mẫu');
+  const history = new Map(allRows.filter((row) => row.detailOnly).map((row) => [keyOf(row), row]));
   const newRows = getNewSampleRows(prev.requests, rows, format);
   const importId = Date.now().toString(36);
   const layersOf = (row: SampleExcelRow) => (row.frameDetails && row.frameDetails.length > 0 ? row.frameDetails : [`${row.soMau} màu theo file mẫu`]);
@@ -527,9 +530,15 @@ export function applySampleRows(
     }
   }
   const requests = prev.requests.map((req) => {
-    if (req.type !== 'MAU' || req.orderCancelled || isManualSample(req) || byKey.size === 0) return req;
-    const row = byKey.get(sampleGroupKey(req.styleCode, req.customer, req.neededDate, req.machine));
-    if (!row) return req;
+    if (req.type !== 'MAU' || req.orderCancelled || isManualSample(req)) return req;
+    const key = sampleGroupKey(req.styleCode, req.customer, req.neededDate, req.machine);
+    const row = byKey.get(key);
+    if (!row) {
+      const past = req.sampleSheet ? undefined : history.get(key);
+      if (!past || JSON.stringify(past.frameDetails) !== JSON.stringify(req.selectedLayers)) return req;
+      updated += 1;
+      return { ...req, sampleSheet: past.sampleSheet };
+    }
     const layers = layersOf(row);
     // Khung đã tích trước đó (tay hoặc file) giữ lại theo nhãn.
     const prevDone = req.status === 'DA_XONG' ? req.selectedLayers.map((_, i) => i) : req.completedFrameIndices ?? [];
