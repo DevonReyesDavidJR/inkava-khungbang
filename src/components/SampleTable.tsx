@@ -11,34 +11,43 @@ const hour = (t?: string) => (t ?? '').replace(/^0?(\d{1,2}):00$/, '$1H').replac
 /** Bỏ năm khi là năm nay; năm khác thì ghi đủ. */
 const day = (vn: string) => vn.replace(`/${TODAY.slice(0, 4)}`, '');
 
-/** Các cột theo thứ tự của sheet Mẫu. `line`: mỗi dòng film một ô; không có thì một ô cho cả phiếu. */
-type Column = { head: string; width?: string; num?: boolean } & (
+/** Chữ liền quá dài thì cho xuống dòng ở dấu nối, hoặc sau 12 ký tự; số và ngày không bị ngắt giữa chừng. */
+const soft = (t: string) => t.replace(/[_+/]/g, '$&\u200b').replace(/[^\s\u200b-]{12}(?=[^\s\u200b-])/g, '$&\u200b');
+const solid = (t: string) => <span className="whitespace-nowrap">{t}</span>;
+/** Trễ mà chưa xong: ghi đủ năm để thấy ngay ngày nhập sai năm. */
+const needed = (r: PrepRequest) => {
+  const late = r.neededDate < TODAY && r.status !== 'DA_XONG';
+  return <span className={`font-medium whitespace-nowrap ${late ? 'text-red-800' : ''}`}>{late ? formatVnDateFull(r.neededDate) : day(formatVnDateFull(r.neededDate))}</span>;
+};
+const stack = (a: ReactNode, b: string) => (a || b) && <>{a}{b && <span className="block text-ink-muted">{b}</span>}</>;
+
+/**
+ * Các cột theo thứ tự của sheet Mẫu; thông tin cùng nhóm xếp hai dòng trong một ô để vừa màn hình máy tính.
+ * `line`: mỗi dòng film một ô; không có thì một ô cho cả phiếu.
+ */
+type Column = { head: string; num?: boolean } & (
   | { line: (l: SampleLine) => ReactNode }
   | { request: (r: PrepRequest, s: SampleSheet) => ReactNode }
 );
 const COLUMNS: Column[] = [
-  { head: 'Ngày ĐN', request: (_, s) => day(s.requestedAt.split(' ')[0]) },
-  { head: 'Giờ ĐN', request: (_, s) => hour(s.requestedAt.split(' ').slice(1).join(' ')) },
-  { head: 'Ngày cần khung', request: (r) => <span className="font-medium">{day(formatVnDateFull(r.neededDate))}</span> },
-  { head: 'Khung giờ', request: (r) => hour(r.neededTime) },
-  { head: 'Người đề nghị', width: 'max-w-28', request: (_, s) => s.requester },
-  { head: 'Khách hàng', width: 'max-w-44', request: (r) => r.customer },
-  { head: 'Mùa', request: (_, s) => s.season },
-  { head: 'Chi tiết, kích thước hình in', width: 'max-w-36', line: (l) => l.detail },
+  { head: 'Ngày giờ, người đề nghị', request: (_, s) => {
+    const [date, ...time] = s.requestedAt.split(' ');
+    return stack(day(date), [hour(time.join(' ')), s.requester].filter(Boolean).join(' '));
+  } },
+  { head: 'Ngày giờ cần khung', request: (r) => stack(needed(r), hour(r.neededTime)) },
+  { head: 'Khách hàng, mùa', request: (r, s) => stack(soft(r.customer), s.season) },
+  { head: 'Chi tiết, kích thước hình in', line: (l) => soft(l.detail) },
   { head: 'Số khung', num: true, line: (l) => l.frames },
-  { head: 'Công nghệ', request: (r) => r.machine },
-  { head: 'Kích thước khung', line: (l) => l.frameSize },
-  { head: 'Film', width: 'max-w-40', line: (l) => l.film },
-  { head: 'Lụa', width: 'max-w-32', line: (l) => l.mesh },
-  { head: 'Tiêu chuẩn chụp', line: (l) => l.standard },
-  { head: 'Độ dày (µm)', line: (l) => l.thickness },
-  { head: 'Note', width: 'max-w-32', line: (l) => l.note },
-  { head: 'Chụp lại', width: 'max-w-32', request: (_, s) => s.reshoot },
-  { head: 'Đã xếp KH chụp', request: (r) => r.status !== 'CHO_XEP' && day(formatVnDateFull(r.plannedDate)) },
+  { head: 'Kích thước khung, lụa', line: (l) => stack(soft(l.frameSize), l.mesh) },
+  { head: 'Film', line: (l) => soft(l.film) },
+  { head: 'Tiêu chuẩn chụp, độ dày (µm)', line: (l) => stack(soft(l.standard), soft(l.thickness)) },
+  { head: 'Note', line: (l) => soft(l.note) },
+  { head: 'Chụp lại', request: (_, s) => soft(s.reshoot) },
+  { head: 'Đã xếp KH chụp', request: (r) => r.status !== 'CHO_XEP' && solid(day(formatVnDateFull(r.plannedDate))) },
 ];
 
 /**
- * Bảng mẫu theo các cột của sheet Mẫu. Tiêu đề, cột Ref và cột cuối luôn thấy; bảng cuộn trong khung nên thanh kéo ngang luôn ở tầm mắt.
+ * Bảng mẫu theo các cột của sheet Mẫu. Máy tính (từ 1280px): vừa khung, thấy đủ cột. Màn hình hẹp hơn: kéo ngang, cột Ref luôn thấy.
  * Cột không phiếu nào có thông tin thì ẩn.
  */
 export function SampleTable({ label, requests, groupOf, lastHead, last }: {
@@ -53,18 +62,18 @@ export function SampleTable({ label, requests, groupOf, lastHead, last }: {
   const [limit, setLimit] = useState(SHOWN);
   const shown = requests.slice(0, limit).map((r) => ({ r, sheet: sampleSheetOf(r), lines: sampleRows(r) }));
   const columns = COLUMNS.filter((c) => shown.some(({ r, sheet, lines }) => ('line' in c ? lines.some((l) => c.line(l)) : c.request(r, sheet))));
-  const cell = 'border-b border-ink-border px-3 py-2.5 align-top tabular-nums';
-  const head = 'sticky top-0 border-b border-ink-border bg-ink-paper px-3 py-2 align-bottom text-xs font-medium text-ink-muted';
+  const cell = 'border-b border-ink-border px-1 py-2 align-top min-[1340px]:px-1.5 tabular-nums';
+  const head = 'sticky top-0 border-b border-ink-border bg-ink-paper px-1 py-2 align-bottom min-[1340px]:px-1.5 text-xs font-medium text-ink-muted';
   // Điện thoại: tiến độ đã có ở cột Ref nên chỉ ghim cột cuối khi nó là nút thao tác.
   const edge = `${last.perRequest ? 'right-0' : 'sm:right-0'} border-l shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.18)]`;
   return (
     <>
       <div className="max-h-[70dvh] overflow-auto" tabIndex={0} role="region" aria-label={label}>
-        <table className="w-max min-w-full border-separate border-spacing-0 text-left text-sm text-ink-charcoal">
+        <table className="w-full border-separate border-spacing-0 text-left text-xs text-ink-charcoal">
           <thead>
             <tr>
-              <th scope="col" className={`${head} left-0 z-30 sm:pl-4`}>Ref</th>
-              {columns.map((c) => <th key={c.head} scope="col" className={`${head} z-20 ${c.num ? 'text-right' : ''}`}><div className={c.head.length > 20 ? 'max-w-28' : 'max-w-20'}>{c.head}</div></th>)}
+              <th scope="col" className={`${head} left-0 z-30 pl-3 sm:pl-4`}>Ref, công nghệ</th>
+              {columns.map((c) => <th key={c.head} scope="col" className={`${head} z-20 ${c.num ? 'text-right' : ''}`}>{c.head}</th>)}
               <th scope="col" className={`${head} z-30 ${edge}`}>{lastHead}</th>
             </tr>
           </thead>
@@ -88,11 +97,12 @@ export function SampleTable({ label, requests, groupOf, lastHead, last }: {
               {lines.map((l, i) => (
                 <tr key={i} className="bg-white">
                   {i === 0 && (
-                    <th rowSpan={lines.length} scope="rowgroup" className={`${cell} sticky left-0 z-10 bg-white font-normal sm:pl-4`}>
-                      <div className="w-28 space-y-1.5 sm:w-48">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <span className="text-base font-semibold leading-snug [overflow-wrap:anywhere]">{r.styleCode}</span>
+                    <th rowSpan={lines.length} scope="rowgroup" className={`${cell} sticky left-0 z-10 bg-white pl-3 font-normal sm:pl-4`}>
+                      <div className="min-w-22 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                          <span className="text-sm font-semibold leading-snug ">{soft(r.styleCode)}</span>
                           <span className={`rounded-md px-1.5 py-0.5 text-xs font-medium ${WORK_TYPE_TONE.MAU.tag}`}>Mẫu</span>
+                          <span className="text-ink-muted">{r.machine}</span>
                           {r.urgent && r.status !== 'DA_XONG' && (
                             <span className="inline-flex items-center gap-1 rounded-md bg-red-700 px-1.5 py-0.5 text-xs font-medium text-white"><Lightning size={11} weight="fill" aria-hidden="true" /> Khẩn</span>
                           )}
@@ -107,12 +117,12 @@ export function SampleTable({ label, requests, groupOf, lastHead, last }: {
                     if (!own && i > 0) return null;
                     return (
                       <td key={c.head} rowSpan={own ? undefined : lines.length} className={`${cell} ${c.num ? 'text-right' : ''}`}>
-                        <div className={c.width ? `${c.width} [overflow-wrap:anywhere]` : 'whitespace-nowrap'}>{own ? c.line(l) : c.request(r, sheet)}</div>
+                        {own ? c.line(l) : c.request(r, sheet)}
                       </td>
                     );
                   })}
                   {(!last.perRequest || i === 0) && (
-                    <td rowSpan={last.perRequest ? lines.length : undefined} className={`${cell} z-10 whitespace-nowrap bg-white ${last.perRequest ? 'sticky' : 'sm:sticky'} ${edge}`}>{last.cell(r, l)}</td>
+                    <td rowSpan={last.perRequest ? lines.length : undefined} className={`${cell} z-10 bg-white ${last.perRequest ? 'sticky' : 'sm:sticky'} ${edge}`}>{last.cell(r, l)}</td>
                   )}
                 </tr>
               ))}
@@ -138,7 +148,7 @@ function SampleProgress({ done, total }: { done: number; total: number }) {
       <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-ink-well" aria-hidden="true">
         <div className={`h-full rounded-full ${done >= total ? 'bg-emerald-600' : 'bg-amber-500'}`} style={{ width: `${total ? Math.min(100, (done / total) * 100) : 0}%` }} />
       </div>
-      <span className="shrink-0 text-xs text-ink-muted">{done}/{total}<span className="max-sm:sr-only"> khung</span></span>
+      <span className="shrink-0 text-xs text-ink-muted">{done}/{total}<span className="sr-only"> khung</span></span>
     </div>
   );
 }

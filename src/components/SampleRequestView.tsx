@@ -1,11 +1,11 @@
 import { useId, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
-import { CheckCircle, Plus, X } from '@phosphor-icons/react';
+import { CheckCircle, PencilSimple, Plus, X } from '@phosphor-icons/react';
 import { useAuth } from '../auth/authStore';
 import { FACTORY_TECH_LABELS, TODAY } from '../data/seedData';
 import { useKhungBan } from '../store/useKhungBanStore';
 import type { PrepRequest, SampleLine } from '../types/khungban';
 import { getVietnamNow } from '../utils/prepSchedule';
-import { canChangeSample, draftFromSample, MAX_SAMPLE_FRAMES, sampleProblems, type SampleDraft } from '../utils/sampleRequests';
+import { canChangeSample, canWithdrawSample, draftFromSample, isManualSample, MAX_SAMPLE_FRAMES, sampleProblems, sampleSheetOf, type SampleDraft } from '../utils/sampleRequests';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Dialog, dialogBtn, dialogCheckbox, dialogInput } from './Dialog';
 import { FeatureIcon } from './FeatureIcon';
@@ -21,7 +21,7 @@ export function SampleRequestView() {
   const [notice, setNotice] = useState('');
 
   const samples = requests.filter((r) => r.type === 'MAU' && !r.orderCancelled);
-  const mine = samples.filter(canChangeSample);
+  const open = samples.filter(canChangeSample).sort((a, b) => Number(b.urgent) - Number(a.urgent) || a.neededDate.localeCompare(b.neededDate));
   const editing = form?.editingId ? requests.find((r) => r.id === form.editingId) : undefined;
   const known = (pick: (r: PrepRequest) => string | undefined) => [...new Set(samples.map(pick).filter((v): v is string => Boolean(v)))].sort((a, b) => a.localeCompare(b, 'vi'));
 
@@ -37,18 +37,18 @@ export function SampleRequestView() {
 
       <section className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
         <div className="border-b border-ink-border px-4 py-3">
-          <h2 className="flex items-center gap-2 text-base font-semibold text-ink-charcoal sm:text-lg"><FeatureIcon name="samples" size="section" /> Đã gửi, chưa chụp ({mine.length})</h2>
-          <p className="text-xs text-ink-muted">Phòng Bảng bắt đầu chụp thì mẫu chỉ còn ở Tổng quan, không sửa hoặc rút được nữa.</p>
+          <h2 className="flex items-center gap-2 text-base font-semibold text-ink-charcoal sm:text-lg"><FeatureIcon name="samples" size="section" /> Đã gửi, chưa chụp ({open.length})</h2>
+          <p className="text-xs text-ink-muted">Sai thông tin thì bấm Sửa. Phòng Bảng bắt đầu chụp thì mẫu chỉ còn ở Tổng quan, không sửa được nữa.</p>
         </div>
-        {mine.length ? (
+        {open.length ? (
           <SampleTable
             label="Đề nghị đã gửi, chưa chụp"
-            requests={mine}
+            requests={open}
             lastHead="Thao tác"
             last={{ perRequest: true, cell: (r) => (
-              <span className="flex gap-4">
-                <button type="button" aria-label={`Sửa đề nghị ${r.styleCode}`} onClick={() => { setNotice(''); setForm({ editingId: r.id }); }} className={dialogBtn.link}>Sửa</button>
-                <button type="button" aria-label={`Rút đề nghị ${r.styleCode}`} onClick={() => setWithdrawing(r)} className={dialogBtn.link}>Rút</button>
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <button type="button" aria-label={`Sửa đề nghị ${r.styleCode}`} onClick={() => { setNotice(''); setForm({ editingId: r.id }); }} className="tap-target inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-ink-border bg-white px-2.5 text-xs font-medium text-ink-charcoal transition-colors hover:bg-ink-well"><PencilSimple size={14} aria-hidden="true" /> Sửa</button>
+                {canWithdrawSample(r) && <button type="button" aria-label={`Rút đề nghị ${r.styleCode}`} onClick={() => setWithdrawing(r)} className="tap-target min-h-9 text-xs font-medium text-ink-charcoal underline underline-offset-4">Rút</button>}
               </span>
             ) }}
           />
@@ -177,8 +177,8 @@ function SampleFormDialog({ editing, locked, requests, lists, onSave, onClose }:
     <Dialog
       width="xl"
       title={isEdit ? 'Sửa đề nghị mẫu' : 'Đề nghị mẫu mới'}
-      subtitle={editing?.sampleSheet
-        ? `Người đề nghị: ${editing.sampleSheet.requester}. Gửi lúc ${editing.sampleSheet.requestedAt}.`
+      subtitle={editing
+        ? [sampleSheetOf(editing).requester && `Người đề nghị: ${sampleSheetOf(editing).requester}.`, sampleSheetOf(editing).requestedAt && `Gửi lúc ${sampleSheetOf(editing).requestedAt}.`, !isManualSample(editing) && 'Lưu xong, app dùng bản sửa này, không lấy lại theo file Mẫu.'].filter(Boolean).join(' ')
         : `Người đề nghị: ${currentUser?.displayName ?? ''}. Ngày giờ đề nghị là lúc bấm gửi.`}
       onClose={onClose}
       footer={
@@ -203,7 +203,7 @@ function SampleFormDialog({ editing, locked, requests, lists, onSave, onClose }:
           {field('technology', 'Công nghệ', true, (p) => (
             <select {...p} value={d.technology} onChange={(e) => set({ technology: e.target.value })}>
               <option value="">Chọn</option>
-              {FACTORY_TECH_LABELS.map((t) => <option key={t}>{t}</option>)}
+              {[...new Set([...FACTORY_TECH_LABELS, ...(editing ? [draftFromSample(editing).technology] : [])])].map((t) => <option key={t}>{t}</option>)}
             </select>
           ))}
           <div className="col-span-2">{text('reshoot', 'Chụp lại, ghi rõ lý do')}</div>

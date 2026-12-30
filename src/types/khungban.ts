@@ -174,6 +174,8 @@ export interface PrepRequest {
   kehoachChecklistFrom?: string;
   kehoachLate?: boolean;    // Tồn từ trước (API đánh dấu trễ, quá ngày cần, hoặc Kế hoạch không còn): không tính vào tải trong ngày
   sampleSheet?: SampleSheet;
+  /** Phiếu nạp từ file Mẫu mà Phòng Mẫu đã sửa trên app: khóa của dòng file gốc. Có khóa này thì không lấy lại nội dung theo file. */
+  sampleFileKey?: string;
   /** Ngày cần gốc theo màu (khóa '' là cả phiếu), chỉ có khi phiếu từng lên máy; đã trễ thì không đổi khi API dời ngày. */
   kehoachDueDays?: Record<string, string>;
   /** Chưa chụp mà Kế hoạch không trả về nữa: giữ trong danh sách tồn. */

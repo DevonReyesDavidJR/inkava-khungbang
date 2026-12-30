@@ -70,7 +70,7 @@ import { shotRecordsFromRequests } from '../utils/shotStatus';
 import { isNoFrameCodeRequest, sameStyleAndTech, sharesFrameSet } from '../utils/frameSet';
 import { completeRequestByShot, confirmExtraShot as confirmExtraShotRecord, EXTRA_SHOT_CONFIRMER, type ShotNotInPlan, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, multiFrameKeys, normalizeStyleKey, tickRequestByScreenColors } from '../utils/screenRoomTick';
 import { getPermissions } from '../auth/permissions';
-import { applySampleDraft, canChangeSample, isManualSample, type SampleDraft } from '../utils/sampleRequests';
+import { applySampleDraft, canWithdrawSample, isManualSample, sampleGroupKey, type SampleDraft } from '../utils/sampleRequests';
 import { offPlanNoteProblem, saveOffPlanNotes } from '../utils/offPlanNotes';
 import { dropUnshotSupportTickets, isOpenSupport, pruneSupportRequests, resolveSupport, supportDone, supportFrames, supportProblem, supportSummary, supportTicket, type SupportDraft } from '../utils/supportRequests';
 import { errorReportProblem, errorReportText, pruneErrorReports, setErrorReportResolved, type ErrorReportDraft } from '../utils/errorReports';
@@ -437,9 +437,6 @@ function stableHash(text: string): string {
   return h.toString(36).toUpperCase();
 }
 
-const sampleGroupKey = (ref: string, customer: string, date: string, machine: string) =>
-  JSON.stringify([ref, customer, date, machine].map((value) => String(value ?? '').trim().toUpperCase()));
-
 function getNewSampleRows(requests: PrepRequest[], rows: SampleExcelRow[], format: SampleParseMeta['format']) {
   if (format !== 'INKAVA_MAU') return rows;
 
@@ -447,7 +444,7 @@ function getNewSampleRows(requests: PrepRequest[], rows: SampleExcelRow[], forma
   const groupKey = sampleGroupKey;
   const known = new Set(requests
     .filter((request) => request.type === 'MAU' && !request.orderCancelled)
-    .map((request) => groupKey(request.styleCode, request.customer, request.neededDate, request.machine)));
+    .flatMap((request) => [groupKey(request.styleCode, request.customer, request.neededDate, request.machine), request.sampleFileKey ?? '']));
   return rows.filter((row) => {
     const key = groupKey(row.maMau, row.khachHang, row.ngayCanMau, row.congNghe || 'Bàn mẫu');
     if (known.has(key)) return false;
@@ -532,6 +529,13 @@ export function applySampleRows(
   const requests = prev.requests.map((req) => {
     if (req.type !== 'MAU' || req.orderCancelled || isManualSample(req)) return req;
     const key = sampleGroupKey(req.styleCode, req.customer, req.neededDate, req.machine);
+    if (req.sampleFileKey) {
+      // Phòng Mẫu đã sửa trên app: giữ bản sửa, chỉ nhận khi file ghi đã hoàn thành hết.
+      const src = byKey.get(req.sampleFileKey) ?? byKey.get(key);
+      if (!src || req.status === 'DA_XONG' || req.screenTickManual || fileDone(src).length < src.soMau) return req;
+      updated += 1;
+      return { ...req, status: 'DA_XONG' as const, completedFrameIndices: req.selectedLayers.map((_, i) => i), completedAt: doneStamp(src), completedBy: doneBy };
+    }
     const row = byKey.get(key);
     if (!row) {
       const past = req.sampleSheet ? undefined : history.get(key);
@@ -1935,7 +1939,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const withdrawSampleRequest: KhungBanContextValue['withdrawSampleRequest'] = (id) => {
     setState((prev) => {
       const r = prev.requests.find((q) => q.id === id);
-      if (!r || prev.currentRole !== 'SAMPLE_TEAM' || !canChangeSample(r)) return prev;
+      if (!r || prev.currentRole !== 'SAMPLE_TEAM' || !canWithdrawSample(r)) return prev;
       return {
         ...prev,
         requests: prev.requests.filter((q) => q.id !== id),

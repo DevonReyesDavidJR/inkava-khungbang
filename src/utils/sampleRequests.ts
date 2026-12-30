@@ -23,9 +23,16 @@ export const MAX_SAMPLE_FRAMES = 50;
 /** Id quyết định phiếu nào Phòng Mẫu được sửa; server kiểm cùng tiền tố (server/sampleGuard.mjs). */
 export const isManualSample = (r: Pick<PrepRequest, 'id'>) => r.id.startsWith('MAU-TAY-');
 
-/** Còn sửa hoặc rút được: nhập tay và chưa khung nào được tích. */
+/** Còn sửa được: chưa khung nào được tích, kể cả phiếu nạp từ file Mẫu. */
 export const canChangeSample = (r: PrepRequest) =>
-  isManualSample(r) && r.status !== 'DA_XONG' && !r.completedFrameIndices?.length;
+  r.type === 'MAU' && !r.orderCancelled && r.status === 'DA_XEP' && !r.completedFrameIndices?.length;
+
+/** Rút: chỉ phiếu nhập tay, vì phiếu từ file sẽ được nạp lại. */
+export const canWithdrawSample = (r: PrepRequest) => isManualSample(r) && canChangeSample(r);
+
+/** Khóa gom các dòng file Mẫu thành một phiếu. */
+export const sampleGroupKey = (ref: string, customer: string, date: string, machine: string) =>
+  JSON.stringify([ref, customer, date, machine].map((value) => String(value ?? '').trim().toUpperCase()));
 
 /** Nhãn từng khung của một dòng sheet Mẫu. */
 export function sampleLineLabels(l: SampleLine): string[] {
@@ -36,13 +43,16 @@ export function sampleLineLabels(l: SampleLine): string[] {
 /** Lỗi theo từng ô; ô của dòng khung có khóa `lines.<dòng>.<ô>`. `now` dạng YYYY-MM-DDTHH:mm. */
 export function sampleProblems(d: SampleDraft, requests: PrepRequest[], now: string, editingId?: string): Record<string, string> {
   const out: Record<string, string> = {};
+  // Mẫu đã trễ: sửa thông tin khác thì không bắt dời ngày.
+  const old = requests.find((r) => r.id === editingId);
+  const sameTime = old && old.neededDate === d.neededDate && clock(old.neededTime) === d.neededTime;
   if (!d.styleCode.trim()) out.styleCode = 'Nhập ref.';
   if (!d.customer.trim()) out.customer = 'Nhập khách hàng.';
   if (!d.technology) out.technology = 'Chọn công nghệ.';
   if (!d.neededDate) out.neededDate = 'Chọn ngày cần khung.';
-  else if (d.neededDate < now.slice(0, 10)) out.neededDate = 'Ngày này đã qua, chọn từ hôm nay trở đi.';
+  else if (!sameTime && d.neededDate < now.slice(0, 10)) out.neededDate = 'Ngày này đã qua, chọn từ hôm nay trở đi.';
   if (!d.neededTime) out.neededTime = 'Chọn khung giờ.';
-  else if (!out.neededDate && `${d.neededDate}T${d.neededTime}` <= now) out.neededTime = 'Giờ này đã qua, chọn giờ khác.';
+  else if (!sameTime && !out.neededDate && `${d.neededDate}T${d.neededTime}` <= now) out.neededTime = 'Giờ này đã qua, chọn giờ khác.';
   let total = 0;
   d.lines.forEach((l, i) => {
     if (!Number.isInteger(l.frames) || l.frames < 1) out[`lines.${i}.frames`] = 'Nhập số khung.';
@@ -97,15 +107,21 @@ export function buildSampleRequest(d: SampleDraft, meta: SampleMeta): PrepReques
   };
 }
 
+/** File ghi "8H", "8H30"; ô chọn giờ cần "08:00". */
+function clock(t = ''): string {
+  const m = t.trim().match(/^(\d{1,2})\s*[H:]\s*(\d{2})?/i);
+  return m && Number(m[1]) < 24 ? `${m[1].padStart(2, '0')}:${m[2] ?? '00'}` : '';
+}
+
 export const draftFromSample = (r: PrepRequest): SampleDraft => ({
   styleCode: r.styleCode,
   customer: r.customer,
-  season: r.sampleSheet?.season ?? '',
-  technology: r.machine,
+  season: sampleSheetOf(r).season,
+  technology: getMachineTechnology(r.machine),
   neededDate: r.neededDate,
-  neededTime: r.neededTime ?? '',
+  neededTime: clock(r.neededTime),
   urgent: r.urgent,
-  reshoot: r.sampleSheet?.reshoot ?? '',
+  reshoot: sampleSheetOf(r).reshoot,
   lines: sampleSheetOf(r).lines,
 });
 
@@ -166,7 +182,18 @@ export function applySampleDraft(requests: PrepRequest[], draft: SampleDraft, me
   if (!editingId) return [buildSampleRequest(draft, meta), ...requests];
   const old = requests.find((r) => r.id === editingId);
   if (!old || !canChangeSample(old)) return null;
-  const next = { ...old, ...buildSampleRequest(draft, { id: old.id, by: old.createdBy, at: old.createdAt, requester: old.sampleSheet?.requester ?? old.createdBy }) };
+  const sheet = sampleSheetOf(old);
+  const built = buildSampleRequest(draft, { id: old.id, by: old.createdBy, at: old.createdAt, requester: sheet.requester || old.createdBy });
+  const next: PrepRequest = {
+    ...old,
+    ...built,
+    // Giữ cách ghi của file để lần đọc file sau vẫn nhận ra.
+    machine: getMachineTechnology(old.machine) === getMachineTechnology(draft.technology) ? old.machine : built.machine,
+    // Không đổi ngày cần thì giữ ngày Phòng Bảng đã xếp.
+    ...(old.neededDate === built.neededDate ? { plannedDate: old.plannedDate, plannedShift: old.plannedShift } : {}),
+    sampleSheet: { ...built.sampleSheet!, requestedAt: sheet.requestedAt },
+    ...(isManualSample(old) ? {} : { sampleFileKey: old.sampleFileKey ?? sampleGroupKey(old.styleCode, old.customer, old.neededDate, old.machine) }),
+  };
   return requests.map((r) => (r.id === editingId ? next : r));
 }
 

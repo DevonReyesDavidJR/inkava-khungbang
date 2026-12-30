@@ -19,7 +19,7 @@ const STATES: Array<{ id: SampleState; label: string; mark: string; tone: string
 ];
 const framesOf = (list: PrepRequest[]) => list.reduce((s, r) => s + r.framesCount, 0);
 
-/** Nhãn của một dòng khung. Chưa chụp: đỏ khi đã tới ngày cần, xám khi chưa tới. */
+/** Nhãn của một dòng khung. Chưa chụp: đỏ khi đã tới ngày cần; chưa tới thì xám. */
 function LineBadge({ done, frames, due }: { done: number; frames: number; due: boolean }) {
   const [text, chip, dot] = done === frames
     ? ['Đã chụp', 'bg-emerald-50 text-emerald-900', 'bg-emerald-600']
@@ -27,9 +27,9 @@ function LineBadge({ done, frames, due }: { done: number; frames: number; due: b
       ? [`Chụp ${done}/${frames}`, 'bg-amber-100 text-amber-950', 'bg-amber-600']
       : due
         ? ['Chưa chụp', 'bg-red-50 text-red-800', 'border-[1.5px] border-red-700']
-        : ['Chưa tới ngày', 'bg-ink-paper text-ink-muted', 'border-[1.5px] border-ink-muted'];
+        : ['Chờ chụp', 'bg-ink-paper text-ink-muted', 'border-[1.5px] border-ink-muted'];
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium ${chip}`}>
+    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-medium ${chip}`}>
       <span className={`size-1.5 shrink-0 rounded-full ${dot}`} aria-hidden="true" /> {text}
     </span>
   );
