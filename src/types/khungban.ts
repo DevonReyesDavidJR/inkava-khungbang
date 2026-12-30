@@ -135,6 +135,8 @@ export interface PrepRequest {
   completedBy?: string;
   /** Phòng Bảng tích gộp: các mã khung (size) chụp chung 1 bộ, gồm cả mã của phiếu này. Số khung từng size vẫn giữ nguyên. */
   mergedFrameCodes?: string[];
+  /** Phòng Bảng chọn: các màu này dùng chung khung trùng film. Số khung từng màu vẫn giữ nguyên. */
+  sharedColors?: string[];
   artworkLocked: boolean;
   artworkChangedWarning?: boolean;
   orderCancelled?: boolean; // EC-KB-09: giữ dòng đã canh để xem xét

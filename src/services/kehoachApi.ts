@@ -989,6 +989,17 @@ function minusOneDayIso(isoDate: string): string {
   return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
 }
 
+/**
+ * Thông số làm nên cái khung, lấy từ khóa khung: film, lụa, xéo, tiêu chuẩn chụp, độ dày. Khác code mực vẫn tận dụng được khung
+ * (Phòng Bảng xác nhận 30/12/2026). Tên film hay lặp ("1/1") nên nơi gọi phải so thêm hình in. Khung tạm (chưa có chi tiết): null.
+ */
+export function physicalFrameKey(key: string): string | null {
+  const json = key.replace(/^P\d+\|/, '').replace(/:\d+$/, '');
+  if (!json.startsWith('[')) return null;
+  const [film, , lua, mesh, xeo, , standard, thickness] = JSON.parse(json) as string[];
+  return [film, lua || mesh, xeo, standard, thickness].map((v) => v.replace(/\s+/g, '').toUpperCase()).join('|');
+}
+
 export function buildChecklistFromRows(
   printName: string,
   rows: KehoachFrameDetail[],
@@ -1247,29 +1258,14 @@ function getKehoachApprovalChecklist(item: KhungCanChupItem, targetRef?: string,
     labels.push(`${item.khung} · ${printNames} (Chưa có chi tiết số khung từ API)`);
   }
 
-  // Chữ ký vật lý của bộ khung (Film + Lụa + Xéo + Độ dày + Khung DP):
-  // nếu các màu vải khác nhau dùng chung 1 code khung và cùng y hệt thông số khung thì KHÔNG nhân bộ khung theo màu.
-  const screenSpecSig = (rows: KehoachFrameDetail[]) =>
-    rows
-      .filter((row) => getDetailFrameCount(row) > 0)
-      .map((row) =>
-        [row.bangFilm, row.lua || row.mesh, row.khungXeo, row.doDayKhung, row.khungDp, row.codeMuc, row.tieuChuanChup, getDetailFrameCount(row)]
-          .map((v) => String(v ?? '').trim().normalize('NFC').toUpperCase())
-          .join('|')
-      )
-      .sort()
-      .join('||');
-  const seenSpecs = new Set<string>(selected ? [screenSpecSig(selected.rows)] : []);
-
   // Hình in khác của cùng mã có lệnh chạy (màu khác, TLKT khác):
-  // chỉ thêm bộ khung riêng khi thông số khung vật lý KHÁC hẳn (không nhân lặp khi chung 1 bộ khung như 5244 K3 180K_G4_ILP).
+  // luôn liệt kê đủ khung riêng của màu đó. Khung trùng film chỉ là đề xuất, Phòng Bảng tự chọn dùng chung (colorTwins).
   const runningIds = new Set(refJobs.map((j) => j.printId).filter((v): v is number => v != null));
   if (selectedPrint && runningIds.size > 0 && !runningIds.has(selectedPrint.printId) && keys.length > 0 && !keys[0].startsWith('KCC-FALLBACK:')) {
     // Hình in chính không có lệnh chạy: vẫn giữ để không mất khung đã duyệt, nhưng ghi rõ.
     for (let i = 0; i < labels.length; i += 1) labels[i] = `${labels[i]} (không có lệnh trong lịch)`;
   }
   const covered = new Set(selectedPrint ? colorsOf(selectedPrint.printId) : []);
-  const sharedColors = new Set<string>(covered);
   const ownSelection = !targetRef || !selectedPrint || kehoachRefKey(selectedPrint.ref) === kehoachRefKey(targetRef);
   for (const print of ownSelection ? prints : []) {
     if (print === selectedPrint || !runningIds.has(print.printId)) continue;
@@ -1279,18 +1275,8 @@ function getKehoachApprovalChecklist(item: KhungCanChupItem, targetRef?: string,
     printColors.forEach((c) => covered.add(c));
     const rows = (print.khungChiTiet ?? []).filter((row) => getDetailFrameCount(row) > 0);
     const total = positiveFrameCount(print.soKhung);
-    // Chỉ coi là dùng chung bộ khung khi có chi tiết và thông số khung (kể cả code mực, số khung) giống hệt bộ đã có.
     // Hình in có tổng số khung nhưng chưa có chi tiết vẫn được thêm khung tạm theo tổng.
-    if (rows.length > 0) {
-      const spec = screenSpecSig(rows);
-      if (seenSpecs.has(spec)) {
-        printColors.forEach((c) => sharedColors.add(c));
-        continue;
-      }
-      seenSpecs.add(spec);
-    } else if (total === undefined) {
-      continue;
-    }
+    if (!rows.length && total === undefined) continue;
     const extra = buildChecklistFromRows(colorTag(print.printId, print.print), rows, total);
     for (let slot = extra.keys.length + 1; total !== undefined && slot <= total; slot += 1) {
       extra.keys.push(`KCC-SLOT:${item.machineType}:${item.khung}:${slot}/${total}`);
@@ -1298,17 +1284,6 @@ function getKehoachApprovalChecklist(item: KhungCanChupItem, targetRef?: string,
     }
     extra.keys.forEach((k, i) => { keys.push(`P${print.printId}|${k}`); labels.push(extra.labels[i]); });
   }
-  // Nếu có thêm màu dùng chung bộ khung chính, hiển thị gộp danh sách màu trên nhãn bộ khung chính
-  if (selectedPrint && sharedColors.size > colorsOf(selectedPrint.printId).length) {
-    const oldPrefix = colorTag(selectedPrint.printId, selectedPrint.print);
-    const mergedPrefix = `Màu ${Array.from(sharedColors).join(', ')} · ${selectedPrint.print} #${selectedPrint.printId}`;
-    for (let i = 0; i < labels.length; i += 1) {
-      if (labels[i].startsWith(oldPrefix)) {
-        labels[i] = mergedPrefix + labels[i].slice(oldPrefix.length);
-      }
-    }
-  }
-
   return { keys, labels };
 }
 
@@ -1342,7 +1317,19 @@ export function remapCompletedFrames(
   oldKeys: string[], oldLabels: string[], oldDone: number[], newKeys: string[], newLabels: string[]
 ): number[] {
   const approved = new Set(oldDone.map((index) => oldKeys[index]).filter(Boolean));
-  const byKey = newKeys.flatMap((key, index) => (approved.has(key) ? [index] : []));
+  const kept = new Set(newKeys.flatMap((key, index) => (approved.has(key) ? [index] : [])));
+  // Phiếu cũ gộp sẵn hai màu trên một khung ("Màu A, B"): nay tách từng màu thì khung của mỗi màu đều là đã chụp.
+  for (const old of new Set(oldDone)) {
+    const colors = kehoachFrameColors(oldLabels[old] ?? '') ?? [];
+    const physical = colors.length > 1 && oldKeys[old] ? physicalFrameKey(oldKeys[old]) : null;
+    if (physical === null) continue;
+    const direct = kehoachFrameColors(newLabels[newKeys.indexOf(oldKeys[old])] ?? '') ?? [];
+    for (const color of colors.filter((c) => !direct.includes(c))) {
+      const to = newKeys.findIndex((k, i) => !kept.has(i) && physicalFrameKey(k) === physical && kehoachFrameColors(newLabels[i] ?? '')?.includes(color));
+      if (to >= 0) kept.add(to);
+    }
+  }
+  const byKey = [...kept].sort((a, b) => a - b);
   if (byKey.length || !approved.size || newKeys.some((key) => oldKeys.includes(key))) return byKey;
   const colorOf = (label: string | undefined) => (label && kehoachFrameColors(label)?.join(',')) || '';
   const ticked = new Map<string, number>();
@@ -1436,6 +1423,7 @@ export function mergeKehoachRequestProgress(incoming: PrepRequest, previous: Pre
     completedAt: reopened ? undefined : previous.completedAt,
     completedBy: reopened ? undefined : previous.completedBy,
     mergedFrameCodes: reopened ? undefined : previous.mergedFrameCodes,
+    sharedColors: reopened ? undefined : previous.sharedColors,
     kehoachDueDays: carryDueDays(previous, request, today),
     // Phiếu tồn đã bấm bỏ mà Kế hoạch trả lại thì mở lại.
     orderCancelled: previous.kehoachGone ? undefined : previous.orderCancelled,

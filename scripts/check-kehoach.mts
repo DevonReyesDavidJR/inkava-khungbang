@@ -618,6 +618,47 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(empty.extraFrames, 0);
 }
 
+// 22a. Mỗi màu luôn đủ khung riêng; khung trùng film giữa các màu chỉ là đề xuất, Phòng Bảng tự chọn dùng chung.
+{
+  const { mapKhungCanChupToPrepRequests, mergeKehoachRequestProgress, physicalFrameKey } = await import('../src/services/kehoachApi');
+  const row = (bangFilm: string, codeMuc: string, soKhung: number, o: Record<string, unknown> = {}) => ({ bangFilm, codeMuc, lua: '1000 - XÉO', mesh: 1000, khungXeo: true, khungDp: null, tieuChuanChup: 'TPL', doDayKhung: '122', soLanGat: '1', soLanIn: 1, soKhung, tongSoKhungNhom: soKhung, ...o });
+  const print = (printId: number, color: string, rows: any[]) => ({ printId, print: 'A', ref: '830001', season: 'S27', color, mauModel: color, nhomSize: ['S'], sizes: ['S'], soKhung: rows.reduce((n, r) => n + r.soKhung, 0), tongSoKhung: rows.reduce((n, r) => n + r.soKhung, 0), khungChiTiet: rows });
+  const job = (printId: number, color: string) => ({ source: 'chot', day: '2026-12-28', machine: 'OV18', ref: '830001', model: `${color} · S`, color, season: 'S27', customer: 'A', printId, machineType: 'oval', nhomSize: ['S'], sizes: ['S'], pcs: 1 });
+  const ticket = (second: any[], image = 'A') => {
+    const first = [row('1/2', 'PHỦ MỜ', 2), row('2/2', 'MÀU VÀNG', 1)];
+    const prints = [print(1, 'S3C', first), { ...print(2, 'UGW', second), print: image }];
+    return mapKhungCanChupToPrepRequests({ ...base, items: [{ chupKhung: { state: 'chua' }, machineType: 'oval', machineLabel: 'Oval', khung: '9OV_SIZE S', colors: ['S3C', 'UGW'], nhomSize: ['S'], sizes: ['S'], soKhung: 3, tongSoKhung: 3, firstNeeded: '2026-12-28T06:00', prints, jobs: [job(1, 'S3C'), job(2, 'UGW')] }] } as any).pendingRequests[0];
+  };
+  const { colorTwins, twinSavings, requestColorFrames } = await import('../src/utils/scheduleGrouping');
+  const same = ticket([row('1/2', 'PHỦ MỜ', 2), row('2/2', 'MÀU VÀNG', 1)]);
+  assert.equal(same.framesCount, 6);
+  assert.deepEqual(requestColorFrames(same).map((c) => [c.color, c.total]), [['S3C', 3], ['UGW', 3]]);
+  assert.deepEqual(colorTwins(same), [[0, 3], [1, 4], [2, 5]]);
+  assert.deepEqual(colorTwins(same, ['S3C']), []);
+  // Khác code mực, số lần gạt, khung dự phòng vẫn chung được; khung giống hệt được ghép trước.
+  const inks = ticket([row('2/2', 'MÀU XANH', 1), row('1/2', 'PHỦ MỜ', 1, { lua: '1000-xéo', soLanGat: '2', khungDp: '1' })]);
+  assert.deepEqual(colorTwins(inks), [[0, 4], [2, 3]]);
+  assert.equal(twinSavings(colorTwins(inks)), 2);
+  assert.equal(twinSavings(colorTwins(inks), (i) => i === 0 || i === 4 || i === 2), 1);
+  // Khác film, lụa, độ dày hay khác hình in thì không đề xuất.
+  assert.deepEqual(colorTwins(ticket([row('1/3', 'PHỦ MỜ', 1), row('1/2', 'PHỦ MỜ', 1, { doDayKhung: '152' }), row('2/2', 'MÀU VÀNG', 1, { lua: '1200' })])), []);
+  assert.deepEqual(colorTwins(ticket([row('1/2', 'PHỦ MỜ', 2)], 'B')), []);
+  // Phiếu cũ gộp sẵn hai màu trên một khung, đang tích dở: tách ra thì khung của cả hai màu vẫn là đã chụp.
+  const old = { ...same, status: 'DA_XEP', framesCount: 3, frameApprovalKeys: same.frameApprovalKeys!.slice(0, 3), selectedLayers: same.selectedLayers.slice(0, 3).map((l: string) => l.replace('S3C', 'S3C, UGW')), completedFrameIndices: [0, 2] } as any;
+  assert.deepEqual(mergeKehoachRequestProgress(same, old).completedFrameIndices, [0, 2, 3, 5]);
+  // Lựa chọn dùng chung được giữ qua lần đồng bộ sau.
+  const chosen = mergeKehoachRequestProgress(same, { ...same, status: 'DA_XEP', completedFrameIndices: [0, 3], sharedColors: ['S3C', 'UGW'] } as any);
+  assert.deepEqual([chosen.sharedColors, chosen.completedFrameIndices], [['S3C', 'UGW'], [0, 3]]);
+  // Báo hỗ trợ khung UGW: trỏ đúng khung của UGW, không lấy khung cùng thông số của S3C; đã chụp thì tạo phiếu mới.
+  const { resolveSupport } = await import('../src/utils/supportRequests');
+  const { getMachineTechnology } = await import('../src/data/seedData');
+  const ask = { technology: getMachineTechnology(same.machine), frameCode: same.groupSize, sizes: ['S'], color: 'UGW', print: 'A', keys: same.frameApprovalKeys!.slice(0, 3), labels: same.selectedLayers.slice(3), picked: [2] } as any;
+  const sr = { styleCode: same.styleCode, season: same.kehoachSeason ?? '', items: [ask] };
+  assert.deepEqual(resolveSupport(sr, [same]), { links: [{ requestId: same.id, keys: [same.frameApprovalKeys![5]] }], fresh: [] });
+  assert.equal(resolveSupport(sr, [{ ...same, completedFrameIndices: [5] }]).fresh.length, 1);
+  assert.equal(physicalFrameKey('KCC-SLOT:oval:X:1/2'), null);
+}
+
 // 22b. Nhãn hỗ trợ và size đã chụp / còn thiếu.
 {
   const { buildPlanVsShot, missingSizeLines } = await import('../src/utils/planVsShot');
@@ -627,12 +668,22 @@ const item = (o: Record<string, unknown>) => ({
     ({ id: `${styleCode}-${size}`, styleCode, machine: 'K3', groupSize: `${styleCode}_K_SIZE ${size}`, framesCount: 6, plannedDate: '2026-12-21', neededDate: '2026-12-21', status: 'DA_XEP', ...extra }) as any;
   const run = (rows: any[], reqs: any[], support = {}) => buildPlanVsShot(rows, reqs, '2026-12-21', '2026-12-27', [], '2026-12-21', support).rows;
   const sizes = (text: string, tags: string[], extra = {}) => missingSizeLines(run([g({ ref: '810001', groupSize: text, ...extra })], tags.map((t) => req('810001', t)))[0].detail!).map((l) => `${l.label}: ${l.text}`);
-  assert.deepEqual(sizes('S + L', ['S', 'M', 'L', 'XL', '2XL']), ['Đã chụp: S; L', 'Chưa chụp: M (6 khung); XL (6 khung); 2XL (6 khung)']);
-  assert.deepEqual(sizes('RẬP / XL-2XL', ['S', 'XL', '2XL', 'L']), ['Đã chụp: XL; 2XL', 'Chưa chụp: S (6 khung); L (6 khung)']);
-  assert.deepEqual(sizes('S-XL', ['S', 'M', 'XL']), ['Đã chụp: S; XL', 'Chưa rõ: M (6 khung)']);
+  assert.deepEqual(sizes('S + L', ['S', 'M', 'L', 'XL', '2XL']), ['Đã chụp: S, L', 'Chưa chụp: M (6 khung), XL (6 khung), 2XL (6 khung)']);
+  assert.deepEqual(sizes('RẬP / XL-2XL', ['S', 'XL', '2XL', 'L']), ['Đã chụp: XL, 2XL', 'Chưa chụp: S (6 khung), L (6 khung)']);
+  assert.deepEqual(sizes('S-XL', ['S', 'M', 'XL']), ['Đã chụp: S, XL', 'Chưa rõ: M (6 khung)']);
   assert.deepEqual(sizes('RẬP + BẢNG LỤA', ['S', 'L']), ['Chưa rõ size đã chụp: file Phòng Bảng không ghi size']);
   assert.deepEqual(sizes('1/4+2/4 SIZE - 8-16A', ['8-16A', '4-7A'], { frames: '2' }), ['Còn thiếu: 8-16A (2/6 khung)', 'Chưa chụp: 4-7A (6 khung)']);
   assert.deepEqual(sizes('2 BẢNG FIM 46', ['2', '46']), ['Chưa rõ size đã chụp: file Phòng Bảng không ghi size']);
+  // Hai màu chung một mã khung: tách từng màu; file không ghi màu thì không gán bừa cho màu nào.
+  const two = (size: string, extra = {}) => req('810003', size, { framesCount: 4, selectedLayers: ['Màu S3C · A #1 · Film 1', 'Màu S3C · A #1 · Film 2', 'Màu UGW · A #2 · Film 1', 'Màu UGW · A #2 · Film 2'], ...extra });
+  const colors = (row: Record<string, unknown>, reqs: any[]) => missingSizeLines(run([g({ ref: '810003', ...row })], reqs)[0].detail!).map((l) => `${l.label}: ${l.text}`);
+  assert.deepEqual(colors({ groupSize: '2-3A', frames: '3' }, [two('2-3A'), two('4-7A')]), ['Chưa rõ màu: 2-3A đã chụp 3 khung, cần 4 (S3C 2, UGW 2)', 'Chưa chụp: S3C: 4-7A (2 khung); UGW: 4-7A (2 khung)']);
+  assert.deepEqual(colors({ groupSize: '2-3A', frames: '4' }, [two('2-3A'), two('4-7A')])[0], 'Đã chụp: S3C: 2-3A; UGW: 2-3A');
+  assert.deepEqual(colors({ groupSize: '2-3A', color: 'UGW', frames: '2' }, [two('2-3A')]), ['Đã chụp: UGW: 2-3A', 'Chưa chụp: S3C: 2-3A (2 khung)']);
+  const mix = (size: string) => two(size, { framesCount: 3, selectedLayers: ['Màu S3C, UGW · A #1 · Film 1', 'Màu S3C · A #1 · Film 2', 'Màu UGW · A #2 · Film 2'] });
+  assert.deepEqual(colors({ groupSize: '2-3A', frames: '2' }, [mix('2-3A'), mix('4-7A')]), ['Chưa rõ màu: 2-3A đã chụp 2 khung, cần 3 (S3C 2, UGW 2)', 'Chưa chụp: S3C: 4-7A (2 khung, 1 khung chung); UGW: 4-7A (2 khung, 1 khung chung)']);
+  assert.deepEqual(colors({ groupSize: 'RẬP', frames: '1' }, [two('2-3A', { completedFrameIndices: [0, 1] })]), ['Đã chụp: S3C: 2-3A', 'Chưa rõ: UGW: 2-3A (2 khung)']);
+
   // Tích trong app cũng tính là đã chụp; size có ngày sau hôm nay không tính thiếu.
   const ticked = run([g({ ref: '810002', groupSize: 'SIZE M' })], [req('810002', 'S', { completedFrameIndices: [0, 1] }), req('810002', 'M'), req('810002', 'L', { plannedDate: '2026-12-23' })])[0];
   assert.deepEqual(missingSizeLines(ticked.detail!).map((l) => l.text), ['M', 'S (2/6 khung)']);

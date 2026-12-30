@@ -1,7 +1,7 @@
 import { addIsoDays, formatVnDateFull, getMachineTechnologies, getMachineTechnology, getWeekMonday } from '../data/seedData';
 import type { OffPlanNote, PrepRequest, ScreenRoomPlanRow, SupportRequest } from '../types/khungban';
 import { sortSizesNaturally } from '../services/kehoachApi';
-import { requestSizeTag } from './scheduleGrouping';
+import { colorTwins, requestColorFrames, requestSizeTag, twinSavings } from './scheduleGrouping';
 import { refKey } from './screenRoomStatus';
 import { getShotEntries, normalizeStyleKey, shotsNotInPlan, tokensMatchStyle } from './screenRoomTick';
 
@@ -23,8 +23,10 @@ export interface PlanVsShotRow {
 }
 
 export interface PlanVsShotDetail {
-  /** Khung cần đến hôm nay theo từng size; rỗng khi kế hoạch chỉ có một size hoặc không ghi size. */
-  sizes: { size: string; frames: number; shot: number }[];
+  /** Khung cần đến hôm nay theo từng màu và size; rỗng khi kế hoạch chỉ có một màu, một size. */
+  sizes: { size: string; color: string; frames: number; shot: number; /** Khung dùng chung với màu khác, chỉ chụp một lần. */ shared: number }[];
+  /** Size đã chụp nhưng file không ghi màu, trong khi kế hoạch có nhiều màu: không biết là của màu nào. */
+  noColor: { size: string; shot: number; need: number; /** Số khung nếu các màu dùng chung khung trùng film. */ needShared: number; colors: { color: string; frames: number }[] }[];
   /** Có dòng chụp không ghi rõ size: size chưa thấy chụp chỉ là chưa rõ. */
   unclear: boolean;
   /** Từng dòng Phòng Bảng đã chụp, giữ nguyên chữ trong file. */
@@ -79,16 +81,40 @@ function shotDetail(due: PrepRequest[], shots: ScreenRoomPlanRow[]): PlanVsShotD
   }
   const tags = [...bySize.keys()];
   const textOf = (row: ScreenRoomPlanRow) => `${row.groupSize} ${row.note ?? ''}`;
-  const sizes = tags.length < 2 ? [] : sortSizesNaturally(tags).map((size) => {
-    const reqs = bySize.get(size)!;
-    const frames = reqs.reduce((sum, r) => sum + (r.framesCount || 0), 0);
-    const ticked = reqs.reduce((sum, r) => sum + (r.status === 'DA_XONG' ? r.framesCount || 0 : (r.completedFrameIndices?.length ?? 0)), 0);
+  const framesOf = (row: ScreenRoomPlanRow) => Number.parseInt(row.frames, 10) || 0;
+  const sizes: PlanVsShotDetail['sizes'] = [];
+  const noColor: PlanVsShotDetail['noColor'] = [];
+  for (const size of sortSizesNaturally(tags)) {
+    const byColor = new Map<string, { frames: number; ticked: number }>();
+    for (const c of bySize.get(size)!.flatMap(requestColorFrames)) {
+      const cur = byColor.get(c.color) ?? { frames: 0, ticked: 0 };
+      byColor.set(c.color, { frames: cur.frames + c.total, ticked: cur.ticked + c.done });
+    }
     // "S + L" 6 khung là một bộ khung dùng cho cả hai size: tính đủ cho từng size.
-    const inFile = shots.reduce((sum, row) => sum + (namesSize(textOf(row), size) ? Number.parseInt(row.frames, 10) || 0 : 0), 0);
-    return { size, frames, shot: Math.min(frames, Math.max(ticked, inFile)) };
-  });
+    const rows = shots.filter((row) => namesSize(textOf(row), size));
+    const need = [...byColor.values()].reduce((sum, c) => sum + c.frames, 0);
+    const rowsOf = (color: string) => rows.filter((row) => color && row.color && foldText(row.color).split(/[,+/]/).some((v) => v.trim() === foldText(color)));
+    const unnamed = rows.filter((row) => ![...byColor.keys()].some((color) => rowsOf(color).includes(row))).reduce((sum, row) => sum + framesOf(row), 0);
+    const cells = [...byColor].sort(([a], [b]) => a.localeCompare(b)).map(([color, c]) => {
+      const named = rowsOf(color).reduce((sum, row) => sum + framesOf(row), 0) + (byColor.size === 1 ? unnamed : 0);
+      return { size, color, frames: c.frames, shot: unnamed >= need ? c.frames : Math.min(c.frames, Math.max(c.ticked, named)) };
+    });
+    // Khung chung "S3C, UGW" tính vào từng màu, để mỗi màu thấy đủ bộ khung của mình.
+    const perColor = [...new Set(cells.flatMap((c) => c.color.split(', ')))].sort().map((color) => {
+      const mine = cells.filter((c) => c.color.split(', ').includes(color));
+      const total = (pick: (c: (typeof mine)[number]) => number) => mine.reduce((sum, c) => sum + pick(c), 0);
+      return { size, color, frames: total((c) => c.frames), shot: total((c) => c.shot), shared: total((c) => (c.color === color ? 0 : c.frames)) };
+    });
+    const open = perColor.filter((c) => c.shot < c.frames);
+    if (byColor.size > 1 && unnamed > 0 && open.length > 0) {
+      noColor.push({ size, shot: unnamed, need, needShared: need - bySize.get(size)!.reduce((sum, r) => sum + twinSavings(colorTwins(r)), 0), colors: open.map((c) => ({ color: c.color, frames: c.frames })) });
+      sizes.push(...perColor.filter((c) => c.shot >= c.frames));
+    } else sizes.push(...perColor);
+  }
+  if (sizes.length + noColor.length < 2 && noColor.length === 0) sizes.length = 0;
   return {
     sizes,
+    noColor,
     unclear: shots.some((row) => skipsMiddleSize(textOf(row), tags) || !tags.some((size) => namesSize(textOf(row), size))),
     lines: [...shots].sort((a, b) => a.date.localeCompare(b.date)).map((row) => ({
       text: [row.color, row.groupSize, row.note].map((v) => v?.trim()).filter((v) => v && foldText(v) !== 'HO TRO').join(', ') || 'file không ghi chi tiết',
@@ -339,13 +365,23 @@ export function planVsShotLabel(row: PlanVsShotRow): string {
   }
 }
 
-/** "Đã chụp: S, L" / "Còn thiếu: M 2/6" / "Chưa chụp: XL", cho mã thiếu khung. */
+/** "Đã chụp: S3C: S, L" / "Còn thiếu: UGW: M (2/6 khung)" / "Chưa chụp: ..." cho mã thiếu khung, gom theo màu. */
 export function missingSizeLines(m: PlanVsShotDetail): { label: string; text: string; tone: 'done' | 'missing' | 'unclear' }[] {
-  const pick = (test: (s: PlanVsShotDetail['sizes'][number]) => boolean, show: (s: PlanVsShotDetail['sizes'][number]) => string) => m.sizes.filter(test).map(show).join('; ');
-  if (m.unclear && m.sizes.length > 0 && m.sizes.every((s) => s.shot === 0)) return [{ label: 'Chưa rõ size đã chụp', text: 'file Phòng Bảng không ghi size', tone: 'unclear' }];
+  if (m.unclear && m.sizes.length > 0 && !m.noColor.length && m.sizes.every((s) => s.shot === 0)) return [{ label: 'Chưa rõ size đã chụp', text: 'file Phòng Bảng không ghi size', tone: 'unclear' }];
+  type Size = PlanVsShotDetail['sizes'][number];
+  const name = (color: string) => color || 'không ghi màu';
+  const shared = (s: Size) => (!s.shared ? '' : s.shared === s.frames ? ' chung' : `, ${s.shared} khung chung`);
+  // Cả mã chỉ có một màu thì không cần nhắc màu.
+  const oneColor = new Set([...m.sizes.map((s) => s.color), ...m.noColor.flatMap((n) => n.colors.map((c) => c.color))]).size === 1;
+  const pick = (test: (s: Size) => boolean, show: (s: Size) => string) => {
+    const byColor = new Map<string, string[]>();
+    for (const s of m.sizes.filter(test)) byColor.set(s.color, [...(byColor.get(s.color) ?? []), show(s)]);
+    return [...byColor].map(([color, list]) => `${oneColor ? '' : `${name(color)}: `}${list.join(', ')}`).join('; ');
+  };
   return [
     { label: 'Đã chụp', text: pick((s) => s.shot >= s.frames, (s) => s.size), tone: 'done' as const },
-    { label: 'Còn thiếu', text: pick((s) => s.shot > 0 && s.shot < s.frames, (s) => `${s.size} (${s.shot}/${s.frames} khung)`), tone: 'missing' as const },
-    { label: m.unclear ? 'Chưa rõ' : 'Chưa chụp', text: pick((s) => s.shot === 0 && s.frames > 0, (s) => `${s.size} (${s.frames} khung)`), tone: m.unclear ? 'unclear' as const : 'missing' as const },
+    { label: 'Còn thiếu', text: pick((s) => s.shot > 0 && s.shot < s.frames, (s) => `${s.size} (${s.shot}/${s.frames} khung${shared(s)})`), tone: 'missing' as const },
+    { label: 'Chưa rõ màu', text: m.noColor.map((n) => `${n.size} đã chụp ${n.shot} khung, cần ${n.need} (${n.colors.map((c) => `${name(c.color)} ${c.frames}`).join(', ')}${n.needShared < n.need ? `; dùng chung khung trùng film thì ${n.needShared}` : ''})`).join('; '), tone: 'unclear' as const },
+    { label: m.unclear ? 'Chưa rõ' : 'Chưa chụp', text: pick((s) => s.shot === 0 && s.frames > 0, (s) => `${s.size} (${s.frames} khung${shared(s)})`), tone: m.unclear ? 'unclear' as const : 'missing' as const },
   ].filter((l) => l.text);
 }

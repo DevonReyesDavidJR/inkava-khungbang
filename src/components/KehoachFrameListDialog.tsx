@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { FileXls } from '@phosphor-icons/react';
 import { Dialog, dialogBtn, FrameLabel } from './Dialog';
-import { fetchKhungByRef, findKehoachAssignmentsForStyle, type KehoachFrameDetail, formatKehoachSizeSummary, getKehoachAssignedTechnologies, getPlannedKehoachFrameLists, KEHOACH_FRAME_COLUMNS, type KehoachKhungResponse } from '../services/kehoachApi';
+import { fetchKhungByRef, findKehoachAssignmentsForStyle, type KehoachFrameDetail, formatKehoachSizeSummary, getKehoachAssignedTechnologies, getKehoachTechnology, getPlannedKehoachFrameLists, KEHOACH_FRAME_COLUMNS, sortSizesNaturally, type KehoachKhungResponse } from '../services/kehoachApi';
 import { lookupScreenRoomPlan, type ScreenRoomPlanLookup, type ScreenRoomSampleContext } from '../services/screenRoomPlan';
 import { exportKehoachFrameApproval } from '../utils/excelUtils';
 import { formatVnDateFull, formatVnDateShort, TODAY } from '../data/seedData';
 import type { PrepRequest } from '../types/khungban';
 import { backlogRequests, backlogSince } from '../utils/backlog';
+import { colorTwins, requestColorFrames, requestSizeTag, twinSavings } from '../utils/scheduleGrouping';
 import { useKhungBan } from '../store/useKhungBanStore';
 import { ScreenRoomPlanByRef } from './ScreenRoomPlanByRef';
 import { pickScreenRowsForRef, refKey } from '../utils/screenRoomStatus';
@@ -22,39 +23,155 @@ interface ColorBlock {
   colors: string[];
   codes: { code: string; nhom: string; soKhung: number | null }[];
   days: string[];
-  machines: string[];
+  /** "28/12 OV18M", theo thứ tự ngày. */
+  runs: string[];
   rows: KehoachFrameDetail[];
   soKhungXeo?: number;
 }
 
 /** Gom theo hình in (mỗi màu một TLKT): chỉ hình in có lệnh chạy, kèm màu, mã khung, ngày máy và chi tiết khung. */
 function colorBlocksFor(assignments: ReturnType<typeof findKehoachAssignmentsForStyle>, technology: string): ColorBlock[] {
-  const map = new Map<string, { b: ColorBlock; colors: Set<string>; codes: Map<string, { nhom: string; soKhung: number | null }>; days: Set<string>; mach: Set<string> }>();
+  const map = new Map<string, { b: ColorBlock; colors: Set<string>; codes: Map<string, { nhom: Set<string>; soKhung: number | null }>; days: Set<string>; runs: Set<string> }>();
   for (const a of assignments) {
     if (a.technology !== technology) continue;
     const running = (a.printGroups ?? []).filter((pg) => !a.jobPrintIds?.length || a.jobPrintIds.includes(pg.printId));
     for (const pg of running) {
       const id = pg.colors?.length ? `c:${[...pg.colors].sort().join(',')}` : `p:${pg.printId}`;
       const e = map.get(id) ?? {
-        b: { printId: pg.printId, print: pg.print, colors: [], codes: [], days: [], machines: [], rows: [] } as ColorBlock,
-        colors: new Set<string>(), codes: new Map(), days: new Set<string>(), mach: new Set<string>(),
+        b: { printId: pg.printId, print: pg.print, colors: [], codes: [], days: [], runs: [], rows: [] } as ColorBlock,
+        colors: new Set<string>(), codes: new Map(), days: new Set<string>(), runs: new Set<string>(),
       };
       (pg.colors ?? []).forEach((c) => e.colors.add(c));
-      if (a.frameCode && !e.codes.has(a.frameCode)) e.codes.set(a.frameCode, { nhom: pg.nhomSize.join(' + ') || 'Chưa rõ nhóm size', soKhung: pg.soKhung });
+      if (a.frameCode) {
+        const code = e.codes.get(a.frameCode) ?? { nhom: new Set<string>(), soKhung: pg.soKhung };
+        pg.nhomSize.forEach((v) => code.nhom.add(v));
+        e.codes.set(a.frameCode, code);
+      }
       e.days.add(a.day);
-      if (a.machine) e.mach.add(a.machine);
+      e.runs.add(`${a.day}|${a.machine ?? ''}`);
       const detail = a.details.find((d) => d.printId === pg.printId);
       if (detail && !e.b.rows.length) { e.b.rows = detail.rows; e.b.soKhungXeo = detail.soKhungXeo; }
       map.set(id, e);
     }
   }
-  return Array.from(map.values()).map(({ b, colors, codes, days, mach }) => ({
+  return Array.from(map.values()).map(({ b, colors, codes, days, runs }) => ({
     ...b,
     colors: Array.from(colors).sort(),
-    codes: Array.from(codes.entries()).sort(([x], [y]) => x.localeCompare(y)).map(([code, v]) => ({ code, ...v })),
+    codes: Array.from(codes.entries()).sort(([x], [y]) => x.localeCompare(y)).map(([code, v]) => ({ code, nhom: [...v.nhom].sort().join(', ') || 'Chưa rõ nhóm size', soKhung: v.soKhung })),
     days: Array.from(days).sort(),
-    machines: Array.from(mach).sort(),
-  })).sort((x, y) => (x.days[0] ?? '').localeCompare(y.days[0] ?? ''));
+    runs: Array.from(runs).sort().map((run) => run.split('|')).map(([day, machine]) => [formatVnDateShort(day), machine].filter(Boolean).join(' ')),
+  })).sort((x, y) => x.colors.join().localeCompare(y.colors.join(), 'vi', { numeric: true }) || x.printId - y.printId);
+}
+
+interface SizeCell {
+  size: string;
+  code: string;
+  total: number;
+  done: number;
+  frames: ReturnType<typeof requestColorFrames>[number]['frames'];
+  /** Có phiếu chụp trong app hay không; phiếu không ghi màu thì số khung là của cả phiếu. */
+  source: 'color' | 'whole' | 'none';
+}
+
+/** Từng size (mã khung) của một màu, kèm số khung đã chụp theo phiếu trong app. */
+function sizeCellsFor(b: ColorBlock, requests: PrepRequest[]): SizeCell[] {
+  const cells = b.codes.map(({ code, nhom, soKhung }): SizeCell => {
+    const size = requestSizeTag({ groupSize: code, nhomSize: [nhom] });
+    const tickets = requests.filter((r) => refKey(r.groupSize) === refKey(code)).map(requestColorFrames);
+    const own = tickets.flat().filter((c) => c.color.split(', ').some((v) => b.colors.includes(v)));
+    const used = own.length ? own : tickets.flat().filter((c) => !c.color);
+    if (!used.length) return { size, code, total: soKhung ?? 0, done: 0, frames: [], source: 'none' };
+    return {
+      size, code,
+      total: used.reduce((n, c) => n + c.total, 0),
+      done: used.reduce((n, c) => n + c.done, 0),
+      frames: used.flatMap((c) => c.frames),
+      source: own.length ? 'color' : 'whole',
+    };
+  });
+  const order = sortSizesNaturally([...new Set(cells.map((c) => c.size))]);
+  return cells.sort((x, y) => order.indexOf(x.size) - order.indexOf(y.size) || x.code.localeCompare(y.code));
+}
+
+const cellTone = (c: Pick<SizeCell, 'done' | 'total' | 'source'>) =>
+  c.source === 'none' ? 'text-ink-muted' : c.done >= c.total ? 'text-emerald-800' : c.done > 0 ? 'text-amber-900' : 'text-ink-charcoal';
+const cellStatus = (c: SizeCell) =>
+  c.source === 'none' ? 'Chưa có phiếu chụp' : c.done >= c.total ? 'Đã chụp đủ' : c.done > 0 ? `Còn ${c.total - c.done} khung` : 'Chưa chụp';
+
+/** Bảng tổng màu × size: nhìn một lần thấy màu nào, size nào còn thiếu. */
+function ColorSizeMatrix({ blocks, tickets }: { blocks: { name: string; cells: SizeCell[] }[]; tickets: PrepRequest[] }) {
+  const sizes = sortSizesNaturally([...new Set(blocks.flatMap((b) => b.cells.map((c) => c.size)))]);
+  return (
+    <div tabIndex={0} role="region" aria-label="Khung đã chụp theo màu và size" className="overflow-x-auto rounded-lg border border-ink-border">
+      <table className="w-full text-sm tabular-nums text-ink-charcoal">
+        <caption className="px-3.5 py-2 text-left text-xs text-ink-muted">Khung đã chụp / khung cần chụp, theo phiếu trong app</caption>
+        <thead className="border-y border-ink-border bg-ink-paper text-xs text-ink-muted">
+          <tr>
+            <th scope="col" className="px-3.5 py-2 text-left font-medium">Màu</th>
+            {sizes.map((size) => <th key={size} scope="col" className="whitespace-nowrap px-3.5 py-2 text-right font-medium">{size}</th>)}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-ink-border">
+          {blocks.map((b) => (
+            <tr key={b.name}>
+              <th scope="row" className="whitespace-nowrap px-3.5 py-2.5 text-left font-semibold">{b.name}</th>
+              {sizes.map((size) => {
+                const list = b.cells.filter((c) => c.size === size);
+                const known = list.filter((c) => c.source !== 'none');
+                const sum = { done: known.reduce((n, c) => n + c.done, 0), total: known.reduce((n, c) => n + c.total, 0), source: known[0]?.source ?? 'none' as const };
+                return <td key={size} className={`whitespace-nowrap px-3.5 py-2.5 text-right font-medium ${cellTone(sum)}`}>{known.length ? `${sum.done}/${sum.total}` : list.length ? 'chưa có phiếu' : '–'}</td>;
+              })}
+            </tr>
+          ))}
+          {blocks.some((b) => b.cells.some((c) => c.frames.some((f) => f.twins.length))) && (
+            <tr className="bg-ink-paper">
+              <th scope="row" className="px-3.5 py-2.5 text-left font-semibold">Nếu dùng chung khung <span className="block text-xs font-normal text-ink-muted">Đề xuất theo film trùng, chọn khi xác nhận</span></th>
+              {sizes.map((size) => {
+                const codes = new Set(blocks.flatMap((b) => b.cells.filter((c) => c.size === size).map((c) => refKey(c.code))));
+                const list = tickets.filter((r) => codes.has(refKey(r.groupSize)));
+                const need = list.reduce((n, r) => n + r.framesCount - twinSavings(colorTwins(r)), 0);
+                return <td key={size} className="whitespace-nowrap px-3.5 py-2.5 text-right font-semibold text-ink-charcoal">{list.length ? need : '–'}{list.length > 0 && list.every((r) => r.sharedColors) && <span className="block text-xs font-normal text-emerald-800">Đã chọn</span>}</td>;
+              })}
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Một size của một màu; mở ra xem từng khung. */
+function SizeRow({ cell }: { cell: SizeCell }) {
+  const shared = cell.frames.filter((f) => f.twins.length).length;
+  const head = (
+    <>
+      <span className="min-w-14 text-sm font-semibold tabular-nums text-ink-charcoal">{cell.size}</span>
+      <span className="min-w-0 break-words text-xs text-ink-muted max-sm:order-last max-sm:basis-full sm:flex-1">{cell.code}{cell.source === 'whole' ? ', phiếu không chia màu' : ''}{shared ? `. ${shared} khung trùng film với màu khác` : ''}</span>
+      <span className={`text-sm font-medium tabular-nums max-sm:flex-1 ${cellTone(cell)}`}>
+        {cell.source === 'none' ? (cell.total ? `${cell.total} khung. ` : '') : `${cell.done}/${cell.total} khung. `}{cellStatus(cell)}
+      </span>
+    </>
+  );
+  const rowClass = 'flex min-h-11 flex-wrap items-center gap-x-3 gap-y-0.5 px-3.5 py-2';
+  if (!cell.frames.length) return <li className={rowClass}>{head}</li>;
+  return (
+    <li>
+      <details>
+        <summary className={`${rowClass} cursor-pointer list-none hover:bg-ink-paper [&::-webkit-details-marker]:hidden`}>
+          {head}
+          <span className="text-xs text-ink-muted underline underline-offset-2">Từng khung</span>
+        </summary>
+        <ol className="divide-y divide-ink-border border-t border-ink-border bg-ink-paper/60 text-xs">
+          {cell.frames.map((f, i) => (
+            <li key={i} className="flex items-start justify-between gap-3 px-3.5 py-2">
+              <span className="flex min-w-0 gap-2"><span className="w-5 shrink-0 text-right tabular-nums text-ink-muted">{i + 1}</span><span className="min-w-0"><FrameLabel label={f.label} />{f.twins.length > 0 && <span className="block text-xs text-ink-muted">{f.shared ? 'Dùng chung khung với' : 'Trùng film, có thể dùng chung với'} màu {f.twins.join(', ')}</span>}</span></span>
+              <span className={`shrink-0 font-semibold ${f.done ? 'text-emerald-800' : 'text-amber-900'}`}>{f.done ? 'Đã chụp' : 'Chưa chụp'}</span>
+            </li>
+          ))}
+        </ol>
+      </details>
+    </li>
+  );
 }
 
 export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
@@ -231,7 +348,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
         </div>
       )}
       <div className="min-h-24 space-y-6 px-4 py-5 sm:px-5">
-          {currentAssignments.length > 0 && (
+          {currentAssignments.length > 0 && (!planConfirmed || sampleMode || lists.length === 0) && (
             <div className="text-sm text-ink-charcoal">
               <p className="font-semibold">{planConfirmed ? 'Máy đã xếp theo API Kế hoạch' : 'Máy ở lần đồng bộ API gần nhất'}</p>
               <p>{[...new Set(currentAssignments.map((assignment) => [assignment.ref, assignment.technologyLabel, assignment.machine, formatVnDateFull(assignment.day)].filter(Boolean).join(', ')))].join('; ')}</p>
@@ -258,7 +375,6 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
               {savedBacklog.map(renderSavedRequest)}
             </section>
           )}
-          <ScreenRoomPlanByRef plan={plan} error={planError} samples={samples} historical />
           {realtimeSync.error && <p role="status" className="text-xs text-amber-950">Chưa xác minh lại được lịch máy từ API Kế hoạch.</p>}
           {exportError && <p role="alert" className="text-sm text-red-800">{exportError}</p>}
           {error && (
@@ -277,7 +393,8 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
               : 'API Kế hoạch chưa có lệnh đã xếp cho đúng mã này trong đợt đồng bộ.'}</p>
           ) : lists.map(({ ref, technology, label, machines, seasons, nhomSize, sizes, theoNhomSize, total, angledFrames, framesToShoot, conflictingTotals, rows, detailCount, print }) => {
             const sizeSummary = formatKehoachSizeSummary(nhomSize, sizes);
-            const blocks = colorBlocksFor(currentAssignments, technology);
+            const tickets = planned.filter((r) => getKehoachTechnology(r.machine) === technology);
+            const blocks = colorBlocksFor(currentAssignments, technology).map((b) => ({ ...b, name: b.colors.join(', ') || 'Chưa rõ màu', cells: sizeCellsFor(b, tickets) }));
             return (
             <section key={`${ref}:${technology}`} className="space-y-3">
               <div>
@@ -285,36 +402,37 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
                 <p className="text-sm text-ink-muted">
                   {[
                     machines.join(', ') || 'Kế hoạch chưa ghi máy',
-                    framesToShoot !== null ? `API báo ${framesToShoot} khung cần chụp` : total > 0 ? `${total} khung, API chưa rõ đã chụp hay chưa` : 'Chưa xác định được số khung cần chụp',
+                    // Đã có bảng màu × size bên dưới thì không lặp số chung, dễ hiểu nhầm là số của cả mã.
+                    ...(blocks.length > 0 ? [] : [framesToShoot !== null ? `API báo ${framesToShoot} khung cần chụp` : total > 0 ? `${total} khung, API chưa rõ đã chụp hay chưa` : 'Chưa xác định được số khung cần chụp',
                     sizeSummary ? `size ${sizeSummary}${theoNhomSize ? ' (theo nhóm size)' : ''}` : '',
-                    angledFrames > 0 ? `${angledFrames} khung xéo` : '',
+                    angledFrames > 0 ? `${angledFrames} khung xéo` : '']),
                   ].filter(Boolean).join('. ')}
                 </p>
               </div>
               {seasons.length > 0 && <p className="text-sm text-ink-muted">Mùa {seasons.join(', ')}</p>}
-              {conflictingTotals.length > 0 && (
+              {/* Nhiều màu thì số khung khác nhau là bình thường, đã ghi riêng từng màu. */}
+              {conflictingTotals.length > 0 && blocks.length < 2 && (
                 <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">
                   Kế hoạch có các số khung khác nhau cho công nghệ này ({conflictingTotals.join(', ')}). Cần đối chiếu trước khi duyệt.
                 </p>
               )}
+                {blocks.reduce((n, b) => n + b.cells.length, 0) > 1 && <ColorSizeMatrix blocks={blocks} tickets={tickets} />}
                 {blocks.length > 0 ? blocks.map((b) => {
                   const detailTotal = b.rows.reduce((sum, row) => sum + (row.soKhung ?? 0), 0);
-                  const perCode = b.codes.find((c) => c.soKhung)?.soKhung ?? null;
                   return (
-                    <div key={b.printId} className="space-y-2 pt-2">
-                      <div className="text-xs text-ink-muted">
-                        <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                          <span className="text-sm font-semibold tabular-nums text-ink-charcoal">Màu {b.colors.join(', ') || 'chưa rõ'}</span>
-                          <span>Hình in {b.print} #{b.printId}</span>
-                          <span>{perCode ? `${perCode} khung/mã khung theo API` : 'API chưa có số khung'}{detailTotal ? ` · chi tiết ${detailTotal} khung` : ''}{b.soKhungXeo ? ` · ${b.soKhungXeo} khung xéo` : ''}</span>
-                        </p>
-                        <p className="mt-0.5">Lên máy {b.days.map((d) => formatVnDateShort(d)).join(', ')}{b.machines.length ? ` · ${b.machines.join(', ')}` : ''}</p>
-                        <p className="mt-0.5 break-words">
-                          {b.codes.map((c) => `${c.code} (${c.nhom}${c.soKhung ? ` · ${c.soKhung} khung` : ''})`).join(' · ')}
-                        </p>
+                    <section key={b.printId} aria-label={`Màu ${b.name}`} className="overflow-hidden rounded-lg border border-ink-border">
+                      <div className="border-b border-ink-border bg-ink-well px-3.5 py-2.5">
+                        <h4 className="text-base font-semibold text-ink-charcoal">Màu {b.name}</h4>
+                        <p className="text-xs text-ink-muted">Hình in {b.print} #{b.printId}. Lên máy {b.runs.join(', ')}</p>
                       </div>
-                      {renderRows(b.rows, `${ref} ${label} màu ${b.colors.join(', ')}`)}
-                    </div>
+                      {b.cells.length > 0 && <ul className="divide-y divide-ink-border">{b.cells.map((c) => <SizeRow key={c.code} cell={c} />)}</ul>}
+                      <details open className="border-t border-ink-border">
+                        <summary className="min-h-11 cursor-pointer px-3.5 py-3 text-sm font-medium text-ink-charcoal">
+                          Thông số khung theo TLKT{detailTotal ? `, ${detailTotal} khung` : ''}{b.soKhungXeo ? `, ${b.soKhungXeo} khung xéo` : ''}
+                        </summary>
+                        <div className="px-3.5 pb-3.5">{renderRows(b.rows, `${ref} ${label} màu ${b.name}`)}</div>
+                      </details>
+                    </section>
                   );
                 }) : (
                 <div className="space-y-2">
@@ -330,6 +448,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
             </section>
             );
           })}
+          <ScreenRoomPlanByRef plan={plan} error={planError} samples={samples} historical />
           </>
           )}
       </div>

@@ -74,7 +74,8 @@ export function resolveSupport(sr: Pick<SupportRequest, 'styleCode' | 'season' |
         return true;
       }
       const bare = keys.map(bareKey);
-      const sharedSet = item.keys.every((k) => bare.includes(k)); // màu khác nhưng cùng một bộ khung
+      // Màu khác nhưng cùng một bộ khung; phiếu đã có khung riêng của màu này thì chỉ lấy khung của màu đó.
+      const sharedSet = item.keys.every((k) => bare.includes(k)) && !t.selectedLayers.some((l) => kehoachFrameColors(l)?.some((c) => same(c, item.color)));
       const done = new Set(t.completedFrameIndices ?? []);
       const at = bare.findIndex((k, idx) => {
         if (k !== item.keys[i] || done.has(idx)) return false;
