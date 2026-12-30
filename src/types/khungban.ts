@@ -93,6 +93,27 @@ export interface DemandOrder {
   groupSizes: GroupSizeDemand[];
 }
 
+/** Một dòng khung trong sheet Mẫu. */
+export interface SampleLine {
+  detail: string;    // Chi tiết - kích thước hình in
+  frames: number;
+  frameSize: string;
+  film: string;
+  mesh: string;
+  standard: string;
+  thickness: string;
+  note: string;
+}
+
+/** Các cột của sheet Mẫu mà phiếu chưa có chỗ chứa. */
+export interface SampleSheet {
+  requestedAt: string; // Ngày giờ đề nghị, "dd/mm/yyyy giờ"
+  season: string;
+  requester: string;
+  reshoot: string;     // Lý do chụp lại
+  lines: SampleLine[];
+}
+
 export interface PrepRequest {
   id: string;
   demandOrderId?: string;
@@ -152,6 +173,7 @@ export interface PrepRequest {
   /** Danh sách khung lấy bổ sung từ /khung?ref= (đúng mã khung + màu), dạng "khung-ref:v2:<printId>". */
   kehoachChecklistFrom?: string;
   kehoachLate?: boolean;    // Tồn từ trước (API đánh dấu trễ, quá ngày cần, hoặc Kế hoạch không còn): không tính vào tải trong ngày
+  sampleSheet?: SampleSheet;
   /** Ngày cần gốc theo màu (khóa '' là cả phiếu), chỉ có khi phiếu từng lên máy; đã trễ thì không đổi khi API dời ngày. */
   kehoachDueDays?: Record<string, string>;
   /** Chưa chụp mà Kế hoạch không trả về nữa: giữ trong danh sách tồn. */

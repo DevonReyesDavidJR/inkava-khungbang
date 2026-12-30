@@ -1,6 +1,7 @@
-import type { AuditLogEntry, DemandOrder, DisposalRequest, PrepRequest, ScreenRoomPlanRow } from '../types/khungban';
+import type { AuditLogEntry, DemandOrder, DisposalRequest, PrepRequest, SampleLine, SampleSheet, ScreenRoomPlanRow } from '../types/khungban';
+import { sampleLineLabels } from './sampleRequests';
 import { normalizeHeaderKey, parseFlexibleDate, parseScreenRoomWorkbookData } from '../../server/screenRoomWorkbook.mjs';
-import { addIsoDays, TODAY } from '../data/seedData';
+import { addIsoDays, formatVnDateFull, TODAY } from '../data/seedData';
 import { missingSizeLines, planVsShotLabel, type PlanVsShotSummary } from './planVsShot';
 
 /** Dòng mẫu đã hoàn thành chỉ nạp nếu ngày cần trong khoảng này trở đi (tránh nạp lại hàng nghìn dòng cũ). */
@@ -24,6 +25,7 @@ export interface SampleExcelRow {
   nguoiPhuTrach: string;
   mucUuTien: 'THAP' | 'TRUNG_BINH' | 'CAO';
   note?: string;
+  sampleSheet?: SampleSheet;
 }
 
 interface SampleValidationError {
@@ -396,6 +398,8 @@ function parseInkavaMauRows(
       return '';
     };
     return {
+      ngayDeNghiRaw: normMap['NGAY DN'],
+      gioDeNghi: getStr('GIO DN'),
       ngayCanRaw: normMap['NGAY CAN KHUNG'],
       khungGio: getStr('KHUNG GIO'),
       nguoiDeNghi: getStr('NGUOI DE NGHI'),
@@ -463,24 +467,19 @@ function parseInkavaMauRows(
     const customer = lastCustomer || 'Khách mẫu';
     const technology = lastTech || 'BÀN';
     const groupKey = JSON.stringify([lastRef, customer, date, technology]);
-    const specParts = [
-      line.film ? `Film ${line.film}` : '',
-      line.kichThuocKhung ? `Khung ${line.kichThuocKhung}` : '',
-      line.lua ? `Lụa ${line.lua}` : '',
-      line.tieuChuan ? `TC ${line.tieuChuan}` : '',
-      line.doDay ? `${line.doDay}` : '',
-    ].filter(Boolean);
-    const frameDesc = specParts.join(' · ') || 'Khung mẫu';
-    const expandedFrames =
-      count === 1
-        ? [frameDesc]
-        : Array.from({ length: count }, (_, idx) => `${frameDesc} (#${idx + 1}/${count})`);
+    const sheetLine: SampleLine = {
+      detail: line.chiTiet, frames: count, frameSize: line.kichThuocKhung, film: line.film,
+      mesh: line.lua, standard: line.tieuChuan, thickness: line.doDay, note: line.note,
+    };
+    const expandedFrames = sampleLineLabels(sheetLine);
 
     const existing = grouped.get(groupKey);
     const startIdx = existing?.frameDetails?.length ?? 0;
     const doneIdx = lineDone ? expandedFrames.map((_, k) => startIdx + k) : [];
     if (existing) {
       existing.soMau += count;
+      existing.sampleSheet!.lines.push(sheetLine);
+      existing.sampleSheet!.reshoot ||= line.chupLai;
       existing.frameDetails = [...(existing.frameDetails ?? []), ...expandedFrames];
       if (doneIdx.length) existing.doneFrameIndices = [...(existing.doneFrameIndices ?? []), ...doneIdx];
       if (urgentByHour) existing.mucUuTien = 'CAO';
@@ -509,6 +508,10 @@ function parseInkavaMauRows(
         nguoiPhuTrach: line.nguoiDeNghi || 'Phòng Mẫu',
         mucUuTien: urgentByHour ? 'CAO' : 'TRUNG_BINH',
         note: notes || undefined,
+        sampleSheet: {
+          requestedAt: [formatVnDateFull(parseFlexibleDate(line.ngayDeNghiRaw)), line.gioDeNghi].filter(Boolean).join(' '),
+          season: line.mua, requester: line.nguoiDeNghi, reshoot: line.chupLai, lines: [sheetLine],
+        },
       });
     }
   }

@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from './auth/authStore';
 import { KhungBanProvider, useKhungBan } from './store/useKhungBanStore';
 import { Layout, NavTab } from './components/Layout';
 import { DashboardView } from './components/DashboardView';
+import { SampleOverview } from './components/SampleOverview';
 import { SampleRequestView } from './components/SampleRequestView';
 import { AdHocModal } from './components/AdHocModal';
 import { ViewStage } from './components/ViewStage';
@@ -148,7 +149,8 @@ const AppContent: React.FC = () => {
       >
         <ViewStage viewKey={`${currentUser.id}-${effectiveRole}-${activeTab}`}>
           <Suspense fallback={<ViewLoadingFallback />}>
-            {activeTab === 'dashboard' && effectiveRole === 'SAMPLE_TEAM' && <SampleRequestView />}
+            {activeTab === 'samples' && perms.allowedTabs.includes('samples') && <SampleRequestView />}
+            {activeTab === 'dashboard' && effectiveRole === 'SAMPLE_TEAM' && <SampleOverview />}
             {activeTab === 'dashboard' && effectiveRole !== 'SAMPLE_TEAM' && (
               <DashboardView
                 onNavigate={(tab) => handleNavigate(tab as NavTab)}

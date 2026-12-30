@@ -509,6 +509,7 @@ export function applySampleRows(
       createdBy: ROLES[prev.currentRole].userName,
       createdAt: stamp,
       artworkLocked: true,
+      sampleSheet: row.sampleSheet,
     };
   });
   // Tự nạp: id theo nội dung, nên bỏ dòng đã có (kể cả do máy khác nạp) và dòng lặp ngay trong file.
@@ -543,12 +544,14 @@ export function applySampleRows(
     const allDone = indices.length >= row.soMau;
     const sameLayers = JSON.stringify(layers) === JSON.stringify(req.selectedLayers);
     const sameDone = req.status === 'DA_XONG' ? allDone : JSON.stringify(indices) === JSON.stringify(req.completedFrameIndices ?? []) && !allDone;
-    if (sameLayers && row.soMau === req.framesCount && sameDone) return req;
+    const sameSheet = JSON.stringify(row.sampleSheet) === JSON.stringify(req.sampleSheet);
+    if (sameLayers && row.soMau === req.framesCount && sameDone && sameSheet) return req;
     updated += 1;
     return {
       ...req,
       selectedLayers: layers,
       framesCount: row.soMau,
+      sampleSheet: row.sampleSheet,
       completedFrameIndices: indices,
       status: allDone ? ('DA_XONG' as const) : req.status === 'DA_XONG' ? ('DA_XEP' as const) : req.status,
       plannedDate: req.plannedDate || row.ngayCanMau,

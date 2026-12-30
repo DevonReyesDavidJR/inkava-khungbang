@@ -17,7 +17,7 @@ import { getPermissions } from '../auth/permissions';
 import { FeatureIcon } from './FeatureIcon';
 import { NewVersionNotice } from './NewVersionNotice';
 
-export type NavTab = 'dashboard' | 'inspection' | 'warehouse' | 'schedule' | 'disposal' | 'reports' | 'api' | 'accounts';
+export type NavTab = 'samples' | 'dashboard' | 'inspection' | 'warehouse' | 'schedule' | 'disposal' | 'reports' | 'api' | 'accounts';
 
 interface LayoutProps {
   activeTab: NavTab;
@@ -126,9 +126,15 @@ export const Layout: React.FC<LayoutProps> = ({
     badgeAlert?: boolean;
   }> = [
     {
+      id: 'samples',
+      label: 'Đề nghị mẫu',
+      mobileLabel: 'Đề nghị mẫu',
+      group: 'core',
+    },
+    {
       id: 'dashboard',
-      label: isSampleTeam ? 'Đề nghị mẫu' : 'Tổng quan',
-      mobileLabel: isSampleTeam ? 'Đề nghị mẫu' : 'Tổng quan',
+      label: 'Tổng quan',
+      mobileLabel: 'Tổng quan',
       group: 'core',
     },
     {

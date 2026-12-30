@@ -1,7 +1,7 @@
 import type { AccountPermissionOverrides, UserRole } from '../types/khungban';
 import type { NavTab } from '../components/Layout';
 
-export const NAV_TABS: NavTab[] = ['dashboard', 'inspection', 'warehouse', 'schedule', 'disposal', 'reports', 'api', 'accounts'];
+export const NAV_TABS: NavTab[] = ['samples', 'dashboard', 'inspection', 'warehouse', 'schedule', 'disposal', 'reports', 'api', 'accounts'];
 
 interface RolePermissions {
   defaultTab: NavTab;
@@ -86,8 +86,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canManageAccounts: false,
   },
   SAMPLE_TEAM: {
-    defaultTab: 'dashboard',
-    allowedTabs: ['dashboard'],
+    defaultTab: 'samples',
+    allowedTabs: ['samples', 'dashboard'],
     canCreateAdHoc: false,
     canInspectWarehouse: false,
     canEditKhsx: false,
@@ -127,7 +127,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
   },
   ADMIN: {
     defaultTab: 'dashboard',
-    allowedTabs: NAV_TABS,
+    allowedTabs: NAV_TABS.filter((t) => t !== 'samples'), // chỉ Phòng Mẫu gửi đề nghị mẫu
     canCreateAdHoc: true,
     canInspectWarehouse: true,
     canEditKhsx: true,
@@ -154,9 +154,9 @@ export function setActivePermissionOverrides(overrides?: AccountPermissionOverri
 }
 
 /** Tăng khi đổi mặc định quyền của vai trò; quyền đã lưu ở bản cũ được chuyển theo (xem migrateOverrides). */
-export const PERMISSIONS_REV = 4;
+export const PERMISSIONS_REV = 5;
 
-/** Bản lưu cũ là snapshot đầy đủ: chuyển tab theo các lần đổi mặc định (rev 2, 3, 4) và gỡ quyền xếp lịch của Kế hoạch (chỉ xem). */
+/** Bản lưu cũ là snapshot đầy đủ: chuyển tab theo các lần đổi mặc định (rev 2 đến 5) và gỡ quyền xếp lịch của Kế hoạch (chỉ xem). */
 function migrateOverrides(role: UserRole, overrides: AccountPermissionOverrides): AccountPermissionOverrides {
   if (overrides.baseRev === PERMISSIONS_REV) return overrides;
   const next: AccountPermissionOverrides = { ...overrides };
@@ -176,6 +176,10 @@ function migrateOverrides(role: UserRole, overrides: AccountPermissionOverrides)
   if (rev < 4 && next.allowedTabs?.includes('week')) {
     const tabs = next.allowedTabs.filter((t) => t !== 'week');
     next.allowedTabs = tabs.includes('schedule') ? tabs : [...tabs, 'schedule'];
+  }
+  // Rev 5: Phòng Mẫu có thêm Đề nghị mẫu.
+  if (rev < 5 && role === 'SAMPLE_TEAM' && next.allowedTabs && !next.allowedTabs.includes('samples')) {
+    next.allowedTabs = ['samples', ...next.allowedTabs];
   }
   return next;
 }
