@@ -1266,6 +1266,16 @@ const item = (o: Record<string, unknown>) => ({
     const byHand = { ...merged, sampleFileKey: JSON.stringify(['309423', 'ARENA', '2099-12-31', 'BÀN']) };
     assert.deepEqual([load([byHand]).requests, load([byHand]).added.length], [[byHand], 0]);
 
+    // Bản cũ đổi máy của mẫu theo lịch sản xuất cùng ref (BÀN thành Oval): trả lại máy, tách, và gộp phiếu trùng đã lỡ sinh ra.
+    const baseId = 'MAU-AUTO-' + (() => { let h = 5381; const t = JSON.stringify(['309423', 'ARENA', '2099-12-31', 'BÀN']); for (let i = 0; i < t.length; i += 1) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return h.toString(36).toUpperCase(); })();
+    const oval = { ...merged, id: baseId, machine: 'Oval (OV24) / Oval (OV28)' };
+    for (const start of [[oval], [cv, st, oval], [oval, ...fresh.requests.map((q) => ({ ...q, machine: oval.machine }))]]) {
+      const healed = load(start);
+      assert.deepEqual([healed.requests.map((q) => [q.artworkCode, q.machine, q.status, q.completedFrameIndices?.length ?? 0]).sort(), healed.added.length],
+        [[['AW CẦU VỒNG', 'BÀN', 'DA_XONG', 4], ['AW SƯ TỬ', 'BÀN', 'DA_XEP', 1]], 0]);
+      assert.deepEqual([load(healed.requests).added.length, load(healed.requests).updated], [0, 0]);
+    }
+
     // File sửa chữ ở ô chi tiết: vẫn là phiếu cũ.
     const typo = await parse([fileLine('AW CẦU VỒNG', 1, 'BL=', 'X'), fileLine('', 3, 'P1.5', 'X'), fileLine('AW SƯ TỬ V2', 1, 'BL=', '', '14H'), fileLine('', 7, '1.7', '')]);
     const fixedName = load(fresh.requests, typo);
