@@ -30,9 +30,49 @@ export const canChangeSample = (r: PrepRequest) =>
 /** Rút: chỉ phiếu nhập tay, vì phiếu từ file sẽ được nạp lại. */
 export const canWithdrawSample = (r: PrepRequest) => isManualSample(r) && canChangeSample(r);
 
-/** Khóa gom các dòng file Mẫu thành một phiếu. */
-export const sampleGroupKey = (ref: string, customer: string, date: string, machine: string) =>
-  JSON.stringify([ref, customer, date, machine].map((value) => String(value ?? '').trim().toUpperCase()));
+const keyText = (value: string) => String(value ?? '').normalize('NFC').trim().replace(/\s+/g, ' ').toUpperCase();
+
+/** Khóa gom các dòng file Mẫu thành một phiếu: mỗi hình in một phiếu. Bỏ `detail` thì là khóa chung cho mọi hình in của ref. */
+export const sampleGroupKey = (ref: string, customer: string, date: string, machine: string, detail?: string) =>
+  JSON.stringify([ref, customer, date, machine, ...(detail === undefined ? [] : [detail])].map(keyText));
+
+/** Chia vị trí các dòng theo hình in; ô chi tiết trống thì theo dòng ngay trên. */
+function linesByDetail(lines: SampleLine[]): number[][] {
+  const groups = new Map<string, number[]>();
+  let detail = '';
+  lines.forEach((l, i) => {
+    detail = keyText(l.detail) || detail;
+    groups.set(detail, [...(groups.get(detail) ?? []), i]);
+  });
+  return [...groups.values()];
+}
+/** Các dòng khung chia theo từng hình in, mỗi phần là một phiếu. */
+export const splitSampleLines = (lines: SampleLine[]): SampleLine[][] => linesByDetail(lines).map((g) => g.map((i) => lines[i]));
+
+/** Hình in của phiếu, trống nếu không ghi. */
+export const sampleDetail = (r: PrepRequest) => sampleSheetOf(r).lines[0]?.detail ?? '';
+
+/** Tách phiếu gộp nhiều hình in; khung đã chụp đi theo đúng vị trí. Các phần giữ nguyên id cũ, nơi gọi tự đặt. */
+export function splitSample(r: PrepRequest, lines: SampleLine[]): PrepRequest[] {
+  const sheet = sampleSheetOf(r);
+  const shot = new Set(r.status === 'DA_XONG' ? r.selectedLayers.map((_, i) => i) : r.completedFrameIndices);
+  const starts = lines.map((_, i) => lines.slice(0, i).reduce((s, l) => s + l.frames, 0));
+  return linesByDetail(lines).map((group) => {
+    const frames = group.flatMap((g) => Array.from({ length: lines[g].frames }, (_, k) => starts[g] + k));
+    const done = frames.flatMap((at, i) => (shot.has(at) ? [i] : []));
+    const { detail, film } = lines[group[0]];
+    return {
+      ...r,
+      artworkCode: detail || film || 'Hình in mẫu',
+      groupSize: detail.slice(0, 36) || 'Mẫu PTM',
+      selectedLayers: frames.map((at) => r.selectedLayers[at]),
+      framesCount: frames.length,
+      completedFrameIndices: done.length ? done : undefined,
+      status: done.length === frames.length ? 'DA_XONG' : r.status === 'DA_XONG' ? 'DA_XEP' : r.status,
+      sampleSheet: { ...sheet, lines: group.map((g) => lines[g]) },
+    };
+  });
+}
 
 /** Nhãn từng khung của một dòng sheet Mẫu. */
 export function sampleLineLabels(l: SampleLine): string[] {
@@ -61,10 +101,12 @@ export function sampleProblems(d: SampleDraft, requests: PrepRequest[], now: str
     if (!l.film.trim()) out[`lines.${i}.film`] = 'Nhập film.';
   });
   if (!out.styleCode) {
+    const details = splitSampleLines(d.lines).map((g) => keyText(g[0].detail));
     const twin = requests.find((r) =>
       r.type === 'MAU' && r.id !== editingId && r.status !== 'DA_XONG' && !r.orderCancelled && r.neededDate === d.neededDate
       && styleKey(r.styleCode) === styleKey(d.styleCode) && styleKey(r.customer) === styleKey(d.customer)
-      && getMachineTechnology(r.machine) === getMachineTechnology(d.technology));
+      && getMachineTechnology(r.machine) === getMachineTechnology(d.technology)
+      && splitSampleLines(sampleSheetOf(r).lines).some((g) => details.includes(keyText(g[0].detail))));
     if (twin) out.styleCode = `Đã có đề nghị này của ${twin.sampleSheet?.requester || twin.createdBy}, Phòng Bảng chưa chụp xong.`;
   }
   return out;
@@ -176,14 +218,18 @@ export type SampleState = 'CHUA' | 'DANG' | 'XONG';
 export const sampleState = (r: PrepRequest): SampleState =>
   r.status === 'DA_XONG' ? 'XONG' : r.completedFrameIndices?.length ? 'DANG' : 'CHUA';
 
-/** Danh sách phiếu sau khi gửi hoặc sửa; null khi còn lỗi hoặc phiếu không còn sửa được. */
+/** Danh sách phiếu sau khi gửi hoặc sửa, mỗi hình in một phiếu (`meta.id` cho phiếu mới); null khi còn lỗi hoặc phiếu không còn sửa được. */
 export function applySampleDraft(requests: PrepRequest[], draft: SampleDraft, meta: SampleMeta, now: string, editingId?: string): PrepRequest[] | null {
   if (!draft.lines.length || Object.keys(sampleProblems(draft, requests, now, editingId)).length) return null;
-  if (!editingId) return [buildSampleRequest(draft, meta), ...requests];
+  const parts = splitSampleLines(draft.lines).map((lines) => ({ ...draft, lines }));
+  const create = (list: SampleDraft[]) => list.map((p, i) => buildSampleRequest(p, { ...meta, id: i ? `${meta.id}-${i + 1}` : meta.id }));
+  if (!editingId) return [...create(parts), ...requests];
   const old = requests.find((r) => r.id === editingId);
   if (!old || !canChangeSample(old)) return null;
   const sheet = sampleSheetOf(old);
-  const built = buildSampleRequest(draft, { id: old.id, by: old.createdBy, at: old.createdAt, requester: sheet.requester || old.createdBy });
+  // Thêm hình in khác khi sửa: phiếu cũ giữ hình in của nó, hình in thêm thành phiếu mới.
+  const [own] = parts.splice(Math.max(0, parts.findIndex((p) => keyText(p.lines[0].detail) === keyText(sampleDetail(old)))), 1);
+  const built = buildSampleRequest(own, { id: old.id, by: old.createdBy, at: old.createdAt, requester: sheet.requester || old.createdBy });
   const next: PrepRequest = {
     ...old,
     ...built,
@@ -192,8 +238,8 @@ export function applySampleDraft(requests: PrepRequest[], draft: SampleDraft, me
     // Không đổi ngày cần thì giữ ngày Phòng Bảng đã xếp.
     ...(old.neededDate === built.neededDate ? { plannedDate: old.plannedDate, plannedShift: old.plannedShift } : {}),
     sampleSheet: { ...built.sampleSheet!, requestedAt: sheet.requestedAt },
-    ...(isManualSample(old) ? {} : { sampleFileKey: old.sampleFileKey ?? sampleGroupKey(old.styleCode, old.customer, old.neededDate, old.machine) }),
+    ...(isManualSample(old) ? {} : { sampleFileKey: old.sampleFileKey ?? sampleGroupKey(old.styleCode, old.customer, old.neededDate, old.machine, splitSampleLines(sheet.lines).length > 1 ? undefined : sampleDetail(old)) }),
   };
-  return requests.map((r) => (r.id === editingId ? next : r));
+  return [...create(parts), ...requests.map((r) => (r.id === editingId ? next : r))];
 }
 

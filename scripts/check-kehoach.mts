@@ -1218,7 +1218,7 @@ const item = (o: Record<string, unknown>) => ({
   const fixDraft = { ...draftFromSample(wrong), neededDate: '2027-01-02' };
   const [fixed] = applySampleDraft([wrong], fixDraft, meta0, now, wrong.id)!;
   assert.deepEqual([fixed.id, fixed.neededDate, fixed.plannedDate, fixed.sampleSheet?.requestedAt, fixed.sampleSheet?.requester], ['MAU-AUTO-7', '2027-01-02', '2027-01-02', '30/12/2026 09:00', 'NHI']);
-  const fileRow = { ...oldParsed.rows[0], maMau: 'M10', khachHang: wrong.customer, ngayCanMau: '2026-01-02', congNghe: wrong.machine, soMau: 1, frameDetails: ['Film cũ'], doneFrameIndices: [] as number[] };
+  const fileRow = { ...oldParsed.rows[0], maMau: 'M10', khachHang: wrong.customer, ngayCanMau: '2026-01-02', congNghe: wrong.machine, soMau: 1, frameDetails: ['Film cũ'], doneFrameIndices: [] as number[], sampleSheet: { ...oldParsed.rows[0].sampleSheet!, lines: [line] } };
   const reread = (row: typeof fileRow) => applySampleRows({ requests: [fixed], days: [], currentRole: 'ADMIN' } as any, [row], 'INKAVA_MAU', true, '');
   assert.deepEqual([reread(fileRow).added.length, reread(fileRow).updated, reread(fileRow).requests[0]], [0, 0, fixed]);
   assert.equal(reread({ ...fileRow, ngayCanMau: '2027-01-02' }).added.length, 0); // Phòng Mẫu sửa luôn trong file
@@ -1230,6 +1230,59 @@ const item = (o: Record<string, unknown>) => ({
   const mine = { ...r, neededDate: '2099-12-31', framesCount: 3 };
   const fromFile = applySampleRows({ requests: [mine], days: [], currentRole: 'ADMIN' } as any, parsed.rows, 'INKAVA_MAU', true, '');
   assert.deepEqual([fromFile.added.length, fromFile.updated, fromFile.requests[0]], [0, 0, mine]);
+
+  // Một ref hai hình in (309423): mỗi hình in một phiếu, ô chi tiết trống theo dòng trên.
+  {
+    const parse = async (body: unknown[][]) => {
+      const book = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([head, ...body]), 'MẪU');
+      return (await parseSampleExcelFile(new File([XLSX.write(book, { type: 'array', bookType: 'xlsx' })], 'mau.xlsx'))).rows;
+    };
+    const fileLine = (detail: string, frames: number, film: string, x: string, hour = '8H') =>
+      ['30/12/2099', '9H', '31/12/2099', hour, 'NHI', 'ARENA', 'SS27', '309423', detail, frames, 'BÀN', '45*65', film, '1200', 'TPL', '140', '', '', 'X', x];
+    const two = await parse([fileLine('AW CẦU VỒNG', 1, 'BL=', 'X'), fileLine('', 3, 'P1.5', 'X'), fileLine('AW SƯ TỬ', 1, 'BL=', '', '14H'), fileLine('aw sư  tử', 7, '1.7', '')]);
+    assert.deepEqual(two.map((q) => [q.hinhIn, q.soMau, q.doneFrameIndices?.length ?? 0]), [['AW CẦU VỒNG', 4, 4], ['AW SƯ TỬ', 8, 0]]);
+    const load = (requests: any[], rows = two) => applySampleRows({ requests, days: [], currentRole: 'ADMIN' } as any, rows, 'INKAVA_MAU', true, 'nay');
+    const brief = (list: any[]) => list.map((q) => [q.artworkCode, q.status, q.completedFrameIndices?.length ?? 0, q.framesCount, q.neededTime]);
+    const fresh = load([]);
+    const want = [['AW CẦU VỒNG', 'DA_XONG', 4, 4, '8H'], ['AW SƯ TỬ', 'DA_XEP', 0, 8, '14H']];
+    assert.deepEqual(brief(fresh.requests), want);
+    assert.deepEqual([load(fresh.requests).added.length, load(fresh.requests).updated], [0, 0]);
+    assert.equal(sharesFrameSet(fresh.requests[0], { ...fresh.requests[1], groupSize: fresh.requests[0].groupSize }), false);
+    assert.equal(groupRequestsByStyle(fresh.requests, false).length, 2);
+
+    // Phiếu cũ đang gộp 12 khung: tách ra, dấu tích theo đúng vị trí dù hai hình in có nhãn khung giống nhau.
+    const [cv, st] = fresh.requests;
+    const merged = { ...cv, id: 'MAU-AUTO-CU', status: 'DA_XEP' as const, framesCount: 12, completedFrameIndices: [0, 1, 2, 3, 6], completedAt: undefined, completedBy: undefined,
+      selectedLayers: [...cv.selectedLayers, ...st.selectedLayers], sampleSheet: { ...cv.sampleSheet!, lines: [...cv.sampleSheet!.lines, ...st.sampleSheet!.lines] } };
+    const cut = load([merged]);
+    assert.deepEqual([brief(cut.requests), cut.added.length], [[want[0], ['AW SƯ TỬ', 'DA_XEP', 1, 8, '14H']], 0]);
+    assert.deepEqual([cut.requests[0].id, cut.requests[1].id, cut.requests[1].completedFrameIndices], ['MAU-AUTO-CU', st.id, [2]]);
+    assert.deepEqual([load(cut.requests).added.length, load(cut.requests).updated], [0, 0]);
+    assert.deepEqual(brief(load([{ ...merged, sampleSheet: undefined }]).requests), brief(cut.requests)); // phiếu chưa lưu từng dòng
+    // Máy còn mở bản cũ gộp lại cả hai phiếu: lần đọc sau tách lại, không sinh phiếu thứ ba.
+    assert.deepEqual(brief(load([{ ...merged, completedFrameIndices: [0, 1, 2, 3] }, { ...merged, id: st.id, completedFrameIndices: [0, 1, 2, 3] }]).requests), want);
+    // Phòng Mẫu đã sửa tay lúc còn gộp: để nguyên, không tạo thêm.
+    const byHand = { ...merged, sampleFileKey: JSON.stringify(['309423', 'ARENA', '2099-12-31', 'BÀN']) };
+    assert.deepEqual([load([byHand]).requests, load([byHand]).added.length], [[byHand], 0]);
+
+    // File sửa chữ ở ô chi tiết: vẫn là phiếu cũ.
+    const typo = await parse([fileLine('AW CẦU VỒNG', 1, 'BL=', 'X'), fileLine('', 3, 'P1.5', 'X'), fileLine('AW SƯ TỬ V2', 1, 'BL=', '', '14H'), fileLine('', 7, '1.7', '')]);
+    const fixedName = load(fresh.requests, typo);
+    assert.deepEqual([fixedName.added.length, fixedName.requests.map((q) => [q.id, q.artworkCode])], [0, [[cv.id, 'AW CẦU VỒNG'], [st.id, 'AW SƯ TỬ V2']]]);
+    // Đã chụp mà film khác thì là hình in mới.
+    const swap = await parse([fileLine('AW KHÁC', 2, 'BL=', '')]);
+    assert.deepEqual(load([cv], swap).added.map((q) => q.artworkCode), ['AW KHÁC']);
+
+    // Nhập tay: hình in khác không bị chặn, trùng hình in thì chặn; một form hai hình in thành hai phiếu.
+    const m2 = { id: 'MAU-TAY-20', by: 'Hoa', at: 'moi', requester: 'Hoa' };
+    const second = { ...d, lines: [{ ...line, detail: 'AW2' }] };
+    assert.deepEqual(sampleProblems(second, [r], now), {});
+    assert.ok(sampleProblems({ ...d, lines: [{ ...line, detail: 'aw1' }] }, [r], now).styleCode);
+    const both = { ...d, lines: [line, { ...line, detail: 'AW2', frames: 3 }] };
+    assert.deepEqual(applySampleDraft([], both, m2, now)!.map((q) => [q.id, q.artworkCode, q.framesCount]), [['MAU-TAY-20', 'AW1', 1], ['MAU-TAY-20-2', 'AW2', 3]]);
+    assert.deepEqual(applySampleDraft([r], { ...both, lines: [both.lines[1], line] }, m2, now, r.id)!.map((q) => [q.id, q.artworkCode]), [['MAU-TAY-20', 'AW2'], [r.id, 'AW1']]);
+  }
 
   // Gửi, sửa.
   const meta = { id: 'MAU-TAY-9', by: 'Hoa', at: 'moi', requester: 'Hoa' };

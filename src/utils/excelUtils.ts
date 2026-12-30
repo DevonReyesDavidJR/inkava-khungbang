@@ -1,5 +1,5 @@
 import type { AuditLogEntry, DemandOrder, DisposalRequest, PrepRequest, SampleLine, SampleSheet, ScreenRoomPlanRow } from '../types/khungban';
-import { sampleLineLabels } from './sampleRequests';
+import { sampleGroupKey, sampleLineLabels } from './sampleRequests';
 import { normalizeHeaderKey, parseFlexibleDate, parseScreenRoomWorkbookData } from '../../server/screenRoomWorkbook.mjs';
 import { addIsoDays, formatVnDateFull, TODAY } from '../data/seedData';
 import { missingSizeLines, planVsShotLabel, type PlanVsShotSummary } from './planVsShot';
@@ -434,8 +434,10 @@ function parseInkavaMauRows(
   let lastCustomer = '';
   let lastDateRaw: unknown = '';
   let lastTech = '';
+  let lastBase = '';
+  let lastDetail = '';
 
-  // Group lines into Sample Orders by (REF + KHÁCH HÀNG + NGÀY CẦN + CÔNG NGHỆ)
+  // Group lines into Sample Orders by (REF + KHÁCH HÀNG + NGÀY CẦN + CÔNG NGHỆ + CHI TIẾT HÌNH IN)
   const grouped = new Map<string, SampleExcelRow>();
   const history = new Map<string, SampleExcelRow>();
   for (const [index, raw] of safeRows.entries()) {
@@ -451,6 +453,12 @@ function parseInkavaMauRows(
     if (!lastRef) continue;
     totalRows += 1;
     const date = parseFlexibleDate(lastDateRaw);
+    const customer = lastCustomer || 'Khách mẫu';
+    const technology = lastTech || 'BÀN';
+    // Ô chi tiết trống: theo dòng ngay trên của cùng ref.
+    const base = sampleGroupKey(lastRef, customer, date, technology);
+    if (line.chiTiet || base !== lastBase) lastDetail = line.chiTiet;
+    lastBase = base;
     // Dòng đã hoàn thành (X): vẫn nạp nếu ngày cần gần đây, tính là khung đã xong; dòng cũ thì bỏ như trước.
     const lineDone = line.daHoanThanh === 'X';
     const longDone = lineDone && (!date || date < addIsoDays(TODAY, -SAMPLE_DONE_LOOKBACK_DAYS));
@@ -472,9 +480,7 @@ function parseInkavaMauRows(
       normalizeHeaderKey(line.note).includes('GAP') ||
       normalizeHeaderKey(line.note).includes('KHAN');
 
-    const customer = lastCustomer || 'Khách mẫu';
-    const technology = lastTech || 'BÀN';
-    const groupKey = JSON.stringify([lastRef, customer, date, technology]);
+    const groupKey = sampleGroupKey(lastRef, customer, date, technology, lastDetail);
     const sheetLine: SampleLine = {
       detail: line.chiTiet, frames: count, frameSize: line.kichThuocKhung, film: line.film,
       mesh: line.lua, standard: line.tieuChuan, thickness: line.doDay, note: line.note,
