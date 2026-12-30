@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { CaretLeft, CaretRight, FileXls, MagnifyingGlass } from '@phosphor-icons/react';
-import { addIsoDays, formatVnDateFull, getWeekMonday, TODAY } from '../data/seedData';
+import { addIsoDays, formatVnDateFull, getWeekMonday, isNextWeek, TODAY } from '../data/seedData';
 import { lookupScreenRoomShotsBetween } from '../services/screenRoomPlan';
 import { useKhungBan } from '../store/useKhungBanStore';
 import type { ScreenRoomPlanRow } from '../types/khungban';
 import { exportPlanVsShotExcel } from '../utils/excelUtils';
 import { buildPlanVsShot, missingSizeLines, planVsShotLabel, planVsShotPercents, type PlanVsShotDetail, type PlanVsShotResult, type PlanVsShotRow } from '../utils/planVsShot';
+import { NextWeekTag } from './Dialog';
 import { FeatureIcon } from './FeatureIcon';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
 
@@ -389,6 +390,7 @@ export function PlanVsShotPanel() {
                             {code}
                           </button>
                           {row.support && <span className="ml-2 inline-flex rounded-md bg-red-700 px-1.5 py-0.5 align-middle text-xs font-semibold text-white">Hỗ trợ</span>}
+                          {row.shot && (isNextWeek(row.shot.days) || isNextWeek(row.plan?.days ?? [])) && <span className="ml-2"><NextWeekTag /></span>}
                           <span className="block text-xs text-ink-muted">{tech}</span>
                           {row.shot && row.plan && row.shot.ref !== row.plan.styleCode && <span className="block text-xs text-ink-muted">file: {row.shot.ref}</span>}
                         </th>

@@ -81,7 +81,7 @@ export interface ScreenShotsBySize {
 
 /** Khung Phòng Bảng đã tô xanh của một mã (đã lọc theo mã) chia theo size. Bỏ dòng hỗ trợ và dòng trước `since` (đợt chụp cũ). */
 export function screenShotsBySize(rows: ScreenRoomPlanRow[], technology: string, sizes: string[], since: string): ScreenShotsBySize {
-  const shots = rows.filter((row) => row.shotCompleted && row.date >= since && sameTech(row.technology, technology) && !isSupportShot(row));
+  const shots = rows.filter((row) => row.shotCompleted && /^\d{4}-/.test(row.date) && row.date >= since && sameTech(row.technology, technology) && !isSupportShot(row));
   const framesOf = (list: ScreenRoomPlanRow[]) => list.reduce((sum, row) => sum + (Number.parseInt(row.frames, 10) || 0), 0);
   const found = sizes.flatMap((size) => {
     const mine = shots.filter((row) => namesSize(`${row.groupSize} ${row.note ?? ''}`, size));

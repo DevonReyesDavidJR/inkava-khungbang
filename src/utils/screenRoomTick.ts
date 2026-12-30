@@ -209,13 +209,16 @@ export function confirmExtraShot(
   ];
 }
 
-/** Phiếu không có khung ghi màu: có dòng xanh cùng mã hàng, cùng công nghệ, trong 30 ngày trước ngày cần thì coi là chụp xong. */
+/**
+ * Phiếu không có khung ghi màu: có dòng xanh cùng mã hàng, cùng công nghệ, từ 30 ngày trước ngày cần thì coi là chụp xong.
+ * Ngày trong file là ngày xếp lịch: tô xanh mà ngày còn ở tương lai là đã chụp trước, nên lấy giờ đối chiếu làm giờ xong.
+ */
 export function completeRequestByShot(req: PrepRequest, entries: ShotEntry[], cutoffIso: string, stamp: string): PrepRequest | null {
   const tech = getMachineTechnology(req.machine);
   // Tự chạy định kỳ nên chỉ nhận lần chụp gần ngày cần (bản cũ có thể đã hủy).
   const lower = ISO.test(req.neededDate) ? addIsoDays(req.neededDate, -30) : cutoffIso;
   const match = entries.find((entry) =>
-    entry.date >= lower && entry.date <= TODAY &&
+    entry.date >= lower &&
     tokensMatchStyle(entry.tokens, req.styleCode) &&
     (!entry.tech || entry.tech === 'Chưa gán máy' || tech === 'Chưa gán máy' || entry.tech === tech));
   if (!match) return null;
@@ -224,7 +227,7 @@ export function completeRequestByShot(req: PrepRequest, entries: ShotEntry[], cu
     status: 'DA_XONG',
     completedFrameIndices: Array.from({ length: req.framesCount }, (_, i) => i),
     partialNote: undefined,
-    completedAt: match.date ? formatVnDateFull(match.date) : stamp,
+    completedAt: match.date && match.date <= TODAY ? formatVnDateFull(match.date) : stamp,
     completedBy: 'Phòng Bảng (Tích xanh NANG-LUC-CHUP-BANG)',
   };
 }

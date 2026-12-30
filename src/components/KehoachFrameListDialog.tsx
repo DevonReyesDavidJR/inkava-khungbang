@@ -1,10 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { FileXls } from '@phosphor-icons/react';
-import { Dialog, dialogBtn, FrameLabel } from './Dialog';
+import { Dialog, dialogBtn, FrameLabel, NextWeekTag } from './Dialog';
 import { fetchKhungByRef, findKehoachAssignmentsForStyle, type KehoachFrameDetail, formatKehoachSizeSummary, getKehoachAssignedTechnologies, getKehoachTechnology, getPlannedKehoachFrameLists, KEHOACH_FRAME_COLUMNS, sortSizesNaturally, type KehoachKhungResponse } from '../services/kehoachApi';
 import { lookupScreenRoomPlan, type ScreenRoomPlanLookup, type ScreenRoomSampleContext } from '../services/screenRoomPlan';
 import { exportKehoachFrameApproval } from '../utils/excelUtils';
-import { addIsoDays, formatVnDateFull, formatVnDateShort, TODAY } from '../data/seedData';
+import { addIsoDays, formatVnDateFull, formatVnDateShort, isNextWeek, TODAY } from '../data/seedData';
 import type { PrepRequest } from '../types/khungban';
 import { backlogRequests, backlogSince } from '../utils/backlog';
 import { colorTwins, requestColorFrames, requestSizeTag, twinSavings } from '../utils/scheduleGrouping';
@@ -133,7 +133,8 @@ function ColorSizeMatrix({ blocks, tickets, shots }: { blocks: { name: string; c
                 const shot = shots.sizes.get(size);
                 return (
                   <td key={size} className="whitespace-nowrap px-3.5 py-2.5 text-right font-semibold text-emerald-900">
-                    {shot ? shot.frames : '–'}{shot && <span className="block text-xs font-normal">{shot.days.map(formatVnDateShort).join(', ')}</span>}
+                    {shot ? shot.frames : '–'}{shot && <span className="block text-xs font-normal">{shot.days.map((day) => (day > TODAY ? `lịch ${formatVnDateShort(day)}` : formatVnDateShort(day))).join(', ')}</span>}
+                    {shot && (isNextWeek(shot.days) || isNextWeek(tickets.filter((r) => requestSizeTag(r) === size).map((r) => r.neededDate))) && <NextWeekTag />}
                   </td>
                 );
               })}

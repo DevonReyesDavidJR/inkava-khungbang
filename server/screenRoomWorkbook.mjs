@@ -54,6 +54,15 @@ export function parseFlexibleDate(val) {
 }
 
 
+/** Ô ghi hai ngày không có năm ("28/12 + 29/12"): lấy ngày sau, năm nào gần ngày của dòng trên nhất. */
+function parseDayPair(val, near) {
+  const m = String(val ?? '').trim().match(/^\d{1,2}\/\d{1,2}\s*[+,&]\s*(\d{1,2})\/(\d{1,2})$/);
+  if (!m || !near) return '';
+  const year = Number(near.slice(0, 4));
+  const gap = (date) => Math.abs(Date.parse(date) - Date.parse(near));
+  return [year - 1, year, year + 1].map((y) => parseFlexibleDate(`${m[1]}/${m[2]}/${y}`)).filter(Boolean).sort((a, b) => gap(a) - gap(b))[0] ?? '';
+}
+
 function isGreenFillCell(cell) {
   const style = cell?.s;
   if (!style || style.patternType === 'none') return false;
@@ -95,6 +104,7 @@ export function parseScreenRoomWorkbookData(XLSX, data, type = 'array') {
   if (range.e.r > MAX_SCREEN_ROOM_ROWS || (fullRange && XLSX.utils.decode_range(fullRange).e.r > MAX_SCREEN_ROOM_ROWS && range.e.r === MAX_SCREEN_ROOM_ROWS)) {
     throw new Error(`Sheet ${SCREEN_ROOM_SHEET} vượt giới hạn ${MAX_SCREEN_ROOM_ROWS.toLocaleString('vi-VN')} dòng.`);
   }
+  let lastDate = '';
   for (let r = 1; r <= range.e.r; r += 1) {
     const getCell = (label) => {
       const col = header.get(label);
@@ -112,7 +122,8 @@ export function parseScreenRoomWorkbookData(XLSX, data, type = 'array') {
     const ref = text('MA HANG');
     if (!ref || ref === '0' || /^(MA HANG|TONG|TONG CONG|TOTAL)$/.test(normalizeHeaderKey(ref))) continue;
     const isGreenShot = isGreenFillCell(getCell('MA HANG')) || isGreenFillCell(getCell('NGAY CHUP'));
-    const rowDate = date('NGAY CHUP');
+    const rowDate = parseDayPair(getCell('NGAY CHUP')?.v, lastDate) || date('NGAY CHUP');
+    if (isCalendarDate(rowDate)) lastDate = rowDate;
     // Bỏ các dòng trước 01/04/2026: khung cũ đa số đã hủy, tránh nhận nhầm.
     if (/^\d{4}-\d{2}-\d{2}$/.test(rowDate) && rowDate < SCREEN_ROOM_SHOT_MIN_DATE) continue;
     rows.push({

@@ -22,6 +22,7 @@ import {
   formatVnDateFull,
   formatVnDateShort,
   getMachineTechnology,
+  isNextWeek,
   ROLES,
   TODAY,
 } from '../data/seedData';
@@ -47,7 +48,7 @@ import { KehoachFrameListDialog } from './KehoachFrameListDialog';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { getPermissions } from '../auth/permissions';
-import { Dialog, dialogBtn, dialogCheckbox, dialogInput, FrameLabel, FrameSpecHeader } from './Dialog';
+import { Dialog, dialogBtn, dialogCheckbox, dialogInput, FrameLabel, FrameSpecHeader, NextWeekTag } from './Dialog';
 import { getPrepPriority } from '../utils/prepSchedule';
 import { stampIsoDate } from '../utils/demandScope';
 import { sharesFrameSet } from '../utils/frameSet';
@@ -2090,6 +2091,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                               {offPlan.length < g.requests.length || offPlan.some((o) => o.partial) ? 'Có phần ngoài kế hoạch' : 'Ngoài kế hoạch'}
                             </span>
                           )}
+                          {isNextWeek(g.requests.map((r) => r.neededDate)) && <NextWeekTag />}
                           {renderStyleCode(g)}
                           {renderEditedBadge(g)}
                           {renderErrorTags(g)}

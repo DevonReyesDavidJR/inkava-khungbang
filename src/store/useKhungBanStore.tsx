@@ -2185,7 +2185,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
 
     // Khung mới chụp (tích xanh trong Phòng Bảng) thì tự xác nhận đã kiểm. Cùng mã hàng, cùng công nghệ,
-    // chụp trong 30 ngày trước ngày lên máy và không sau hôm nay.
+    // từ 30 ngày trước ngày lên máy; tô xanh mà ngày sau hôm nay là đã chụp trước.
     const applyDemandChecks = (source: DemandOrder[]) => {
       let count = 0;
       const stamp = nowFullStr();
@@ -2202,7 +2202,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const lower = addIsoDays(target, -30);
         const matches = shotEntries.filter((entry) =>
           entry.tech && entry.tech !== 'Chưa gán máy' && entry.tech === tech &&
-          entry.date <= TODAY && entry.date >= lower &&
+          entry.date >= lower &&
           entry.tokens.some((tok) => tok === style || tok === base || (tok.length >= 4 && style.endsWith(tok))));
         if (matches.length === 0) return demand;
         const hit = matches[0];
@@ -2210,7 +2210,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const groupSizes = demand.groupSizes.map((g) => {
           if (g.inspectionStatus !== 'CHUA_KIEM') return g;
           changed = true;
-          const note = `Đã chụp ngày ${formatVnDateFull(hit.date)} theo file Phòng Bảng`;
+          const note = `${hit.date > TODAY ? 'Đã chụp trước, lịch' : 'Đã chụp'} ngày ${formatVnDateFull(hit.date)} theo file Phòng Bảng`;
           return {
             ...g,
             inspectionStatus: 'DU_KHUNG' as const,

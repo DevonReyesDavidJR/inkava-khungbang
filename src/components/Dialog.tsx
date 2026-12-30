@@ -5,6 +5,9 @@ import { useFocusTrap } from '../motion/motionTokens';
 import { parseFrameLabel, type FrameSpec } from '../services/kehoachApi';
 
 const btn = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors disabled:border-slate-300 disabled:bg-slate-300 disabled:text-slate-700';
+/** Mã đã chụp nhưng thuộc kế hoạch tuần sau. */
+export const NextWeekTag = () => <span className="inline-flex whitespace-nowrap rounded-md bg-sky-100 px-1.5 py-0.5 align-middle text-xs font-semibold text-sky-900">Tuần sau</span>;
+
 export const dialogBtn = {
   primary: `${btn} border border-ink-accent bg-ink-accent text-white hover:bg-ink-accent-hover`,
   secondary: `${btn} border border-ink-border bg-white text-ink-charcoal hover:bg-ink-well`,

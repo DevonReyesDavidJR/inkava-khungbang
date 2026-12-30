@@ -315,10 +315,12 @@ const item = (o: Record<string, unknown>) => ({
   X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet([
     ['NGÀY CHỤP', 'KHÁCH HÀNG', 'MÃ HÀNG', 'MÀU VẢI', 'GROUP SIZE / CHI TIẾT', 'SỐ KHUNG', 'CÔNG NGHỆ', 'NGÀY CẦN'],
     ['2026-12-18', 'ARENA', '12557', '708', 'SIZE 8-16A', '1', 'K3', '2026-12-19'],
+    ['30/12 + 2/1', 'ARENA', '8136', '', '', '21', 'K3', ''],
+    ['3-Mar', 'ARENA', '12331', '', '', '6', 'K3', ''],
   ]), 'NANG-LUC-CHUP-BANG');
   X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet([['MA HANG'], ['999']]), 'CANG_THEO_MA_HANG');
   const rows = parseScreenRoomWorkbookData(X, X.write(wb, { type: 'buffer', bookType: 'xlsx' }), 'buffer');
-  assert.deepEqual(rows.map((r) => [r.ref, r.groupSize, r.date]), [['12557', 'SIZE 8-16A', '2026-12-18']]);
+  assert.deepEqual(rows.map((r) => [r.ref, r.groupSize, r.date]), [['12557', 'SIZE 8-16A', '2026-12-18'], ['8136', '', '2027-01-02'], ['12331', '', '3-Mar']]);
 }
 
 
@@ -670,7 +672,7 @@ const item = (o: Record<string, unknown>) => ({
   // Hộp chi tiết: khung Phòng Bảng đã tô xanh theo size; bỏ đợt cũ, dòng chưa tô, dòng hỗ trợ và công nghệ khác.
   const seen = screenShotsBySize([
     g({ groupSize: '12-16A', frames: '14' }), g({ groupSize: '8-10A', frames: '14', color: 'K96', date: '2026-12-22' }), g({ groupSize: '4-7A', shotCompleted: false }),
-    g({ groupSize: '8-10A', date: '2026-10-10' }), g({ groupSize: '8-10A', note: 'HỖ TRỢ' }), g({ groupSize: '8-10A', technology: 'OVAL' }),
+    g({ groupSize: '8-10A', date: '2026-10-10' }), g({ groupSize: '8-10A', note: 'HỖ TRỢ' }), g({ groupSize: '8-10A', technology: 'OVAL' }), g({ groupSize: '8-10A', date: '3-Mar' }),
   ], 'K3', ['4-7A', '8-10A', '12-16A'], '2026-11-29');
   assert.equal(seen.total, 28);
   assert.deepEqual([...seen.sizes], [['8-10A', { frames: 14, days: ['2026-12-22'], noColor: false }], ['12-16A', { frames: 14, days: ['2026-12-21'], noColor: true }]]);
@@ -701,6 +703,19 @@ const item = (o: Record<string, unknown>) => ({
   // ...nhưng không được tự đóng phiếu, vì có thể là PO khác.
   const { completeRequestByShot, getShotEntries } = await import('../src/utils/screenRoomTick');
   assert.equal(completeRequestByShot(req('VTS001', 'XL'), getShotEntries([g({ ref: 'VTS001 - PO02' })], '2026-04-01'), '2026-04-01', ''), null);
+
+  // Nhãn "Tuần sau": tính theo ngày sớm nhất, tuần từ thứ Hai đến Chủ Nhật.
+  const { isNextWeek } = await import('../src/data/seedData');
+  assert.deepEqual([['2027-01-03'], ['2027-01-04'], ['2027-01-10'], ['2027-01-11'], ['2027-01-05', '2026-12-31'], []].map((d) => isNextWeek(d, '2026-12-30')), [false, true, true, false, false, false]);
+
+  // Tô xanh là đã chụp: ngày trong file sau hôm nay là chụp trước, giờ xong lấy lúc đối chiếu; chưa tô thì không tính.
+  const { colorShotFromPlan } = await import('../src/utils/screenRoomStatus');
+  const ahead = (shotCompleted?: boolean) => g({ ref: '830001', date: '2999-01-02', shotCompleted });
+  const early = completeRequestByShot(req('830001', 'S'), getShotEntries([ahead(true)], '2026-04-01'), '2026-04-01', 'lúc đối chiếu');
+  assert.deepEqual([early?.status, early?.completedAt], ['DA_XONG', 'lúc đối chiếu']);
+  assert.equal(completeRequestByShot(req('830001', 'S'), getShotEntries([ahead()], '2026-04-01'), '2026-04-01', ''), null);
+  assert.equal(colorShotFromPlan([ahead(true)], 'K3', 'S3C').status, 'done');
+  assert.equal(colorShotFromPlan([ahead()], 'K3', 'S3C').status, 'unknown');
 
   const tag = (rows: any[], reqs: any[], support = {}) => Boolean(run(rows, reqs, support)[0].support);
   assert.equal(tag([g({ ref: '820001', note: 'HỔ TRỢ' })], []), true);
