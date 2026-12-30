@@ -1,5 +1,5 @@
 import { getMachineTechnology } from '../data/seedData';
-import { formatKehoachSizeSummary, sortSizesNaturally } from '../services/kehoachApi';
+import { formatKehoachSizeSummary, kehoachFrameColors, sortSizesNaturally } from '../services/kehoachApi';
 import type { PrepRequest, ShiftType, WorkOrderType } from '../types/khungban';
 
 interface ItemizedFrame {
@@ -143,8 +143,37 @@ function parseFrameSizeFamily(groupSize: string): { baseCode: string; sizeTag: s
 }
 
 /** Size của phiếu: theo mã khung (SIZE 2XL → 2XL), mã khung không có size thì theo nhóm size của lệnh; rỗng khi cả hai đều không ghi. */
-export function requestSizeTag(r: PrepRequest): string {
+export function requestSizeTag(r: Pick<PrepRequest, 'groupSize' | 'nhomSize' | 'sizes'>): string {
   return parseFrameSizeFamily(r.groupSize)?.sizeTag.replace(/^SIZE\s*/i, '') || formatKehoachSizeSummary(r.nhomSize, r.sizes);
+}
+
+export interface ColorFrames {
+  /** "S3C", "A, B" khi một khung dùng cho nhiều màu, rỗng khi phiếu không ghi màu. */
+  color: string;
+  total: number;
+  done: number;
+  frames: { label: string; done: boolean }[];
+}
+
+/** Khung của một phiếu chia theo màu, kèm khung nào đã chụp. */
+export function requestColorFrames(r: PrepRequest): ColorFrames[] {
+  const done = new Set(r.completedFrameIndices ?? []);
+  const isDone = (i: number) => r.status === 'DA_XONG' || done.has(i);
+  const labels = r.selectedLayers ?? [];
+  // Phiếu chưa có chi tiết từng khung thì không chia màu được.
+  if (labels.length !== r.framesCount) {
+    return [{ color: '', total: r.framesCount || 0, done: r.status === 'DA_XONG' ? r.framesCount || 0 : done.size, frames: [] }];
+  }
+  const byColor = new Map<string, ColorFrames>();
+  labels.forEach((label, i) => {
+    const color = kehoachFrameColors(label)?.join(', ') ?? '';
+    const c = byColor.get(color) ?? byColor.set(color, { color, total: 0, done: 0, frames: [] }).get(color)!;
+    c.total += 1;
+    if (isDone(i)) c.done += 1;
+    // Màu và hình in đã nằm ở tiêu đề.
+    c.frames.push({ label: color ? label.replace(/^Màu [^·]+·\s*(?:[^·]*#\d+\s*·\s*)?/, '') : label, done: isDone(i) });
+  });
+  return [...byColor.values()];
 }
 
 function isSharedCodeKhung(r: PrepRequest): boolean {
