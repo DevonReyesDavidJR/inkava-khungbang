@@ -59,10 +59,10 @@ export function sharesFrameSet(a: PrepRequest, b: PrepRequest): boolean {
   }
 
   const notesShare = (from: PrepRequest, to: PrepRequest) => {
-    const note = (from.note ?? '').toUpperCase();
+    const listed = (from.note ?? '').match(/Chung khung:([^·]*)/i)?.[1].split(',') ?? [];
     const style = normalizeStyleKey(to.styleCode);
     // Cùng mã hàng mà một bên đã có mã khung thì không đóng thay: chưa biết phiếu kia là size nào.
-    return Boolean(style) && !sameStyleAndTech(from, to) && note.includes('CHUNG KHUNG:') && note.includes(style);
+    return Boolean(style) && !sameStyleAndTech(from, to) && listed.some((ref) => normalizeStyleKey(ref) === style);
   };
   return notesShare(a, b) || notesShare(b, a);
 }

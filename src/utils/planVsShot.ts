@@ -172,7 +172,7 @@ export function buildPlanVsShot(
   const extraKind = new Map<string, 'NOT_IN_PLAN' | 'EXTRA'>();
   for (const day of days) for (const item of shotsNotInPlan(rows, requests, day, schedule)) extraKind.set(item.id, item.kind);
 
-  const askedSupport = (support.requests ?? []).filter((sr) => sr.status !== 'KHONG_KIP' && sr.status !== 'RUT');
+  const askedSupport = (support.requests ?? []).filter((sr) => sr.status !== 'RUT');
   const supportTickets = new Set(askedSupport.flatMap((sr) => (sr.links ?? []).map((l) => l.requestId)));
   const supportNotes = new Set((support.notes ?? []).filter((n) => n.reason === 'Hỗ trợ').map((n) => n.id));
   const askedInPeriod = askedSupport.filter((sr) => sr.neededDate >= from && sr.neededDate <= to);

@@ -37,6 +37,20 @@ function dedupeRecordIds<S extends object>(state: S): S {
   return (out ?? state) as S;
 }
 
+const ticksOf = (rec: Loose) => (Array.isArray(rec.completedFrameIndices) ? (rec.completedFrameIndices as number[]) : []);
+const hasShots = (rec: object) => ticksOf(rec as Loose).length > 0 || (rec as Loose).status === 'DA_XONG';
+
+/**
+ * Hai người cùng tích một phiếu: giữ khung cả hai tích, bỏ khung một trong hai bỏ tích. Phiếu một bên đã đóng thì lấy đủ khung của bên đó.
+ * shortcut: danh sách khung của hai bên khác nhau (API vừa đổi bộ khung) thì vẫn lấy bản máy này, làm theo khóa khung nếu gặp thật.
+ */
+function mergeTicks(b: Loose, l: Loose, r: Loose, status: unknown): unknown {
+  if (status === 'DA_XONG') return (l.status === 'DA_XONG' ? l : r).completedFrameIndices;
+  if (![l, r].every((side) => same(side.frameApprovalKeys, b.frameApprovalKeys) && side.framesCount === b.framesCount)) return l.completedFrameIndices;
+  const [was, mine, theirs] = [b, l, r].map((side) => new Set(ticksOf(side)));
+  return [...new Set([...mine, ...theirs])].filter((i) => (mine.has(i) && theirs.has(i)) || !was.has(i)).sort((x, y) => x - y);
+}
+
 function mergeFields<T extends object>(base: T, local: T, remote: T): T {
   const b = base as unknown as Loose;
   const l = local as unknown as Loose;
@@ -45,6 +59,10 @@ function mergeFields<T extends object>(base: T, local: T, remote: T): T {
     if (same(l[key], b[key])) continue;
     if (key in l) out[key] = l[key];
     else delete out[key];
+  }
+  const r = remote as unknown as Loose;
+  if (!same(l.completedFrameIndices, b.completedFrameIndices) && !same(r.completedFrameIndices, b.completedFrameIndices)) {
+    out.completedFrameIndices = mergeTicks(b, l, r, out.status);
   }
   return out as unknown as T;
 }
@@ -67,6 +85,9 @@ function mergeByKey<T extends object>(
     if (!l) {
       // Deleted locally: honour it unless someone else changed the record meanwhile.
       if (b && same(b, r)) continue;
+      merged.push(r);
+    } else if (!b && hasShots(r) && !hasShots(l)) {
+      // Hai máy cùng tạo phiếu này từ API, máy kia đã tích: bản mới tạo ở đây không được xóa tích.
       merged.push(r);
     } else if (!b || same(r, b)) {
       merged.push(l);

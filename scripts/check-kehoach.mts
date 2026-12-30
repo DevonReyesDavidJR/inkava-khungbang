@@ -744,7 +744,7 @@ const item = (o: Record<string, unknown>) => ({
   const sr = { id: 's', styleCode: '820003', neededDate: '2026-12-22', items: [{ technology: 'K3' }], status: 'CHO' };
   assert.equal(tag([], [req('820003', 'S')], { requests: [sr] }), true);
   assert.equal(tag([g({ ref: '820003' })], [], { requests: [sr] }), true);
-  assert.equal(tag([], [req('820003', 'S')], { requests: [{ ...sr, status: 'KHONG_KIP' }] }), false);
+  assert.equal(tag([], [req('820003', 'S')], { requests: [{ ...sr, status: 'RUT' }] }), false);
   assert.equal(tag([], [req('820003', 'S')], { requests: [{ ...sr, neededDate: '2026-12-01' }] }), false);
   assert.equal(tag([], [req('820003', 'S')], { notes: [{ id: '820003-S', reason: 'Hỗ trợ' }] }), true);
 }
@@ -1109,11 +1109,13 @@ const item = (o: Record<string, unknown>) => ({
   assert.match(sup.supportProblem({ ...sr, neededTime: '14:00' }, [], now)!, /đã qua/);
   assert.match(sup.supportProblem(sr, [sr], now)!, /đã có đề nghị/);
   assert.equal(sup.supportProblem({ ...sr, items: [{ ...set, picked: [2] }] }, [sr], now), null);
-  assert.equal(sup.supportProblem(sr, [{ ...sr, status: 'KHONG_KIP' }], now), null);
-  // Không kịp sau khi nhận: bỏ phiếu tạo thêm nếu chưa chụp khung nào.
-  const withMade = { ...taken, links: [{ requestId: 'ADH1', created: true }, { requestId: 'T' }] };
-  assert.deepEqual(sup.dropUnshotSupportTickets(withMade, [made, ticket()]).map((q) => q.id), ['T']);
-  assert.equal(sup.dropUnshotSupportTickets(withMade, [{ ...made, completedFrameIndices: [0] }]).length, 1);
+  assert.equal(sup.supportProblem(sr, [{ ...sr, status: 'RUT' }], now), null);
+  // Dữ liệu cũ bị báo "không kịp": quay lại chờ nhận, chặn gửi trùng như đề nghị đang mở.
+  const old = [{ ...sr, status: 'KHONG_KIP', answeredBy: 'PB', answeredAt: 'x' }] as any;
+  assert.deepEqual(sup.reviveDeclined(old).map((q) => [q.status, q.answeredBy, sup.isOpenSupport(q)]), [['CHO', undefined, true]]);
+  assert.equal(sup.reviveDeclined([sr]).length, 1);
+  const clean = [sr];
+  assert.equal(sup.reviveDeclined(clean), clean);
   assert.equal(sup.pruneSupportRequests([sr], '2027-01-27').length, 0);
   // Hai máy gửi cùng lúc: giữ cả hai.
   assert.equal(mergeStates({ supportRequests: [] as any[] }, { supportRequests: [sr] }, { supportRequests: [{ ...sr, id: 'HT2' }] }).supportRequests.length, 2);
@@ -1290,6 +1292,38 @@ const item = (o: Record<string, unknown>) => ({
   const soon = upcomingFrameCheck([{ styleCode: 'A', productionDate: '2026-12-31', groupSizes: [{ groupSize: 'KH1' }] }, { styleCode: 'B', productionDate: '2026-12-02', groupSizes: [{ groupSize: 'KH2' }] }] as any, [{ ref: 'C', day: '2027-01-05', frameCode: 'KH3' }], '2026-12-30');
   assert.deepEqual([soon('A', 'x'), soon('Z', 'KH1'), soon('B', 'KH2'), soon('C', ''), soon('Z', 'KH3')], [true, true, false, true, true]);
   assert.deepEqual([['2027-03-31', 1], ['2028-03-30', 1], ['2027-05-31', 1], ['2026-12-30', 1], ['2027-01-31', 2]].map(([d, n]) => monthsAgoIso(d as string, n as number)), ['2027-02-28', '2028-02-29', '2027-04-30', '2026-11-30', '2026-11-30']);
+}
+
+// Hai người cùng tích một phiếu: không ai mất khung đã tích.
+{
+  const { mergeStates } = await import('../src/utils/stateMerge');
+  const run = (b: any, l: any, r: any) => {
+    const of = (x: any) => ({ requests: x ? [{ id: 'R', status: 'DA_XEP', framesCount: 4, frameApprovalKeys: ['a', 'b', 'c', 'd'], ...x }] : [] });
+    const m = mergeStates(of(b), of(l), of(r)).requests[0] as any;
+    return [m.status, m.completedFrameIndices];
+  };
+  const t = (...completedFrameIndices: number[]) => ({ completedFrameIndices });
+  const done = { status: 'DA_XONG', ...t(0, 1, 2, 3) };
+  assert.deepEqual(run({}, t(0, 1), t(2, 3)), ['DA_XEP', [0, 1, 2, 3]]);
+  assert.deepEqual(run(t(0, 1), t(1), t(0, 1, 2)), ['DA_XEP', [1, 2]]);
+  assert.deepEqual(run({}, t(0), done), ['DA_XONG', [0, 1, 2, 3]]);
+  assert.deepEqual(run(t(0), t(), done), ['DA_XONG', [0, 1, 2, 3]]);
+  assert.deepEqual(run(t(0), done, t(0, 1)), ['DA_XONG', [0, 1, 2, 3]]);
+  assert.deepEqual(run(done, t(0, 1), t(1, 2)), ['DA_XEP', [1]]);
+  // Phiếu hai máy cùng tạo từ API, chưa có bản chung.
+  assert.deepEqual(run(null, {}, t(2)), ['DA_XEP', [2]]);
+  assert.deepEqual(run(null, {}, done), ['DA_XONG', [0, 1, 2, 3]]);
+  // Bộ khung hai bên khác nhau: giữ bản máy này.
+  assert.deepEqual(run({}, t(0), { ...t(1), frameApprovalKeys: ['x'], framesCount: 1 }), ['DA_XEP', [0]]);
+}
+
+// "Chung khung" chỉ nhận đúng mã trong danh sách, không nhận mã nằm trong mã khác.
+{
+  const { sharesFrameSet } = await import('../src/utils/frameSet');
+  const q = (styleCode: string, groupSize: string, note = '') => ({ id: styleCode, styleCode, groupSize, note, machine: 'K3-01' }) as any;
+  const open = q('8105', 'Không có mã khung');
+  const with_ = (note: string) => sharesFrameSet(q('9000', '283K_G7'  , note), open);
+  assert.deepEqual(['Lịch · Chung khung: 81055', 'Lịch · Chung khung: 777, 8105', 'Lịch · Chung khung: 8105 · ghi chú', 'Lịch · Chung khung: 777 · xem 8105'].map(with_), [false, true, true, false]);
 }
 
 console.log('check-kehoach: OK');

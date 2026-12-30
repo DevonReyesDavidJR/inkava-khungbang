@@ -166,10 +166,10 @@ export function supportTicket(sr: SupportRequest, item: SupportItem, id: string,
   };
 }
 
-/** Báo không kịp sau khi đã nhận: bỏ phiếu do đề nghị tạo ra mà chưa chụp khung nào. */
-export function dropUnshotSupportTickets(sr: SupportRequest, requests: PrepRequest[]): PrepRequest[] {
-  const created = new Set((sr.links ?? []).filter((l) => l.created).map((l) => l.requestId));
-  return requests.filter((r) => !created.has(r.id) || r.status === 'DA_XONG' || Boolean(r.completedFrameIndices?.length));
+/** Dữ liệu cũ có đề nghị bị báo "không kịp": sản xuất vẫn cần khung nên đưa về chờ Phòng Bảng nhận. Không có thì trả đúng danh sách cũ. */
+export function reviveDeclined(list: SupportRequest[]): SupportRequest[] {
+  const declined = (sr: SupportRequest) => (sr.status as string) === 'KHONG_KIP';
+  return list.some(declined) ? list.map((sr) => (declined(sr) ? { ...sr, status: 'CHO', answeredBy: undefined, answeredAt: undefined } : sr)) : list;
 }
 
 export const supportFrames = (sr: Pick<SupportRequest, 'items'>) => sr.items.reduce((n, i) => n + i.picked.length, 0);

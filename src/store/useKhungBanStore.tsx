@@ -72,7 +72,7 @@ import { completeRequestByShot, confirmExtraShot as confirmExtraShotRecord, EXTR
 import { getPermissions } from '../auth/permissions';
 import { applySampleDraft, canWithdrawSample, isManualSample, sampleGroupKey, type SampleDraft } from '../utils/sampleRequests';
 import { offPlanNoteProblem, saveOffPlanNotes } from '../utils/offPlanNotes';
-import { dropUnshotSupportTickets, isOpenSupport, pruneSupportRequests, resolveSupport, supportDone, supportFrames, supportProblem, supportSummary, supportTicket, type SupportDraft } from '../utils/supportRequests';
+import { pruneSupportRequests, resolveSupport, reviveDeclined, supportDone, supportFrames, supportProblem, supportSummary, supportTicket, type SupportDraft } from '../utils/supportRequests';
 import { errorReportProblem, errorReportText, pruneErrorReports, setErrorReportResolved, type ErrorReportDraft } from '../utils/errorReports';
 import { useAuth } from '../auth/authStore';
 import { getDataSourceInfo, withDefaultImportSourceUrls } from '../services/dataAdapter';
@@ -220,10 +220,10 @@ interface KhungBanContextValue extends KhungBanState {
   updateSettings: (patch: Partial<SystemSettings>) => void;
   // F-KB-05: Ad-hoc
   addSupportRequest: (draft: SupportDraft) => void;
-  /** Phòng Bảng nhận (kèm giờ dự kiến xong) hoặc báo không kịp (kèm lý do). */
-  answerSupportRequest: (id: string, answer: { readyDate: string; readyTime: string } | { cannot: string }) => void;
-  /** Người gửi rút lại, hoặc gửi lại đề nghị không kịp với giờ cần mới. */
-  changeSupportRequest: (id: string, change: 'RUT' | { neededDate: string; neededTime: string }) => void;
+  /** Phòng Bảng nhận, kèm giờ dự kiến xong. Không có lựa chọn từ chối: sản xuất phải có khung để chạy tiếp. */
+  answerSupportRequest: (id: string, answer: { readyDate: string; readyTime: string }) => void;
+  /** Người gửi rút lại khi Phòng Bảng chưa nhận. */
+  withdrawSupportRequest: (id: string) => void;
   /** Phòng Mẫu gửi đề nghị mới, hoặc sửa đề nghị chưa chụp (editingId). */
   saveSampleRequest: (draft: SampleDraft, editingId?: string) => void;
   withdrawSampleRequest: (id: string) => void;
@@ -1956,50 +1956,47 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const answerSupportRequest: KhungBanContextValue['answerSupportRequest'] = (id, answer) => {
     setState((prev) => {
       const sr = prev.supportRequests?.find((q) => q.id === id);
-      if (!sr || !isOpenSupport(sr) || !getPermissions(prev.currentRole).canConfirmPrep) return prev;
+      if (!sr || sr.status !== 'CHO' || !answer.readyDate || !answer.readyTime || !getPermissions(prev.currentRole).canConfirmPrep) return prev;
       const by = actorLabel(prev.currentRole);
-      const answered = { answeredBy: by, answeredAt: nowFullStr() };
-      const save = (next: SupportRequest, requests: PrepRequest[], action: string, title: string, message: string, severity: AppNotification['severity']) => ({
-        ...prev,
-        requests,
-        supportRequests: prev.supportRequests!.map((q) => (q.id === id ? next : q)),
-        ...pushLogAndNotif(prev, { action, entity: `${sr.id} / ${sr.styleCode}`, detail: message }, supportNotif(sr, title, `${by}: ${message}`, severity, true)),
-      });
-      if ('cannot' in answer) {
-        const answerNote = answer.cannot.trim();
-        if (!answerNote) return prev;
-        return save({ ...sr, ...answered, status: 'KHONG_KIP', answerNote, links: undefined, readyDate: undefined, readyTime: undefined }, dropUnshotSupportTickets(sr, prev.requests),
-          'Không kịp chụp hỗ trợ', `Không kịp chụp mã ${sr.styleCode}`, `${supportSummary(sr)}. Lý do: ${answerNote}`, 'CRITICAL');
-      }
-      if (sr.status !== 'CHO' || !answer.readyDate || !answer.readyTime) return prev;
       const { links, fresh } = resolveSupport(sr, prev.requests);
       // Id theo đề nghị: hai máy cùng bấm Nhận thì vẫn chỉ có một phiếu.
       const ticketId = (n: number) => (prev.requests.some((q) => q.id === `ADH-${sr.id}-${n}`) ? newRecordId('ADH') : `ADH-${sr.id}-${n}`);
       const tickets = fresh.map((item, n) => supportTicket(sr, item, ticketId(n), TODAY, nowFullStr()));
-      return save({ ...sr, ...answered, status: 'NHAN', ...answer, links: [...links, ...tickets.map((t) => ({ requestId: t.id, keys: t.frameApprovalKeys, created: true }))] }, [...tickets, ...prev.requests],
-        'Nhận chụp hỗ trợ', `Phòng Bảng nhận chụp mã ${sr.styleCode}`, `${supportSummary(sr)}. Dự kiến xong ${answer.readyTime} ngày ${formatVnDateFull(answer.readyDate)}`, 'SUCCESS');
-    });
-  };
-
-  const changeSupportRequest: KhungBanContextValue['changeSupportRequest'] = (id, change) => {
-    setState((prev) => {
-      const sr = prev.supportRequests?.find((q) => q.id === id);
-      if (!sr || !getPermissions(prev.currentRole).canCreateAdHoc || (sr.status !== 'CHO' && sr.status !== 'KHONG_KIP')) return prev;
-      const by = actorLabel(prev.currentRole);
-      const withdraw = change === 'RUT';
-      if (!withdraw && (sr.status !== 'KHONG_KIP' || supportProblem({ ...sr, ...change }, prev.supportRequests, getVietnamNow()))) return prev;
-      const next: SupportRequest = withdraw
-        ? { ...sr, status: 'RUT' }
-        : { ...sr, ...change, status: 'CHO', requestedBy: by, requestedRole: prev.currentRole, requestedAt: nowFullStr(), answeredBy: undefined, answeredAt: undefined, answerNote: undefined };
-      const action = withdraw ? 'Rút đề nghị chụp hỗ trợ' : 'Gửi lại đề nghị chụp hỗ trợ';
+      const message = `${supportSummary(sr)}. Dự kiến xong ${answer.readyTime} ngày ${formatVnDateFull(answer.readyDate)}`;
+      const next: SupportRequest = {
+        ...sr, ...answer, status: 'NHAN', answeredBy: by, answeredAt: nowFullStr(),
+        links: [...links, ...tickets.map((t) => ({ requestId: t.id, keys: t.frameApprovalKeys }))],
+      };
       return {
         ...prev,
+        requests: [...tickets, ...prev.requests],
         supportRequests: prev.supportRequests!.map((q) => (q.id === id ? next : q)),
-        ...pushLogAndNotif(prev, { action, entity: `${sr.id} / ${sr.styleCode}`, detail: supportText(next) },
-          supportNotif(next, withdraw ? `Đã rút đề nghị mã ${sr.styleCode}` : `Cần hỗ trợ chụp mã ${sr.styleCode}`, `${by}: ${supportText(next)}`, withdraw ? 'INFO' : 'CRITICAL', false)),
+        ...pushLogAndNotif(prev, { action: 'Nhận chụp hỗ trợ', entity: `${sr.id} / ${sr.styleCode}`, detail: message },
+          supportNotif(sr, `Phòng Bảng nhận chụp mã ${sr.styleCode}`, `${by}: ${message}`, 'SUCCESS', true)),
       };
     });
   };
+
+  const withdrawSupportRequest: KhungBanContextValue['withdrawSupportRequest'] = (id) => {
+    setState((prev) => {
+      const sr = prev.supportRequests?.find((q) => q.id === id);
+      if (!sr || sr.status !== 'CHO' || !getPermissions(prev.currentRole).canCreateAdHoc) return prev;
+      return {
+        ...prev,
+        supportRequests: prev.supportRequests!.map((q) => (q.id === id ? { ...q, status: 'RUT' as const } : q)),
+        ...pushLogAndNotif(prev, { action: 'Rút đề nghị chụp hỗ trợ', entity: `${sr.id} / ${sr.styleCode}`, detail: supportText(sr) },
+          supportNotif(sr, `Đã rút đề nghị mã ${sr.styleCode}`, `${actorLabel(prev.currentRole)}: ${supportText(sr)}`, 'INFO', false)),
+      };
+    });
+  };
+
+  useEffect(() => {
+    setState((prev) => {
+      const list = prev.supportRequests ?? [];
+      const revived = reviveDeclined(list);
+      return revived === list ? prev : { ...prev, supportRequests: revived };
+    });
+  }, [state.supportRequests]);
 
   // Khung được tích từ nhiều đường (xác nhận tay, file Phòng Bảng, API): nhìn vào phiếu để biết đề nghị đã xong.
   useEffect(() => {
@@ -2669,7 +2666,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     saveSampleRequest,
     withdrawSampleRequest,
     answerSupportRequest,
-    changeSupportRequest,
+    withdrawSupportRequest,
     reportFrameShortageToPlanner,
     approveShortageProposal,
     resolveShortageAlert,
