@@ -7,6 +7,7 @@ import { assertSharePointUrl, getSharePointSourceFile, handleSharePointFile } fr
 import { MAX_SCREEN_ROOM_ROWS, parseScreenRoomWorkbookData, SCREEN_ROOM_SHEET } from './screenRoomWorkbook.mjs';
 import { applyStateDelta } from './stateDelta.mjs';
 import { createKehoachCache } from './kehoachCache.mjs';
+import { limitSampleTeamChanges } from './sampleGuard.mjs';
 import {
   getBearerToken,
   hashPassword,
@@ -172,7 +173,7 @@ function getTableCounts() {
  * Mirrors all operational entities from state into normalized relational SQLite tables
  * inside a single ACID transaction so every API import and every user action is directly queryable in SQL.
  */
-// shortcut: server chỉ kiểm 3 việc duyệt (hủy NG, hủy OK, tăng ca); các sửa khác vẫn tin trình duyệt. Muốn chặn hết thì phải tách API theo thao tác.
+// shortcut: server chỉ kiểm 3 việc duyệt (hủy NG, hủy OK, tăng ca) và phạm vi của Phòng Mẫu; các sửa khác vẫn tin trình duyệt. Muốn chặn hết thì phải tách API theo thao tác.
 // Vai trò mặc định chép từ ROLE_PERMISSIONS (src/auth/permissions.ts): đổi ở đó thì đổi ở đây.
 const APPROVER_ROLES = {
   canApproveNgDisposal: ['ADMIN'],
@@ -1785,7 +1786,7 @@ const server = http.createServer(async (req, res) => {
       // Never persist client-supplied API secrets inside shared app_state
       const sanitizedState = { ...nextState };
       delete sanitizedState.importApiKeys;
-      const reverted = revertUnauthorizedApprovals(prev.state, sanitizedState, caller);
+      const reverted = revertUnauthorizedApprovals(prev.state, sanitizedState, caller) + limitSampleTeamChanges(prev.state, sanitizedState, caller);
       const nextVersion = prev.version + 1;
       const nowIso = new Date().toISOString();
       const payloadJson = JSON.stringify(sanitizedState);

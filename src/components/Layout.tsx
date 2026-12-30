@@ -90,8 +90,9 @@ export const Layout: React.FC<LayoutProps> = ({
     };
   }, [notifOpen]);
 
+  const isSampleTeam = currentRole === 'SAMPLE_TEAM';
   const scopedRequests =
-    currentRole === 'SAMPLE_TEAM'
+    isSampleTeam
       ? requests.filter((r) => r.type === 'MAU' || r.createdBy === ROLES.SAMPLE_TEAM.userName)
       : requests;
   const waitingCount = scopedRequests.filter(isWaitingRequest).length;
@@ -126,8 +127,8 @@ export const Layout: React.FC<LayoutProps> = ({
   }> = [
     {
       id: 'dashboard',
-      label: 'Tổng quan',
-      mobileLabel: 'Tổng quan',
+      label: isSampleTeam ? 'Đề nghị mẫu' : 'Tổng quan',
+      mobileLabel: isSampleTeam ? 'Đề nghị mẫu' : 'Tổng quan',
       group: 'core',
     },
     {
@@ -139,10 +140,10 @@ export const Layout: React.FC<LayoutProps> = ({
     },
     {
       id: 'schedule',
-      label: currentRole === 'SAMPLE_TEAM' ? 'Đề nghị mẫu' : 'Kế hoạch chụp',
-      mobileLabel: currentRole === 'SAMPLE_TEAM' ? 'Đề nghị mẫu' : 'Kế hoạch',
+      label: 'Kế hoạch chụp',
+      mobileLabel: 'Kế hoạch',
       group: 'core',
-      badge: (currentRole === 'SAMPLE_TEAM' ? waitingCount : todayRemaining) || undefined,
+      badge: (isSampleTeam ? waitingCount : todayRemaining) || undefined,
       badgeAlert: urgentCount > 0,
     },
     {

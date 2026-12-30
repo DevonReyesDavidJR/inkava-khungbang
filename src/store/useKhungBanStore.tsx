@@ -70,6 +70,7 @@ import { shotRecordsFromRequests } from '../utils/shotStatus';
 import { isNoFrameCodeRequest, sameStyleAndTech, sharesFrameSet } from '../utils/frameSet';
 import { completeRequestByShot, confirmExtraShot as confirmExtraShotRecord, EXTRA_SHOT_CONFIRMER, type ShotNotInPlan, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, multiFrameKeys, normalizeStyleKey, tickRequestByScreenColors } from '../utils/screenRoomTick';
 import { getPermissions } from '../auth/permissions';
+import { applySampleDraft, canChangeSample, isManualSample, type SampleDraft } from '../utils/sampleRequests';
 import { offPlanNoteProblem, saveOffPlanNotes } from '../utils/offPlanNotes';
 import { dropUnshotSupportTickets, isOpenSupport, pruneSupportRequests, resolveSupport, supportDone, supportFrames, supportProblem, supportSummary, supportTicket, type SupportDraft } from '../utils/supportRequests';
 import { errorReportProblem, errorReportText, pruneErrorReports, setErrorReportResolved, type ErrorReportDraft } from '../utils/errorReports';
@@ -223,6 +224,9 @@ interface KhungBanContextValue extends KhungBanState {
   answerSupportRequest: (id: string, answer: { readyDate: string; readyTime: string } | { cannot: string }) => void;
   /** Người gửi rút lại, hoặc gửi lại đề nghị không kịp với giờ cần mới. */
   changeSupportRequest: (id: string, change: 'RUT' | { neededDate: string; neededTime: string }) => void;
+  /** Phòng Mẫu gửi đề nghị mới, hoặc sửa đề nghị chưa chụp (editingId). */
+  saveSampleRequest: (draft: SampleDraft, editingId?: string) => void;
+  withdrawSampleRequest: (id: string) => void;
   // F-KB-06: Disposal & Frame shortage alert
   reportFrameShortageToPlanner: (params: {
     machineTech: string;
@@ -457,7 +461,7 @@ function getNewSampleRows(requests: PrepRequest[], rows: SampleExcelRow[], forma
  * Khung file ghi "đã hoàn thành" (X) tính là đã xong. Khung Phòng Bảng đã duyệt tay giữ nguyên (khớp theo nhãn khung).
  * Phiếu đã sửa duyệt tay (screenTickManual) thì không tự tích theo file nữa.
  */
-function applySampleRows(
+export function applySampleRows(
   prev: KhungBanState,
   rows: SampleExcelRow[],
   format: SampleParseMeta['format'],
@@ -522,7 +526,7 @@ function applySampleRows(
     }
   }
   const requests = prev.requests.map((req) => {
-    if (req.type !== 'MAU' || req.orderCancelled || byKey.size === 0) return req;
+    if (req.type !== 'MAU' || req.orderCancelled || isManualSample(req) || byKey.size === 0) return req;
     const row = byKey.get(sampleGroupKey(req.styleCode, req.customer, req.neededDate, req.machine));
     if (!row) return req;
     const layers = layersOf(row);
@@ -596,6 +600,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const triggerRealtimeSync = async (from?: string, to?: string) => {
     // Chưa tải xong dữ liệu chung thì chờ: áp kế hoạch lúc này sẽ bị bản trên server đè mất.
     if (kccInFlightRef.current || !hydratedRef.current) return;
+    // Phòng Mẫu chỉ gửi đề nghị mẫu; áp kế hoạch sẽ đổi phiếu sản xuất.
+    if (currentUser?.role === 'SAMPLE_TEAM') return;
     kccInFlightRef.current = true;
     setRealtimeSync((prev) => ({ ...prev, loading: true }));
     try {
@@ -1088,7 +1094,9 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setSyncError(null);
         if (res.data.reverted) {
           // Server đã trả lại các duyệt mà tài khoản này không có quyền: tải bản của server về thay bản trên máy.
-          setSyncError('Một số thao tác duyệt cần quyền khác nên server không lưu.');
+          setSyncError(currentUser.role === 'SAMPLE_TEAM'
+            ? 'Phòng Bảng đã chụp mẫu này nên không sửa hoặc rút được nữa.'
+            : 'Một số thao tác duyệt cần quyền khác nên server không lưu.');
           const latest = await serverApiRequest<{ version: number; state: Omit<KhungBanState, 'currentRole'> | null }>('/state');
           if (latest.ok && latest.data?.state) applyRemoteState(latest.data.version, latest.data.state, true);
         }
@@ -1885,6 +1893,46 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
+  const sampleNotif = (r: PrepRequest, title: string, by: string, critical = false): Omit<AppNotification, 'id' | 'createdAt' | 'read'> => ({
+    title: `${title}: ${r.styleCode}`,
+    message: `${by}: ${sampleText(r)}`,
+    severity: critical ? 'CRITICAL' : 'INFO',
+    targetRoles: ['CANH_KHUNG_LEAD'],
+    category: 'PROGRESS',
+  });
+  const sampleText = (r: PrepRequest) => `${r.framesCount} khung ${r.machine}, cần ${formatVnDateFull(r.neededDate)}`;
+
+  const saveSampleRequest: KhungBanContextValue['saveSampleRequest'] = (draft, editingId) => {
+    setState((prev) => {
+      if (prev.currentRole !== 'SAMPLE_TEAM') return prev;
+      const by = actorLabel(prev.currentRole);
+      const id = editingId ?? newRecordId('MAU-TAY');
+      const requests = applySampleDraft(prev.requests, draft, { id, by, at: nowFullStr() }, getVietnamNow(), editingId);
+      const saved = requests?.find((r) => r.id === id);
+      if (!requests || !saved) return prev;
+      const action = editingId ? 'Sửa đề nghị mẫu' : 'Đề nghị mẫu mới';
+      return {
+        ...prev,
+        requests,
+        ...pushLogAndNotif(prev, { action, entity: `${id} / ${saved.styleCode}`, detail: sampleText(saved) },
+          sampleNotif(saved, editingId ? 'Phòng Mẫu sửa đề nghị' : 'Đề nghị mẫu mới', by, saved.urgent)),
+      };
+    });
+  };
+
+  const withdrawSampleRequest: KhungBanContextValue['withdrawSampleRequest'] = (id) => {
+    setState((prev) => {
+      const r = prev.requests.find((q) => q.id === id);
+      if (!r || prev.currentRole !== 'SAMPLE_TEAM' || !canChangeSample(r)) return prev;
+      return {
+        ...prev,
+        requests: prev.requests.filter((q) => q.id !== id),
+        ...pushLogAndNotif(prev, { action: 'Rút đề nghị mẫu', entity: `${id} / ${r.styleCode}`, detail: sampleText(r) },
+          sampleNotif(r, 'Phòng Mẫu rút đề nghị', actorLabel(prev.currentRole))),
+      };
+    });
+  };
+
   const answerSupportRequest: KhungBanContextValue['answerSupportRequest'] = (id, answer) => {
     setState((prev) => {
       const sr = prev.supportRequests?.find((q) => q.id === id);
@@ -2604,6 +2652,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     toggleDayOvertime,
     updateSettings,
     addSupportRequest,
+    saveSampleRequest,
+    withdrawSampleRequest,
     answerSupportRequest,
     changeSupportRequest,
     reportFrameShortageToPlanner,

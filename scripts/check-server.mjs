@@ -441,6 +441,63 @@ test('PUT /state nhận phần thay đổi, từ chối khi không khớp và v�
   assert.equal((await put({ set: {}, removed: [], lists: {} }, version)).status, 409);
 });
 
+test('Phòng Mẫu chỉ thêm, sửa, rút được đề nghị mẫu chưa chụp', async () => {
+  const mau = (id, o = {}) => ({ id, type: 'MAU', status: 'DA_XEP', styleCode: id, framesCount: 4, ...o });
+  const load = async () => (await api('/state', { token: adminToken })).json;
+  await api('/accounts', { method: 'POST', token: adminToken, body: { username: 'mau1', password: 'pw1234', displayName: 'Mẫu 1', department: 'Mẫu', role: 'SAMPLE_TEAM' } });
+  const login = await api('/auth/login', { method: 'POST', ip: '10.0.0.7', body: { username: 'mau1', password: 'pw1234' } });
+  const before = await load();
+  const seed = await api('/state', { method: 'PUT', token: adminToken, body: { baseVersion: before.version, state: {
+    ...before.state,
+    demands: [{ id: 'DM1' }],
+    requests: [{ id: 'SX1', type: 'SAN_XUAT', status: 'DA_XEP', framesCount: 6 }, mau('MAU-TAY-1'), mau('MAU-TAY-2', { completedFrameIndices: [0] }), mau('MAU-AUTO-1')],
+  } } });
+  assert.equal(seed.status, 200);
+
+  // Mỗi lần: lấy bản mới nhất, đổi, gửi bằng tài khoản Phòng Mẫu, đọc lại.
+  const send = async (change) => {
+    const { version, state } = await load();
+    const res = await api('/state', { method: 'PUT', token: login.json.token, body: { baseVersion: version, state: change(state) } });
+    assert.equal(res.status, 200);
+    const after = (await load()).state;
+    return { reverted: res.json.reverted, after, get: (id) => after.requests.find((r) => r.id === id) };
+  };
+  const patch = (id, o) => (s) => ({ ...s, requests: s.requests.map((r) => (r.id === id ? { ...r, ...o } : r)) });
+  const add = (r) => (s) => ({ ...s, requests: [r, ...s.requests] });
+  const drop = (id) => (s) => ({ ...s, requests: s.requests.filter((r) => r.id !== id) });
+
+  let r = await send((s) => ({ ...add(mau('MAU-TAY-3'))(s), auditLogs: [{ id: 'LOG-MAU' }], notifications: [{ id: 'TB-MAU' }] }));
+  assert.equal(r.reverted, undefined);
+  assert.equal(r.after.requests[0].id, 'MAU-TAY-3');
+  assert.equal(r.after.auditLogs[0].id, 'LOG-MAU');
+  assert.equal(r.after.notifications[0].id, 'TB-MAU');
+
+  r = await send(patch('MAU-TAY-1', { framesCount: 5 }));
+  assert.deepEqual([r.reverted, r.get('MAU-TAY-1').framesCount], [undefined, 5]);
+
+  r = await send(drop('MAU-TAY-2'));
+  assert.equal(r.reverted, 1);
+  assert.deepEqual(r.get('MAU-TAY-2').completedFrameIndices, [0]);
+
+  r = await send((s) => ({ ...patch('SX1', { framesCount: 1 })(s), demands: [] }));
+  assert.deepEqual([r.reverted, r.get('SX1').framesCount, r.after.demands.length], [undefined, 6, 1]);
+
+  // Không tự đánh dấu đã chụp, không vượt 50 khung, không đụng mẫu từ file, không tạo phiếu sản xuất.
+  for (const bad of [mau('MAU-TAY-4', { status: 'DA_XONG' }), mau('MAU-TAY-4', { completedFrameIndices: [0] }), mau('MAU-TAY-4', { framesCount: 51 })]) {
+    r = await send(add(bad));
+    assert.deepEqual([r.reverted, r.get('MAU-TAY-4')], [1, undefined]);
+  }
+  r = await send(patch('MAU-TAY-1', { completedFrameIndices: [0] }));
+  assert.deepEqual([r.reverted, r.get('MAU-TAY-1').completedFrameIndices], [1, undefined]);
+  r = await send(drop('MAU-AUTO-1'));
+  assert.ok(r.get('MAU-AUTO-1'));
+  r = await send(add({ id: 'SX2', type: 'SAN_XUAT', status: 'DA_XEP', framesCount: 3 }));
+  assert.equal(r.get('SX2'), undefined);
+
+  r = await send(drop('MAU-TAY-1'));
+  assert.deepEqual([r.reverted, r.get('MAU-TAY-1')], [undefined, undefined]);
+});
+
 test('sao lưu mỗi ngày ra file riêng, có tài khoản, không kèm state_backups', async () => {
   const dir = path.join(tmpDir, 'backups');
   const files = await fs.readdir(dir);

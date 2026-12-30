@@ -267,7 +267,7 @@ export const ROLES: Record<UserRole, RoleMeta> = {
     shortLabel: 'Phòng Mẫu',
     userName: 'Phòng Mẫu',
     department: 'Phòng Mẫu',
-    permissionsSummary: 'Theo dõi tiến độ khung mẫu và báo yêu cầu đột xuất',
+    permissionsSummary: 'Nhập đề nghị mẫu và theo dõi khung mẫu đã chụp',
   },
   MANAGER: {
     id: 'MANAGER',

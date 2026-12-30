@@ -1,6 +1,7 @@
 import { getMachineTechnology } from '../data/seedData';
 import { formatKehoachSizeSummary, kehoachFrameColors, physicalFrameKey, sortSizesNaturally } from '../services/kehoachApi';
 import type { PrepRequest, ShiftType, WorkOrderType } from '../types/khungban';
+import { isManualSample } from './sampleRequests';
 
 interface ItemizedFrame {
   globalIndex: number;
@@ -220,7 +221,7 @@ export function requestColorFrames(r: PrepRequest): ColorFrames[] {
 }
 
 function isSharedCodeKhung(r: PrepRequest): boolean {
-  if (r.type === 'AD_HOC' || r.kehoachNoFrameCode) return false;
+  if (r.type === 'AD_HOC' || r.kehoachNoFrameCode || isManualSample(r)) return false;
   const gs = r.groupSize.trim();
   if (!gs || gs.toUpperCase() === 'KHÔNG CÓ MÃ KHUNG') return false;
   return r.id.startsWith('KCC-REQ:') || !/^GS\d/i.test(gs);
@@ -277,7 +278,7 @@ export function groupRequestsByStyle(items: PrepRequest[], includeShift = false)
       ? `${tech}::SIZE_FAMILY::${family.baseCode.toUpperCase()}`
       : useSharedFrame
         ? `${tech}::FRAME::${frameCodeKey}`
-        : `${tech}::${r.styleCode}`;
+        : `${tech}::${isManualSample(r) ? 'MAU::' : ''}${r.styleCode}`;
     const key = includeShift ? `${shift}::${baseKey}` : baseKey;
     const doneCount = r.status === 'DA_XONG' ? r.framesCount : (r.completedFrameIndices?.length ?? 0);
     const existing = map.get(key);
@@ -307,6 +308,9 @@ export function groupRequestsByStyle(items: PrepRequest[], includeShift = false)
       });
     } else {
       existing.requests.push(r);
+      // Nhóm chung mã khung tính lại theo bộ ở cuối hàm.
+      existing.totalFrames += r.framesCount;
+      existing.doneFrames += doneCount;
       if (!existing.styleCodes.includes(r.styleCode)) {
         existing.styleCodes.push(r.styleCode);
       }
