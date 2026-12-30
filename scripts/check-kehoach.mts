@@ -596,8 +596,8 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(by('999002')[0].result, 'NGOAI_KH');
   assert.equal(by('999002')[0].plan, null);
   assert.equal(planVsShotLabel(by('999002')[0]), 'Phát sinh · ngoài KH');
-  assert.equal(by('309514')[0].result, 'CHUP_THEM');
-  assert.equal(planVsShotLabel(by('309514')[0]), 'Phát sinh · chụp thêm');
+  assert.equal(by('309514')[0].result, 'HO_TRO');
+  assert.equal(by('309514')[0].plan, null);
   assert.equal(by('888888')[0].result, 'NGOAI_KH');
   assert.equal(by('888888')[0].shot?.frames, 0);
   assert.equal(by('777777').length, 0);
@@ -607,7 +607,8 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(by('455555')[0].shot?.technology, 'MTĐ');
   assert.equal(s.shotFrames, 6 + 5 + 4 + 2 + 3 + 1 + 0 + 6);
   assert.equal(s.notInPlanFrames, 3);
-  assert.equal(s.extraShotFrames, 1);
+  assert.equal(s.extraShotFrames, 0);
+  assert.equal(s.supportFrames, 1);
   assert.equal(s.extraFrames, 4);
   const inPlan = s.rows.filter((r) => ['DUNG', 'THIEU', 'DU', 'KHAC_CN'].includes(r.result)).reduce((sum, r) => sum + (r.shot?.frames ?? 0), 0);
   assert.equal(s.shotFrames - s.extraFrames, inPlan);
@@ -625,7 +626,7 @@ const item = (o: Record<string, unknown>) => ({
   const req = (styleCode: string, size: string, extra: Record<string, unknown> = {}) =>
     ({ id: `${styleCode}-${size}`, styleCode, machine: 'K3', groupSize: `${styleCode}_K_SIZE ${size}`, framesCount: 6, plannedDate: '2026-12-21', neededDate: '2026-12-21', status: 'DA_XEP', ...extra }) as any;
   const run = (rows: any[], reqs: any[], support = {}) => buildPlanVsShot(rows, reqs, '2026-12-21', '2026-12-27', [], '2026-12-21', support).rows;
-  const sizes = (text: string, tags: string[], extra = {}) => missingSizeLines(run([g({ ref: '810001', groupSize: text, ...extra })], tags.map((t) => req('810001', t)))[0].missing!).map((l) => `${l.label}: ${l.text}`);
+  const sizes = (text: string, tags: string[], extra = {}) => missingSizeLines(run([g({ ref: '810001', groupSize: text, ...extra })], tags.map((t) => req('810001', t)))[0].detail!).map((l) => `${l.label}: ${l.text}`);
   assert.deepEqual(sizes('S + L', ['S', 'M', 'L', 'XL', '2XL']), ['Đã chụp: S; L', 'Chưa chụp: M (6 khung); XL (6 khung); 2XL (6 khung)']);
   assert.deepEqual(sizes('RẬP / XL-2XL', ['S', 'XL', '2XL', 'L']), ['Đã chụp: XL; 2XL', 'Chưa chụp: S (6 khung); L (6 khung)']);
   assert.deepEqual(sizes('S-XL', ['S', 'M', 'XL']), ['Đã chụp: S; XL', 'Chưa rõ: M (6 khung)']);
@@ -634,7 +635,7 @@ const item = (o: Record<string, unknown>) => ({
   assert.deepEqual(sizes('2 BẢNG FIM 46', ['2', '46']), ['Chưa rõ size đã chụp: file Phòng Bảng không ghi size']);
   // Tích trong app cũng tính là đã chụp; size có ngày sau hôm nay không tính thiếu.
   const ticked = run([g({ ref: '810002', groupSize: 'SIZE M' })], [req('810002', 'S', { completedFrameIndices: [0, 1] }), req('810002', 'M'), req('810002', 'L', { plannedDate: '2026-12-23' })])[0];
-  assert.deepEqual(missingSizeLines(ticked.missing!).map((l) => l.text), ['M', 'S (2/6 khung)']);
+  assert.deepEqual(missingSizeLines(ticked.detail!).map((l) => l.text), ['M', 'S (2/6 khung)']);
 
   // Mã ghi kèm PO vẫn cùng hàng với mã kế hoạch.
   assert.deepEqual(run([g({ ref: 'VTS001 - PO02', groupSize: 'XL-2XL' })], [req('VTS001', 'XL'), req('VTS001', 'S')]).map((r) => r.result), ['THIEU']);
@@ -647,7 +648,14 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(tag([g({ ref: '820001', note: 'HỔ TRỢ' })], []), true);
   assert.equal(tag([g({ ref: '820001', groupSize: 'HỘ TRỢ RẬP' })], []), true);
   assert.equal(tag([g({ ref: '820001', note: 'CHÂN' })], []), false);
-  assert.equal(tag([], [req('820002', 'S', { type: 'AD_HOC' })]), true);
+  // Hỗ trợ chụp khung lẻ: hàng riêng, không trừ vào kế hoạch của mã.
+  const odd = run([g({ ref: '820002', note: 'HỖ TRỢ', groupSize: 'CHÂN', frames: '1' })], [req('820002', 'S')]);
+  assert.deepEqual(odd.map((r) => [r.result, r.plan?.frames ?? 0, r.shot?.frames ?? 0]).sort(), [['CHUA_CHUP', 6, 0], ['HO_TRO', 0, 1]]);
+  assert.equal(odd.find((r) => r.result === 'HO_TRO')!.detail!.lines[0].text, 'CHÂN');
+  const both = run([g({ ref: '820002', note: 'HỖ TRỢ', frames: '1' }), g({ ref: '820002', row: 3 })], [req('820002', 'S')]);
+  assert.deepEqual(both.map((r) => r.result).sort(), ['DUNG', 'HO_TRO']);
+  // Mã chỉ có phiếu báo in khẩn: chụp xong là hỗ trợ, không phải theo kế hoạch.
+  assert.deepEqual(run([g({ ref: '820002' })], [req('820002', 'S', { type: 'AD_HOC' })]).map((r) => r.result), ['HO_TRO']);
   const sr = { id: 's', styleCode: '820003', neededDate: '2026-12-22', items: [{ technology: 'K3' }], status: 'CHO' };
   assert.equal(tag([], [req('820003', 'S')], { requests: [sr] }), true);
   assert.equal(tag([g({ ref: '820003' })], [], { requests: [sr] }), true);

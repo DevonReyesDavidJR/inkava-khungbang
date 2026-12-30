@@ -5,7 +5,7 @@ import { lookupScreenRoomShotsBetween } from '../services/screenRoomPlan';
 import { useKhungBan } from '../store/useKhungBanStore';
 import type { ScreenRoomPlanRow } from '../types/khungban';
 import { exportPlanVsShotExcel } from '../utils/excelUtils';
-import { buildPlanVsShot, missingSizeLines, planVsShotLabel, planVsShotPercents, type PlanVsShotMissing, type PlanVsShotResult, type PlanVsShotRow } from '../utils/planVsShot';
+import { buildPlanVsShot, missingSizeLines, planVsShotLabel, planVsShotPercents, type PlanVsShotDetail, type PlanVsShotResult, type PlanVsShotRow } from '../utils/planVsShot';
 import { FeatureIcon } from './FeatureIcon';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
 
@@ -26,9 +26,10 @@ const PERIODS: { id: Period; label: string; prev?: string; now?: string; next?: 
 ];
 
 // Việc còn phải làm đứng trước, mã chưa cần chụp đứng cuối.
-const GROUPS: { id: Filter | 'REST'; label: string; results: PlanVsShotResult[] }[] = [
+const GROUPS: { id: Filter | 'SUPPORT' | 'REST'; label: string; results: PlanVsShotResult[] }[] = [
   { id: 'MISSING', label: 'Kế hoạch chưa chụp', results: ['CHUA_CHUP'] },
   { id: 'EXTRA', label: 'Phát sinh', results: ['NGOAI_KH', 'CHUP_THEM'] },
+  { id: 'SUPPORT', label: 'Hỗ trợ, chụp khung lẻ', results: ['HO_TRO'] },
   { id: 'OK', label: 'Theo kế hoạch', results: ['THIEU', 'DU', 'KHAC_CN', 'DUNG'] },
   { id: 'REST', label: 'Chưa tới ngày hoặc đã xong trước kỳ', results: ['CHUA_TOI_NGAY', 'XONG_TRUOC_KY'] },
 ];
@@ -44,15 +45,17 @@ const BADGE: Record<PlanVsShotResult, { chip: string; dot: string }> = {
   XONG_TRUOC_KY: { chip: 'bg-ink-paper text-ink-muted', dot: 'bg-ink-border' },
   NGOAI_KH: { chip: 'bg-amber-100 text-amber-900', dot: 'bg-amber-500' },
   CHUP_THEM: { chip: 'bg-ink-well text-ink-muted', dot: 'bg-gray-400' },
+  HO_TRO: { chip: 'bg-red-50 text-red-800', dot: 'bg-red-700' },
 };
 
-// Thanh tỷ lệ khung đã chụp, theo thứ tự: đúng → thiếu/dư → khác CN → ngoài KH → chụp thêm.
+// Thanh tỷ lệ khung đã chụp, theo thứ tự: đúng → thiếu/dư → khác CN → ngoài KH → chụp thêm → hỗ trợ.
 const SEGMENTS: { label: string; results: PlanVsShotResult[]; color: string }[] = [
   { label: 'Đúng', results: ['DUNG'], color: 'bg-emerald-600' },
   { label: 'Thiếu / dư', results: ['THIEU', 'DU'], color: 'bg-emerald-300' },
   { label: 'Đúng mã · khác công nghệ', results: ['KHAC_CN'], color: 'bg-emerald-200' },
   { label: 'Ngoài kế hoạch', results: ['NGOAI_KH'], color: 'bg-amber-500' },
   { label: 'Chụp thêm', results: ['CHUP_THEM'], color: 'bg-gray-400' },
+  { label: 'Hỗ trợ', results: ['HO_TRO'], color: 'bg-red-700' },
 ];
 
 function monthRange(day: string): [string, string] {
@@ -77,15 +80,15 @@ function Cell({ frames, days, note }: { frames: number; days: string[]; note?: s
 
 const SIZE_TONE = { done: 'text-emerald-800', missing: 'text-red-800', unclear: 'text-amber-900' };
 
-/** Mã thiếu khung: size nào đã chụp, size nào chưa, và từng dòng Phòng Bảng đã ghi. */
-function MissingDetail({ missing }: { missing: PlanVsShotMissing }) {
+/** Mã thiếu khung: size nào đã chụp, size nào chưa. Hàng hỗ trợ: chụp khung lẻ nào. Kèm từng dòng Phòng Bảng đã ghi. */
+function ShotDetail({ detail }: { detail: PlanVsShotDetail }) {
   return (
     <div className="mt-1.5 space-y-1 text-xs tabular-nums text-ink-charcoal">
-      {missingSizeLines(missing).map((l) => (
+      {missingSizeLines(detail).map((l) => (
         <p key={l.label} className="break-words"><span className={`font-semibold ${SIZE_TONE[l.tone]}`}>{l.label}:</span> {l.text}</p>
       ))}
       <ul className="space-y-0.5 text-ink-muted">
-        {missing.lines.map((l, i) => (
+        {detail.lines.map((l, i) => (
           <li key={i} className="break-words">{shortDays([l.day])}: {l.text}, {l.frames} khung</li>
         ))}
       </ul>
@@ -105,7 +108,7 @@ function Progress({ row }: { row: PlanVsShotRow }) {
         { n: missing, tone: 'border-[1.5px] border-dashed border-red-600 bg-red-50' },
         { n: Math.max(0, shot - plan), tone: 'bg-amber-500' },
       ]
-    : [{ n: total, tone: row.result === 'NGOAI_KH' ? 'bg-amber-500' : 'bg-gray-400' }];
+    : [{ n: total, tone: row.result === 'NGOAI_KH' ? 'bg-amber-500' : row.result === 'HO_TRO' ? 'bg-red-700' : 'bg-gray-400' }];
   return (
     <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-sm bg-ink-well" role="img" aria-label={`Chụp ${shot} trên ${row.plan ? plan : 'không có'} khung kế hoạch`}>
       {parts.map((p) => (p.n > 0 ? <div key={p.tone} className={`rounded-sm ${p.tone}`} style={{ width: `${(p.n / total) * 100}%` }} /> : null))}
@@ -194,7 +197,7 @@ export function PlanVsShotPanel() {
   const missingCodes = summary.rows.filter((r) => r.result === 'CHUA_CHUP').length;
   const shotCodes = summary.rows.filter((r) => r.shot).length;
   const needle = query.trim().toUpperCase();
-  const inFilter = (r: PlanVsShotRow) => filter === 'ALL' || (filter === 'SHOT' ? !!r.shot : GROUPS.find((g) => g.id === filter)!.results.includes(r.result));
+  const inFilter = (r: PlanVsShotRow) => filter === 'ALL' || (filter === 'SHOT' ? !!r.shot : filter === 'EXTRA' ? !r.plan : GROUPS.find((g) => g.id === filter)!.results.includes(r.result));
   const visible = summary.rows.filter(
     (r) => inFilter(r) && (!needle || (r.plan?.styleCode ?? '').toUpperCase().includes(needle) || (r.shot?.ref ?? '').toUpperCase().includes(needle))
   );
@@ -306,7 +309,7 @@ export function PlanVsShotPanel() {
       <div role="group" aria-label="Lọc theo kết quả" className="grid grid-cols-2 gap-px border-b border-ink-border bg-ink-border lg:grid-cols-4">
         <KpiFilter label="Đã chụp" value={summary.shotFrames} unit="khung" note={`${shotCodes} mã`} tone="text-ink-charcoal" active={filter === 'SHOT'} onClick={() => toggle('SHOT')} />
         <KpiFilter label="Theo kế hoạch" mark="bg-emerald-600" value={percents.inPlan} note={`${inPlanFrames} khung · ${inPlanCodes} mã`} tone="text-emerald-800" active={filter === 'OK'} onClick={() => toggle('OK')} />
-        <KpiFilter label="Phát sinh" mark="bg-amber-500" value={percents.extra} note={[`${summary.extraFrames} khung`, summary.notInPlanFrames && `ngoài KH ${summary.notInPlanFrames}`, summary.extraShotFrames && `chụp thêm ${summary.extraShotFrames}`].filter(Boolean).join(' · ')} tone="text-amber-800" active={filter === 'EXTRA'} onClick={() => toggle('EXTRA')} />
+        <KpiFilter label="Phát sinh" mark="bg-amber-500" value={percents.extra} note={[`${summary.extraFrames} khung`, summary.notInPlanFrames && `ngoài KH ${summary.notInPlanFrames}`, summary.extraShotFrames && `chụp thêm ${summary.extraShotFrames}`, summary.supportFrames && `hỗ trợ ${summary.supportFrames}`].filter(Boolean).join(' · ')} tone="text-amber-800" active={filter === 'EXTRA'} onClick={() => toggle('EXTRA')} />
         <KpiFilter label="Chưa chụp" mark="border-[1.5px] border-dashed border-red-600 bg-red-50" value={missingCodes} unit="mã" note="không tính vào %" tone="text-red-800" active={filter === 'MISSING'} onClick={() => toggle('MISSING')} />
       </div>
 
@@ -390,8 +393,8 @@ export function PlanVsShotPanel() {
                           {row.shot && row.plan && row.shot.ref !== row.plan.styleCode && <span className="block text-xs text-ink-muted">file: {row.shot.ref}</span>}
                         </th>
                         <td className="border-ink-well max-sm:order-2 sm:border-b sm:px-3 sm:py-2.5"><span className="block text-xs text-ink-muted sm:hidden" aria-hidden="true">Kế hoạch</span>{row.plan ? <Cell frames={row.plan.frames} days={row.plan.days} /> : <span className="text-ink-muted">—</span>}</td>
-                        <td className="border-ink-well max-sm:order-2 sm:border-b sm:px-3 sm:py-2.5"><span className="block text-xs text-ink-muted sm:hidden" aria-hidden="true">Đã chụp</span>{row.shot ? <Cell frames={row.shot.frames} days={row.shot.days} note={row.shot.note} /> : <span className="text-ink-muted">—</span>}</td>
-                        <td className="border-ink-well max-sm:order-3 max-sm:col-span-2 sm:border-b sm:px-3 sm:py-2.5"><Progress row={row} />{row.missing && <MissingDetail missing={row.missing} />}</td>
+                        <td className="border-ink-well max-sm:order-2 sm:border-b sm:px-3 sm:py-2.5"><span className="block text-xs text-ink-muted sm:hidden" aria-hidden="true">Đã chụp</span>{row.shot ? <Cell frames={row.shot.frames} days={row.shot.days} note={row.result === 'HO_TRO' ? undefined : row.shot.note} /> : <span className="text-ink-muted">—</span>}</td>
+                        <td className="border-ink-well max-sm:order-3 max-sm:col-span-2 sm:border-b sm:px-3 sm:py-2.5"><Progress row={row} />{row.detail && <ShotDetail detail={row.detail} />}</td>
                         <td className="border-ink-well max-sm:order-1 max-sm:text-right sm:border-b sm:px-3 sm:py-2.5">
                           <span className={`inline-flex items-center gap-1.5 rounded-md px-2 text-left sm:whitespace-nowrap py-0.5 text-xs font-medium ${BADGE[row.result].chip}`}>
                             <span className={`size-1.5 shrink-0 rounded-full ${BADGE[row.result].dot}`} aria-hidden="true" />

@@ -725,8 +725,8 @@ export async function exportPlanVsShotExcel(summary: PlanVsShotSummary, from: st
     'Ngày chụp': row.shot?.days.join(', ') ?? '',
     'Kết quả': planVsShotLabel(row),
     'Hỗ trợ': row.support ? 'Hỗ trợ' : '',
-    'Size đã chụp / còn thiếu': sanitizeExcelCell(row.missing ? missingSizeLines(row.missing).map((l) => `${l.label}: ${l.text}`).join('. ') : ''),
-    'Dòng đã chụp': sanitizeExcelCell(row.missing?.lines.map((l) => `${l.day}: ${l.text}, ${l.frames} khung`).join('; ') ?? ''),
+    'Size đã chụp / còn thiếu': sanitizeExcelCell(row.detail ? missingSizeLines(row.detail).map((l) => `${l.label}: ${l.text}`).join('. ') : ''),
+    'Dòng đã chụp': sanitizeExcelCell(row.detail?.lines.map((l) => `${l.day}: ${l.text}, ${l.frames} khung`).join('; ') ?? ''),
     'Ghi chú': sanitizeExcelCell(row.shot?.note ?? ''),
   })));
   sheet['!cols'] = [18, 12, 10, 24, 18, 13, 24, 22, 10, 40, 50, 30].map((wch) => ({ wch }));
