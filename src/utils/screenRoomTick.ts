@@ -1,11 +1,18 @@
 import { addIsoDays, formatVnDateFull, getMachineTechnology, getWeekMonday, TODAY } from '../data/seedData';
 import { kehoachFrameColors, mapKhungCanChupToPrepRequests, mergeKehoachRequestProgress, type KhungCanChupResponse, type PlannedFrame } from '../services/kehoachApi';
 import type { ExtraShotConfirm, PrepRequest, ScreenRoomPlanRow } from '../types/khungban';
+import { stampIsoDate } from './demandScope';
 import { frameCodeSize } from './scheduleGrouping';
 import { colorKey, colorShotFromPlan, foldText, isSupportShot, namesSize, refKey, sameCustomer, sameTech, screenRowsForRef, skipsMiddleSize } from './screenRoomStatus';
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const framesOf = (list: { frames: string }[]) => list.reduce((sum, row) => sum + (Number.parseInt(row.frames, 10) || 0), 0);
+
+/** Giờ xong là ngày chụp ghi trong file (dòng xanh muộn nhất, không sau lúc đối chiếu), không phải lúc app đọc file. */
+const shotStamp = (dates: string[], stamp: string) => {
+  const last = dates.filter((date) => ISO.test(date) && date <= (stampIsoDate(stamp) || TODAY)).sort().pop();
+  return last ? formatVnDateFull(last) : stamp;
+};
 
 /** Ghi hoặc bỏ lý do chưa tự tích; không đổi gì thì trả đúng phiếu cũ. */
 export const withTickNote = (req: PrepRequest, screenTickNote?: string): PrepRequest =>
@@ -22,7 +29,8 @@ export function tickRequestByScreenColors(
   req: PrepRequest,
   rowsByRef: Map<string, ScreenRoomPlanRow[]>,
   cutoffIso: string,
-  stamp: string
+  stamp: string,
+  recentFrom?: string
 ): { req: PrepRequest; changed: boolean; greenColors: string[] } | null {
   if (req.screenTickManual) return { req, changed: false, greenColors: [] };
   if (req.selectedLayers.length !== req.framesCount) return null;
@@ -31,6 +39,7 @@ export function tickRequestByScreenColors(
   const refRows = (screenRowsForRef(rowsByRef, req.styleCode, req.customer.split(' · ')[0]) ?? []).filter((row) => !isSupportShot(row));
   const colorCount = new Set(frameColors.flatMap((list) => list ?? [])).size;
   let note: string | undefined;
+  const shotDates: string[] = [];
   const greenByColor = new Map<string, boolean>();
   const isGreen = (color: string) => {
     if (!greenByColor.has(color)) {
@@ -39,7 +48,7 @@ export function tickRequestByScreenColors(
       const lower = windowStart > cutoffIso ? windowStart : cutoffIso;
       // Dòng chưa có ngày (chưa chụp) vẫn xét để biết màu còn thiếu; dòng có ngày chỉ lấy trong khoảng gần.
       const recent = refRows.filter((row) => (ISO.test(row.date) ? row.date >= lower : !row.shotCompleted));
-      const shot = colorShotFromPlan(recent, req.machine, color, req.nhomSize ?? []);
+      const shot = colorShotFromPlan(recent, req.machine, color, req.nhomSize ?? [], recentFrom);
       const need = shot.general ? req.framesCount : frameColors.filter((list) => list?.includes(color)).length;
       const enough = framesOf(shot.rows) >= need;
       if (shot.status === 'done' && !enough) {
@@ -47,6 +56,7 @@ export function tickRequestByScreenColors(
           ? `Phòng Bảng đã tô xanh ${framesOf(shot.rows)} khung${colorCount > 1 ? ', không ghi màu' : ''}; kế hoạch cần ${need} khung${colorCount > 1 ? ` cho ${colorCount} màu` : ''}`
           : `Phòng Bảng đã tô xanh màu ${color} ${framesOf(shot.rows)} khung; kế hoạch cần ${need} khung`;
       }
+      if (shot.status === 'done' && enough) shotDates.push(...shot.rows.map((row) => row.shotDate));
       greenByColor.set(color, shot.status === 'done' && enough);
     }
     return greenByColor.get(color)!;
@@ -69,7 +79,7 @@ export function tickRequestByScreenColors(
         completedFrameIndices: indices,
         partialNote: undefined,
         screenTickNote: undefined,
-        completedAt: stamp,
+        completedAt: shotStamp(shotDates, stamp),
         completedBy: `Phòng Bảng (tô xanh màu ${greenColors.join(', ')} trong file)`,
       },
     };
@@ -158,7 +168,7 @@ export function tickRequestBySize(
   if (done.size === before) return withNote(note);
   const completedFrameIndices = [...done].sort((a, b) => a - b);
   if (!note) {
-    return { changed: true, req: { ...req, status: 'DA_XONG', completedFrameIndices, partialNote: undefined, screenTickNote: undefined, completedAt: stamp, completedBy: `Phòng Bảng (tô xanh size ${tag} trong file)` } };
+    return { changed: true, req: { ...req, status: 'DA_XONG', completedFrameIndices, partialNote: undefined, screenTickNote: undefined, completedAt: shotStamp(mine.map((row) => row.date), stamp), completedBy: `Phòng Bảng (tô xanh size ${tag} trong file)` } };
   }
   return { changed: true, req: { ...req, completedFrameIndices, partialNote: `Đã chụp theo file Phòng Bảng: size ${tag}, màu ${[...shotColors].join(', ')}`, partialUpdatedAt: stamp, screenTickNote: note } };
 }
@@ -235,12 +245,12 @@ export interface ShotNotInPlanLine {
   team?: string;
 }
 
-export type ShotNotInPlanKind = 'NOT_IN_PLAN' | 'EXTRA';
+export type ShotNotInPlanKind = ExtraShotConfirm['kind'];
 
 export interface ShotNotInPlan {
   /** Khóa ngày + mã + công nghệ, dùng cho xác nhận đã chụp. */
   id: string;
-  /** NOT_IN_PLAN: không có trên kế hoạch tuần; EXTRA: có lịch in nhưng API đã báo đủ khung (chụp thêm / hỗ trợ / chụp lại). */
+  /** NOT_IN_PLAN: không có trên kế hoạch tuần; EXTRA: có lịch in nhưng API đã báo đủ khung (chụp thêm / chụp lại); SUPPORT: dòng hỗ trợ, tức báo in khẩn. */
   kind: ShotNotInPlanKind;
   ref: string;
   customer: string;
@@ -256,13 +266,15 @@ export interface ShotNotInPlan {
 /**
  * Dòng tô xanh trong file Phòng Bảng chụp đúng ngày `day` mà không có phiếu (chưa hủy) nào trong tuần chứa ngày đó.
  * Mã có trên lịch API tuần đó nhưng không có phiếu (API đã báo đủ khung) là "chụp thêm"; còn lại là ngoài kế hoạch.
+ * `splitSupport`: dòng hỗ trợ là báo in khẩn, tách mục riêng và hiện cả khi mã có trong kế hoạch, trừ khi phiếu khẩn trên app đã xong ngày đó.
  * Gộp theo mã + công nghệ, giữ từng dòng (màu, nhóm size, số khung, ghi chú).
  */
 export function shotsNotInPlan(
   rows: ScreenRoomPlanRow[],
   requests: PrepRequest[],
   day: string,
-  schedule: { ref: string; day: string }[] = []
+  schedule: { ref: string; day: string }[] = [],
+  splitSupport = false
 ): ShotNotInPlan[] {
   const weekStart = getWeekMonday(day);
   const withRequest = requests.filter((r) => !r.orderCancelled && ((r.plannedDate ?? '') >= weekStart || (r.neededDate ?? '') >= weekStart));
@@ -270,9 +282,12 @@ export function shotsNotInPlan(
   const groups = new Map<string, ShotNotInPlan>();
   for (const entry of getShotEntries(rows.filter((row) => row.date === day), day, true)) {
     const { row } = entry;
-    if (withRequest.some((r) => tokensMatchStyle(entry.tokens, r.styleCode))) continue;
-    const kind: ShotNotInPlanKind = scheduled.some((a) => tokensMatchStyle(entry.tokens, a.ref)) ? 'EXTRA' : 'NOT_IN_PLAN';
-    const id = `${row.date}|${refKey(row.ref)}|${refKey(row.technology)}`;
+    const support = splitSupport && isSupportShot(row);
+    if (support
+      ? requests.some((r) => r.type === 'AD_HOC' && r.status === 'DA_XONG' && stampIsoDate(r.completedAt ?? '') === day && sameTech(row.technology, r.machine) && tokensMatchStyle(entry.tokens, r.styleCode))
+      : withRequest.some((r) => tokensMatchStyle(entry.tokens, r.styleCode))) continue;
+    const kind: ShotNotInPlanKind = support ? 'SUPPORT' : scheduled.some((a) => tokensMatchStyle(entry.tokens, a.ref)) ? 'EXTRA' : 'NOT_IN_PLAN';
+    const id = `${row.date}|${refKey(row.ref)}|${refKey(row.technology)}${support ? '|hotro' : ''}`;
     const group = groups.get(id) ?? {
       id, kind, ref: row.ref.trim(), customer: row.customer, technology: row.technology, season: row.season, po: row.po, date: row.date, frames: 0, lines: [],
     };
@@ -325,8 +340,7 @@ export function completeRequestByShot(req: PrepRequest, entries: ShotEntry[], cu
   const lower = ISO.test(req.neededDate) ? addIsoDays(req.neededDate, -30) : cutoffIso;
   const matches = shotEntriesFor(entries, req.styleCode, req.customer ?? '', lower)
     .filter((entry) => !entry.tech || entry.tech === 'Chưa gán máy' || tech === 'Chưa gán máy' || entry.tech === tech);
-  const match = matches[0];
-  if (!match) return null;
+  if (!matches.length) return null;
   if (shotEntryFrames(matches) < req.framesCount) {
     return withTickNote(req, `Phòng Bảng đã tô xanh ${shotEntryFrames(matches)} khung; kế hoạch cần ${req.framesCount} khung`);
   }
@@ -336,9 +350,58 @@ export function completeRequestByShot(req: PrepRequest, entries: ShotEntry[], cu
     completedFrameIndices: Array.from({ length: req.framesCount }, (_, i) => i),
     partialNote: undefined,
     screenTickNote: undefined,
-    completedAt: match.date && match.date <= TODAY ? formatVnDateFull(match.date) : stamp,
+    completedAt: shotStamp(matches.map((entry) => entry.date), stamp),
     completedBy: 'Phòng Bảng (Tích xanh NANG-LUC-CHUP-BANG)',
   };
+}
+
+const REVIEW_DAYS = 30;
+/** Người xác nhận là bước tự đọc file, không phải người bấm. */
+export const isFileConfirmer = (by?: string) => /^Phòng Bảng \(t[ôí](?: xanh|ch xanh)/i.test(by ?? '');
+const isShared = (by = '') => /dùng chung bộ khung/i.test(by);
+const FILE_PARTIAL = 'Đã chụp theo file Phòng Bảng:';
+
+/** Phiếu do file tự đóng (hoặc tự tích một phần) trong 30 ngày, chưa ai sửa tay: phải soát lại với file mới. */
+export function needsFileReview(r: PrepRequest): boolean {
+  if (r.orderCancelled || r.screenTickManual || isDamagedOrReplacementRequest(r)) return false;
+  if (r.status !== 'DA_XONG') return Boolean(r.partialNote?.startsWith(FILE_PARTIAL)) && !r.partialUpdatedBy;
+  return isFileConfirmer(r.completedBy) && !isShared(r.completedBy) && stampIsoDate(r.completedAt ?? '') >= addIsoDays(TODAY, -REVIEW_DAYS);
+}
+
+export const reopenFileShot = (r: PrepRequest): PrepRequest => ({
+  ...r, status: r.plannedDate ? 'DA_XEP' : 'CHO_XEP', completedFrameIndices: [], completedAt: undefined, completedBy: undefined,
+  mergedFrameCodes: undefined, sharedColors: undefined, partialNote: undefined, partialUpdatedAt: undefined,
+});
+
+/**
+ * Bỏ xác nhận tự động khi file không còn đủ dòng xanh làm căn cứ; đủ thì chỉ sửa giờ xong về ngày chụp ghi trong file.
+ * Chạy lại đúng luật đã đóng phiếu, chỉ trên dòng xanh và nới khoảng ngày, để phiếu đúng không bị mở vì lịch đổi hay file có thêm dòng mới.
+ * File không có dòng nào cũ tới khoảng cần xét (vd. file năm mới) thì không kết luận.
+ */
+export function reviewFileShots(requests: PrepRequest[], rows: ScreenRoomPlanRow[], cutoffIso: string): PrepRequest[] {
+  const entries = getShotEntries(rows, cutoffIso);
+  const oldest = rows.reduce((min, row) => (ISO.test(row.date) && row.date < min ? row.date : min), '9999');
+  const greenByRef = new Map<string, ScreenRoomPlanRow[]>();
+  for (const { row } of entries) greenByRef.set(refKey(row.ref), [...(greenByRef.get(refKey(row.ref)) ?? []), row]);
+  return requests.map((r) => {
+    if (!needsFileReview(r)) return r;
+    const at = r.completedAt ?? r.partialUpdatedAt ?? '';
+    const neededDate = [r.neededDate, stampIsoDate(at)].filter((d) => ISO.test(d)).sort()[0] ?? TODAY;
+    if (oldest > addIsoDays(neededDate, -REVIEW_DAYS)) return r;
+    const blank = { ...reopenFileShot(r), neededDate, kehoachColorDays: undefined };
+    const bySize = /size/.test(r.completedBy ?? r.partialNote ?? '');
+    const byRule = bySize ? tickRequestBySize(blank, [frameCodeSize(r.groupSize)], greenByRef, cutoffIso, at)
+      : /màu/.test(r.completedBy ?? r.partialNote ?? '') ? tickRequestByScreenColors(blank, greenByRef, cutoffIso, at, '') : null;
+    const checked = byRule?.req ?? completeRequestByShot(blank, entries, cutoffIso, at) ?? blank;
+    if (r.status === 'DA_XONG') {
+      if (checked.status !== 'DA_XONG') return reopenFileShot(r);
+      return checked.completedAt === r.completedAt ? r : { ...r, completedAt: checked.completedAt };
+    }
+    const proven = new Set(checked.completedFrameIndices ?? []);
+    const kept = (r.completedFrameIndices ?? []).filter((i) => proven.has(i));
+    return kept.length === (r.completedFrameIndices?.length ?? 0) ? r
+      : { ...r, completedFrameIndices: kept, ...(kept.length ? {} : { partialNote: undefined, partialUpdatedAt: undefined }) };
+  });
 }
 
 /**

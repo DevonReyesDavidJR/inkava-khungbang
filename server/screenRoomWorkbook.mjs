@@ -1,5 +1,5 @@
 // Bộ đọc workbook Phòng Bảng dùng chung cho server và trình duyệt.
-// Quy ước: ô Mã hàng hoặc Ngày chụp tô xanh lá = đã chụp; mọi màu khác = chưa chụp.
+// Quy ước: ô Mã hàng hoặc Ngày chụp tô xanh đậm = đã chụp; mọi màu khác, kể cả xanh nhạt = chưa chụp.
 export const SCREEN_ROOM_SHEET = 'NANG-LUC-CHUP-BANG';
 export const SCREEN_ROOM_SHOT_MIN_DATE = '2026-04-01';
 export const MAX_SCREEN_ROOM_ROWS = 15000;
@@ -63,17 +63,13 @@ function parseDayPair(val, near) {
   return [year - 1, year, year + 1].map((y) => parseFlexibleDate(`${m[1]}/${m[2]}/${y}`)).filter(Boolean).sort((a, b) => gap(a) - gap(b))[0] ?? '';
 }
 
+// Chỉ xanh đậm chuẩn của Excel là đã chụp. Xanh nhạt (92D050, A9D18E) là màu phân ngày của lịch, chưa chụp.
+const SHOT_GREEN = '00B050';
+
 function isGreenFillCell(cell) {
   const style = cell?.s;
   if (!style || style.patternType === 'none') return false;
-  const raw = String(style.fgColor?.rgb ?? style.bgColor?.rgb ?? '').replace(/^#/, '').trim();
-  const hex = raw.length === 8 ? raw.slice(2) : raw;
-  if (!/^[0-9a-fA-F]{6}$/.test(hex)) return false;
-  const r = parseInt(hex.slice(0, 2), 16);
-  const g = parseInt(hex.slice(2, 4), 16);
-  const b = parseInt(hex.slice(4, 6), 16);
-  // Excel green highlights (e.g. #00B050, #92D050, #C6EFCE, #00FF00)
-  return g >= 120 && g > r + 30 && g > b + 20;
+  return String(style.fgColor?.rgb ?? style.bgColor?.rgb ?? '').replace(/^#/, '').trim().slice(-6).toUpperCase() === SHOT_GREEN;
 }
 
 export function parseScreenRoomWorkbookData(XLSX, data, type = 'array') {

@@ -358,7 +358,7 @@ export interface ExtraShotConfirm {
   ref: string;
   technology: string;
   frames: number;
-  kind: 'NOT_IN_PLAN' | 'EXTRA';
+  kind: 'NOT_IN_PLAN' | 'EXTRA' | 'SUPPORT';
   confirmedAt: string;
   confirmedBy: string;
 }

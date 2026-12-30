@@ -3,7 +3,7 @@ import type { OffPlanNote, PrepRequest, ScreenRoomPlanRow, SupportRequest } from
 import { sortSizesNaturally } from '../services/kehoachApi';
 import { colorTwins, requestColorFrames, requestSizeTag, twinSavings } from './scheduleGrouping';
 import { foldText, isSupportShot, namesSize, refKey, sameTech, skipsMiddleSize } from './screenRoomStatus';
-import { getShotEntries, isShotForNextWeek, normalizeStyleKey, shotsNotInPlan, tokensMatchStyle, type NextWeekPlan } from './screenRoomTick';
+import { getShotEntries, isShotForNextWeek, normalizeStyleKey, shotsNotInPlan, tokensMatchStyle, type NextWeekPlan, type ShotNotInPlanKind } from './screenRoomTick';
 
 export type PlanVsShotResult = 'DUNG' | 'THIEU' | 'DU' | 'KHAC_CN' | 'CHUA_CHUP' | 'CHUA_TOI_NGAY' | 'XONG_TRUOC_KY' | 'NGOAI_KH' | 'CHUP_THEM' | 'HO_TRO' | 'TUAN_SAU' | 'CHUA_RO';
 
@@ -169,7 +169,7 @@ export function buildPlanVsShot(
     requests = requests.filter((r) => r.type !== 'MAU');
   }
   const days = daysBetween(from, to);
-  const extraKind = new Map<string, 'NOT_IN_PLAN' | 'EXTRA'>();
+  const extraKind = new Map<string, ShotNotInPlanKind>();
   for (const day of days) for (const item of shotsNotInPlan(rows, requests, day, schedule)) extraKind.set(item.id, item.kind);
 
   const askedSupport = (support.requests ?? []).filter((sr) => sr.status !== 'RUT');
