@@ -13,7 +13,7 @@ export function SupportTag({ request }: { request: SupportRequest }) {
   const waiting = request.status === 'CHO';
   return (
     <span className={`inline-flex rounded-md px-1.5 py-0.5 text-xs font-semibold whitespace-nowrap ${waiting ? 'ink-support-blink bg-red-700 text-white' : 'bg-red-50 text-red-800 ring-1 ring-inset ring-red-200'}`}>
-      {waiting ? 'Cần hỗ trợ' : request.status === 'NHAN' ? `Hỗ trợ, xong lúc ${supportWhen(request.readyDate!, request.readyTime!, TODAY)}` : 'Không kịp'}
+      {waiting ? 'Cần hỗ trợ' : `Hỗ trợ, xong lúc ${supportWhen(request.readyDate!, request.readyTime!, TODAY)}`}
     </span>
   );
 }
@@ -29,7 +29,6 @@ export function NotInPlanNote({ children }: { children: ReactNode }) {
 }
 
 const field = 'block text-xs font-medium text-ink-charcoal';
-type FormKind = 'NHAN' | 'KHONG_KIP' | 'GUI_LAI';
 
 /** Đề nghị chụp hỗ trợ đang mở, luôn ở đầu trang kế hoạch dù đang xem ngày nào. */
 export function SupportRequestPanel({ canAnswer, canSend, onConfirm }: {
@@ -37,35 +36,27 @@ export function SupportRequestPanel({ canAnswer, canSend, onConfirm }: {
   canSend: boolean;
   onConfirm: (group: StyleRequestGroup) => void;
 }) {
-  const { supportRequests, requests, answerSupportRequest, changeSupportRequest } = useKhungBan();
-  const [form, setForm] = useState<{ id: string; kind: FormKind } | null>(null);
+  const { supportRequests, requests, answerSupportRequest, withdrawSupportRequest } = useKhungBan();
+  const [form, setForm] = useState<string | null>(null);
   const [date, setDate] = useState(TODAY);
   const [time, setTime] = useState('');
-  const [reason, setReason] = useState('');
   const [problem, setProblem] = useState('');
 
   const list = (supportRequests ?? [])
-    .filter((sr) => isOpenSupport(sr) || (sr.status === 'KHONG_KIP' && canSend))
-    .sort((a, b) => ['CHO', 'NHAN', 'KHONG_KIP'].indexOf(a.status) - ['CHO', 'NHAN', 'KHONG_KIP'].indexOf(b.status) || `${a.neededDate}${a.neededTime}`.localeCompare(`${b.neededDate}${b.neededTime}`));
+    .filter(isOpenSupport)
+    .sort((a, b) => Number(a.status === 'NHAN') - Number(b.status === 'NHAN') || `${a.neededDate}${a.neededTime}`.localeCompare(`${b.neededDate}${b.neededTime}`));
   if (list.length === 0) return null;
 
-  const openForm = (sr: SupportRequest, kind: FormKind) => {
-    setForm({ id: sr.id, kind });
-    setDate(kind === 'NHAN' && sr.neededDate > TODAY ? sr.neededDate : TODAY);
-    setTime(kind === 'NHAN' ? sr.neededTime : '');
-    setReason('');
+  const openForm = (sr: SupportRequest) => {
+    setForm(sr.id);
+    setDate(sr.neededDate > TODAY ? sr.neededDate : TODAY);
+    setTime(sr.neededTime);
     setProblem('');
   };
   const submit = (sr: SupportRequest) => {
-    if (form?.kind === 'KHONG_KIP') {
-      if (!reason.trim()) return setProblem('Ghi lý do không kịp.');
-      answerSupportRequest(sr.id, { cannot: reason });
-    } else {
-      if (!date || !time) return setProblem('Chọn ngày và giờ.');
-      if (`${date}T${time}` <= getVietnamNow()) return setProblem('Giờ này đã qua, chọn giờ khác.');
-      if (form?.kind === 'NHAN') answerSupportRequest(sr.id, { readyDate: date, readyTime: time });
-      else changeSupportRequest(sr.id, { neededDate: date, neededTime: time });
-    }
+    if (!date || !time) return setProblem('Chọn ngày và giờ.');
+    if (`${date}T${time}` <= getVietnamNow()) return setProblem('Giờ này đã qua, chọn giờ khác.');
+    answerSupportRequest(sr.id, { readyDate: date, readyTime: time });
     setForm(null);
   };
 
@@ -79,7 +70,7 @@ export function SupportRequestPanel({ canAnswer, canSend, onConfirm }: {
           const ids = new Set((sr.links ?? []).map((l) => l.requestId));
           const groups = sr.status === 'NHAN' ? groupRequestsByStyle(requests.filter((r) => ids.has(r.id) && r.status !== 'DA_XONG' && !r.orderCancelled), false) : [];
           const colors = [...new Set(sr.items.map((i) => i.color).filter(Boolean))];
-          const formOpen = form?.id === sr.id;
+          const formOpen = form === sr.id;
           const notInPlan = sr.status === 'CHO' ? setsNotInPlan(sr, requests) : [];
           return (
             <li key={sr.id} className="space-y-2 px-3.5 py-3">
@@ -107,39 +98,29 @@ export function SupportRequestPanel({ canAnswer, canSend, onConfirm }: {
                   {notInPlan.length > 0 && <NotInPlanNote>Kiểm tra {notInPlan.map((i) => `${i.technology}, ${i.frameCode || i.print}`).join('; ')} trước khi nhận.</NotInPlanNote>}
                   <p className="break-words text-xs text-ink-charcoal">{sr.reason}{sr.note && `: ${sr.note}`}</p>
                   <p className="break-words text-xs text-ink-muted">{sr.requestedBy} gửi lúc {sr.requestedAt}</p>
-                  {sr.answeredBy && <p className="break-words text-xs text-ink-muted">{sr.answeredBy} {sr.status === 'NHAN' ? 'nhận' : 'báo không kịp'} lúc {sr.answeredAt}{sr.answerNote && <>: <strong className="font-medium text-red-800">{sr.answerNote}</strong></>}</p>}
+                  {sr.answeredBy && <p className="break-words text-xs text-ink-muted">{sr.answeredBy} nhận lúc {sr.answeredAt}</p>}
                 </div>
                 {!formOpen && (
                   <div className="flex flex-wrap gap-2">
-                    {canAnswer && sr.status === 'CHO' && <button type="button" onClick={() => openForm(sr, 'NHAN')} className={dialogBtn.primary}>Nhận</button>}
+                    {canAnswer && sr.status === 'CHO' && <button type="button" onClick={() => openForm(sr)} className={dialogBtn.primary}>Nhận</button>}
                     {canAnswer && groups.map((g) => (
                       <button key={g.key} type="button" onClick={() => onConfirm(g)} className={dialogBtn.primary}>
                         <ListChecks size={16} weight="bold" aria-hidden="true" /> Kiểm &amp; duyệt{groups.length > 1 && ` ${g.machineTech}`}
                       </button>
                     ))}
-                    {canAnswer && isOpenSupport(sr) && <button type="button" onClick={() => openForm(sr, 'KHONG_KIP')} className={dialogBtn.secondary}>Không kịp</button>}
-                    {canSend && sr.status === 'KHONG_KIP' && <button type="button" onClick={() => openForm(sr, 'GUI_LAI')} className={dialogBtn.primary}>Gửi lại</button>}
-                    {canSend && (sr.status === 'CHO' || sr.status === 'KHONG_KIP') && <button type="button" onClick={() => changeSupportRequest(sr.id, 'RUT')} className={dialogBtn.secondary}>{sr.status === 'CHO' ? 'Rút lại' : 'Bỏ'}</button>}
+                    {canSend && sr.status === 'CHO' && <button type="button" onClick={() => withdrawSupportRequest(sr.id)} className={dialogBtn.secondary}>Rút lại</button>}
                   </div>
                 )}
               </div>
               {formOpen && (
                 <form noValidate onSubmit={(e) => { e.preventDefault(); submit(sr); }} className="flex flex-wrap items-end gap-2 rounded-lg bg-ink-well p-3">
-                  {form.kind === 'KHONG_KIP' ? (
-                    <label className={`${field} min-w-0 flex-1 basis-60`}>Lý do không kịp
-                      <input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} className={`${dialogInput} mt-1`} />
-                    </label>
-                  ) : (
-                    <>
-                      <label className={field}>{form.kind === 'NHAN' ? 'Dự kiến xong ngày' : 'Cần ngày'}
-                        <input type="date" min={TODAY} value={date} onChange={(e) => setDate(e.target.value)} className={`${dialogInput} mt-1`} />
-                      </label>
-                      <label className={field}>Lúc
-                        <input autoFocus type="time" value={time} onChange={(e) => setTime(e.target.value)} className={`${dialogInput} mt-1`} />
-                      </label>
-                    </>
-                  )}
-                  <button type="submit" className={dialogBtn.primary}>{form.kind === 'NHAN' ? 'Nhận chụp' : form.kind === 'KHONG_KIP' ? 'Báo không kịp' : 'Gửi lại đề nghị'}</button>
+                  <label className={field}>Dự kiến xong ngày
+                    <input type="date" min={TODAY} value={date} onChange={(e) => setDate(e.target.value)} className={`${dialogInput} mt-1`} />
+                  </label>
+                  <label className={field}>Lúc
+                    <input autoFocus type="time" value={time} onChange={(e) => setTime(e.target.value)} className={`${dialogInput} mt-1`} />
+                  </label>
+                  <button type="submit" className={dialogBtn.primary}>Nhận chụp</button>
                   <button type="button" onClick={() => setForm(null)} className={dialogBtn.secondary}>Hủy</button>
                   {problem && <p role="alert" className="basis-full text-sm font-medium text-red-800">{problem}</p>}
                 </form>

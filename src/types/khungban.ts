@@ -290,7 +290,7 @@ export interface SupportItem {
 }
 
 /** CHO: Phòng Bảng chưa trả lời. */
-export type SupportStatus = 'CHO' | 'NHAN' | 'KHONG_KIP' | 'RUT' | 'XONG';
+export type SupportStatus = 'CHO' | 'NHAN' | 'RUT' | 'XONG';
 
 export interface SupportRequest {
   id: string;
@@ -308,11 +308,10 @@ export interface SupportRequest {
   requestedAt: string;
   answeredBy?: string;
   answeredAt?: string;
-  answerNote?: string;    // lý do không kịp
   readyDate?: string;     // dự kiến xong
   readyTime?: string;
-  /** Phiếu chụp của đề nghị đã nhận. Không có keys: tính theo cả phiếu. created: phiếu do đề nghị tạo ra. */
-  links?: { requestId: string; keys?: string[]; created?: boolean }[];
+  /** Phiếu chụp của đề nghị đã nhận. Không có keys: tính theo cả phiếu. */
+  links?: { requestId: string; keys?: string[] }[];
 }
 
 type NotificationSeverity = 'INFO' | 'WARNING' | 'CRITICAL' | 'SUCCESS';
