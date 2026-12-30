@@ -2,7 +2,7 @@ import { addIsoDays, formatVnDateFull, getMachineTechnologies, getMachineTechnol
 import type { OffPlanNote, PrepRequest, ScreenRoomPlanRow, SupportRequest } from '../types/khungban';
 import { sortSizesNaturally } from '../services/kehoachApi';
 import { colorTwins, requestColorFrames, requestSizeTag, twinSavings } from './scheduleGrouping';
-import { refKey } from './screenRoomStatus';
+import { refKey, sameTech } from './screenRoomStatus';
 import { getShotEntries, normalizeStyleKey, shotsNotInPlan, tokensMatchStyle } from './screenRoomTick';
 
 export type PlanVsShotResult = 'DUNG' | 'THIEU' | 'DU' | 'KHAC_CN' | 'CHUA_CHUP' | 'CHUA_TOI_NGAY' | 'XONG_TRUOC_KY' | 'NGOAI_KH' | 'CHUP_THEM' | 'HO_TRO';
@@ -72,6 +72,23 @@ const skipsMiddleSize = (text: string, tags: string[]) => [...foldText(text).mat
   const order = sortSizesNaturally([...new Set([...tags, a, b])]);
   return Math.abs(order.indexOf(a) - order.indexOf(b)) > 1;
 });
+
+export interface ScreenShotsBySize {
+  total: number;
+  /** noColor: có dòng không ghi màu, nên không biết là khung của màu nào. */
+  sizes: Map<string, { frames: number; days: string[]; noColor: boolean }>;
+}
+
+/** Khung Phòng Bảng đã tô xanh của một mã (đã lọc theo mã) chia theo size. Bỏ dòng hỗ trợ và dòng trước `since` (đợt chụp cũ). */
+export function screenShotsBySize(rows: ScreenRoomPlanRow[], technology: string, sizes: string[], since: string): ScreenShotsBySize {
+  const shots = rows.filter((row) => row.shotCompleted && row.date >= since && sameTech(row.technology, technology) && !isSupportShot(row));
+  const framesOf = (list: ScreenRoomPlanRow[]) => list.reduce((sum, row) => sum + (Number.parseInt(row.frames, 10) || 0), 0);
+  const found = sizes.flatMap((size) => {
+    const mine = shots.filter((row) => namesSize(`${row.groupSize} ${row.note ?? ''}`, size));
+    return mine.length ? [[size, { frames: framesOf(mine), days: [...new Set(mine.map((row) => row.date))].sort(), noColor: mine.some((row) => !row.color.trim()) }] as const] : [];
+  });
+  return { total: framesOf(shots), sizes: new Map(found) };
+}
 
 function shotDetail(due: PrepRequest[], shots: ScreenRoomPlanRow[]): PlanVsShotDetail {
   const bySize = new Map<string, PrepRequest[]>();

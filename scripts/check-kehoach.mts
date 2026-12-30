@@ -661,12 +661,19 @@ const item = (o: Record<string, unknown>) => ({
 
 // 22b. Nhãn hỗ trợ và size đã chụp / còn thiếu.
 {
-  const { buildPlanVsShot, missingSizeLines } = await import('../src/utils/planVsShot');
+  const { buildPlanVsShot, missingSizeLines, screenShotsBySize } = await import('../src/utils/planVsShot');
   const g = (o: Record<string, unknown>) => ({ sheet: 'NANG-LUC-CHUP-BANG', row: 2, ref: 'X', customer: 'A', technology: 'K3', season: '', color: '', po: '',
     groupSize: '', frames: '6', detail: '', date: '2026-12-21', neededDate: '', shotDate: '', status: '', shotCompleted: true, ...o }) as any;
   const req = (styleCode: string, size: string, extra: Record<string, unknown> = {}) =>
     ({ id: `${styleCode}-${size}`, styleCode, machine: 'K3', groupSize: `${styleCode}_K_SIZE ${size}`, framesCount: 6, plannedDate: '2026-12-21', neededDate: '2026-12-21', status: 'DA_XEP', ...extra }) as any;
   const run = (rows: any[], reqs: any[], support = {}) => buildPlanVsShot(rows, reqs, '2026-12-21', '2026-12-27', [], '2026-12-21', support).rows;
+  // Hộp chi tiết: khung Phòng Bảng đã tô xanh theo size; bỏ đợt cũ, dòng chưa tô, dòng hỗ trợ và công nghệ khác.
+  const seen = screenShotsBySize([
+    g({ groupSize: '12-16A', frames: '14' }), g({ groupSize: '8-10A', frames: '14', color: 'K96', date: '2026-12-22' }), g({ groupSize: '4-7A', shotCompleted: false }),
+    g({ groupSize: '8-10A', date: '2026-10-10' }), g({ groupSize: '8-10A', note: 'HỖ TRỢ' }), g({ groupSize: '8-10A', technology: 'OVAL' }),
+  ], 'K3', ['4-7A', '8-10A', '12-16A'], '2026-11-29');
+  assert.equal(seen.total, 28);
+  assert.deepEqual([...seen.sizes], [['8-10A', { frames: 14, days: ['2026-12-22'], noColor: false }], ['12-16A', { frames: 14, days: ['2026-12-21'], noColor: true }]]);
   const sizes = (text: string, tags: string[], extra = {}) => missingSizeLines(run([g({ ref: '810001', groupSize: text, ...extra })], tags.map((t) => req('810001', t)))[0].detail!).map((l) => `${l.label}: ${l.text}`);
   assert.deepEqual(sizes('S + L', ['S', 'M', 'L', 'XL', '2XL']), ['Đã chụp: S, L', 'Chưa chụp: M (6 khung), XL (6 khung), 2XL (6 khung)']);
   assert.deepEqual(sizes('RẬP / XL-2XL', ['S', 'XL', '2XL', 'L']), ['Đã chụp: XL, 2XL', 'Chưa chụp: S (6 khung), L (6 khung)']);
