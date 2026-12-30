@@ -1,7 +1,8 @@
 import { addIsoDays, formatVnDateFull, getMachineTechnology, getWeekMonday, TODAY } from '../data/seedData';
 import { kehoachFrameColors, mapKhungCanChupToPrepRequests, mergeKehoachRequestProgress, type KhungCanChupResponse, type PlannedFrame } from '../services/kehoachApi';
 import type { ExtraShotConfirm, PrepRequest, ScreenRoomPlanRow } from '../types/khungban';
-import { colorShotFromPlan, refKey, screenRowsForRef } from './screenRoomStatus';
+import { frameCodeSize } from './scheduleGrouping';
+import { colorKey, colorShotFromPlan, foldText, isSupportShot, namesSize, refKey, sameTech, screenRowsForRef, skipsMiddleSize } from './screenRoomStatus';
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -68,19 +69,82 @@ export function normalizeStyleKey(styleCode: string): string {
 }
 
 /**
- * Mã hàng (theo công nghệ) có hơn một mã khung, vd. mỗi size một mã: dòng tô xanh không cho biết chắc mã khung nào đã chụp,
- * nên không tự tích theo file mà tích trên app. Tính cả phiếu đã xong trong 30 ngày (khoảng ngày của việc tự tích), để phiếu mở
- * cuối cùng không bị tự đóng.
+ * Mã hàng (theo công nghệ) có hơn một mã khung, vd. mỗi size một mã: trả size ghi trong từng mã khung (rỗng nếu không ghi), để chỉ tích theo dòng xanh
+ * ghi rõ size (tickRequestBySize). Một mã khung thì trả null. Tính cả phiếu đã xong trong 30 ngày (khoảng ngày của việc tự
+ * tích), để phiếu mở cuối cùng không bị tự đóng.
  */
-export function multiFrameKeys(requests: PrepRequest[]): (r: PrepRequest) => boolean {
+export function multiFrameSizes(requests: PrepRequest[]): (r: PrepRequest) => string[] | null {
   const key = (r: PrepRequest) => `${normalizeStyleKey(r.styleCode)}|${getMachineTechnology(r.machine)}`;
-  const codes = new Map<string, Set<string>>();
+  const codes = new Map<string, Map<string, string>>();
   const recentFrom = addIsoDays(TODAY, -30);
   for (const r of requests) {
     if (r.orderCancelled || (r.status === 'DA_XONG' && r.neededDate < recentFrom)) continue;
-    codes.set(key(r), (codes.get(key(r)) ?? new Set()).add(r.groupSize.trim().toUpperCase()));
+    codes.set(key(r), (codes.get(key(r)) ?? new Map<string, string>()).set(r.groupSize.trim().toUpperCase(), frameCodeSize(r.groupSize)));
   }
-  return (r) => (codes.get(key(r))?.size ?? 0) > 1;
+  return (r) => {
+    const tags = codes.get(key(r));
+    return tags && tags.size > 1 ? [...tags.values()] : null;
+  };
+}
+
+/** Dòng có ghi size nào đó (kể cả size không có trong kế hoạch). */
+const HAS_SIZE = /(?<![\w/-])(?:\d?X*[SML]|\d+\s*(?:-\s*\d+)?\s*[AMYT])(?![\w/-])|SIZE[^A-Z\d]*\d/;
+
+/**
+ * Phiếu của mã có nhiều mã khung: chỉ tích khi dòng xanh ghi đúng size của phiếu và đủ khung cho các màu. Dòng ghi màu thì tính
+ * riêng màu đó. Có dòng xanh mà không chắc thì để Phòng Bảng tích tay, ghi lý do vào `screenTickNote`.
+ */
+export function tickRequestBySize(
+  req: PrepRequest,
+  sizeTags: string[],
+  rowsByRef: Map<string, ScreenRoomPlanRow[]>,
+  cutoffIso: string,
+  stamp: string
+): { req: PrepRequest; changed: boolean } {
+  const withNote = (screenTickNote?: string) => ({ req: req.screenTickNote === screenTickNote ? req : { ...req, screenTickNote }, changed: false });
+  const windowStart = ISO.test(req.neededDate) ? addIsoDays(req.neededDate, -30) : cutoffIso;
+  const lower = windowStart > cutoffIso ? windowStart : cutoffIso;
+  const rows = (screenRowsForRef(rowsByRef, req.styleCode, req.customer.split(' · ')[0]) ?? []).filter((row) =>
+    row.sheet === 'NANG-LUC-CHUP-BANG' && sameTech(row.technology, req.machine) && !isSupportShot(row)
+    && (ISO.test(row.date) ? row.date >= lower : !row.shotCompleted));
+  const textOf = (row: ScreenRoomPlanRow) => `${row.groupSize} ${row.note ?? ''}`;
+  const framesOf = (list: ScreenRoomPlanRow[]) => list.reduce((sum, row) => sum + (Number.parseInt(row.frames, 10) || 0), 0);
+  const allGreen = (list: ScreenRoomPlanRow[]) => list.every((row) => row.shotCompleted);
+  const tag = frameCodeSize(req.groupSize);
+  const mine = tag ? rows.filter((row) => namesSize(textOf(row), tag) && !skipsMiddleSize(textOf(row), sizeTags)) : [];
+  if (!mine.some((row) => row.shotCompleted)) {
+    const unclear = rows.filter((row) => row.shotCompleted && (!tag || skipsMiddleSize(textOf(row), sizeTags) || !HAS_SIZE.test(foldText(textOf(row)))));
+    return withNote(unclear.length ? `Phòng Bảng đã tô xanh ${framesOf(unclear)} khung nhưng không ghi rõ ${tag ? 'size' : 'mã khung'}` : undefined);
+  }
+  if (sizeTags.filter((other) => foldText(other) === foldText(tag)).length > 1) return withNote(`Phòng Bảng đã tô xanh size ${tag}, nhưng size này có nhiều mã khung`);
+  if (req.frameApprovalKeys?.length && req.frameApprovalKeys.every((key) => key.startsWith('KCC-FALLBACK:'))) return withNote(`Phòng Bảng đã tô xanh size ${tag}, nhưng Kế hoạch chưa có số khung để đối chiếu`);
+
+  const labels = req.selectedLayers.length === req.framesCount ? req.selectedLayers : Array.from({ length: req.framesCount }, () => '');
+  const frameColors = labels.map((label) => kehoachFrameColors(label) ?? []);
+  const colors = [...new Set(frameColors.flat())];
+  const colorOf = (row: ScreenRoomPlanRow) => colors.filter((color) => foldText(row.color).split(/[,+/]/).some((part) => colorKey(part) === colorKey(color)));
+  const general = mine.filter((row) => colorOf(row).length === 0);
+  const enough = general.length > 0 && allGreen(general) && framesOf(general) >= req.framesCount;
+  const shot = (color: string) => {
+    const own = mine.filter((row) => colorOf(row).includes(color));
+    if (!own.length) return enough;
+    return allGreen(own) && framesOf(own) >= frameColors.filter((list) => list.includes(color)).length;
+  };
+  const shotColors = new Set(colors.filter(shot));
+  const done = new Set(req.completedFrameIndices ?? []);
+  const before = done.size;
+  frameColors.forEach((list, i) => { if (list.length ? list.every((color) => shotColors.has(color)) : enough) done.add(i); });
+
+  const green = framesOf(mine.filter((row) => row.shotCompleted));
+  const note = done.size >= req.framesCount ? undefined
+    : !allGreen(mine) ? `Size ${tag}: Phòng Bảng còn dòng chưa tô xanh`
+      : `Phòng Bảng đã tô xanh size ${tag} ${green} khung${general.length && colors.length > 1 ? ', không ghi màu' : ''}; kế hoạch cần ${req.framesCount} khung${colors.length > 1 ? ` cho ${colors.length} màu` : ''}`;
+  if (done.size === before) return withNote(note);
+  const completedFrameIndices = [...done].sort((a, b) => a - b);
+  if (!note) {
+    return { changed: true, req: { ...req, status: 'DA_XONG', completedFrameIndices, partialNote: undefined, screenTickNote: undefined, completedAt: stamp, completedBy: `Phòng Bảng (tô xanh size ${tag} trong file)` } };
+  }
+  return { changed: true, req: { ...req, completedFrameIndices, partialNote: `Đã chụp theo file Phòng Bảng: size ${tag}, màu ${[...shotColors].join(', ')}`, partialUpdatedAt: stamp, screenTickNote: note } };
 }
 
 export function isDamagedFrameText(text?: string): boolean {
@@ -260,11 +324,13 @@ export function getPlannedRequestProgress(
   const rowsByRef = new Map<string, ScreenRoomPlanRow[]>();
   for (const row of rows) rowsByRef.set(refKey(row.ref), [...(rowsByRef.get(refKey(row.ref)) ?? []), row]);
   const incomingReqs = mapKhungCanChupToPrepRequests(resp).pendingRequests;
-  const needsAppTick = multiFrameKeys([...incomingReqs, ...requests]);
+  const sizesOf = multiFrameSizes([...incomingReqs, ...requests]);
   return new Map(incomingReqs.map((incoming) => {
     const previous = existing.get(incoming.id);
     const req = previous ? mergeKehoachRequestProgress(incoming, previous) : incoming;
-    if (req.status === 'DA_XONG' || req.screenTickManual || isDamagedOrReplacementRequest(req) || !entries.length || needsAppTick(req)) return [req.id, req];
+    if (req.status === 'DA_XONG' || req.screenTickManual || isDamagedOrReplacementRequest(req) || !entries.length) return [req.id, req];
+    const sizes = sizesOf(req);
+    if (sizes) return [req.id, tickRequestBySize(req, sizes, rowsByRef, cutoffIso, '').req];
     const byColor = tickRequestByScreenColors(req, rowsByRef, cutoffIso, '');
     return [req.id, byColor ? byColor.req : completeRequestByShot(req, entries, cutoffIso, '') ?? req];
   }));

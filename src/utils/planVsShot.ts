@@ -2,7 +2,7 @@ import { addIsoDays, formatVnDateFull, getMachineTechnologies, getMachineTechnol
 import type { OffPlanNote, PrepRequest, ScreenRoomPlanRow, SupportRequest } from '../types/khungban';
 import { sortSizesNaturally } from '../services/kehoachApi';
 import { colorTwins, requestColorFrames, requestSizeTag, twinSavings } from './scheduleGrouping';
-import { refKey, sameTech } from './screenRoomStatus';
+import { foldText, isSupportShot, namesSize, refKey, sameTech, skipsMiddleSize } from './screenRoomStatus';
 import { getShotEntries, isShotForNextWeek, normalizeStyleKey, shotsNotInPlan, tokensMatchStyle, type NextWeekPlan } from './screenRoomTick';
 
 export type PlanVsShotResult = 'DUNG' | 'THIEU' | 'DU' | 'KHAC_CN' | 'CHUA_CHUP' | 'CHUA_TOI_NGAY' | 'XONG_TRUOC_KY' | 'NGOAI_KH' | 'CHUP_THEM' | 'HO_TRO' | 'TUAN_SAU' | 'CHUA_RO';
@@ -50,28 +50,6 @@ const UNASSIGNED = 'Chưa gán máy';
 const planDay = (r: PrepRequest) => r.plannedDate || r.neededDate || '';
 const techOk = (a: string, b: string) => !a || a === UNASSIGNED || b === UNASSIGNED || a === b;
 const uniqSorted = (list: string[]) => [...new Set(list.filter(Boolean))].sort();
-
-const foldText = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/Đ/gi, 'D').toUpperCase();
-/** File ghi "HỖ TRỢ", có dòng gõ nhầm "HỔ TRỢ", "HỘ TRỢ", hoặc ghi ngay trong cột nhóm size. */
-const isSupportShot = (row: ScreenRoomPlanRow) => /HO TRO/.test(foldText(`${row.note ?? ''} ${row.groupSize}`));
-
-const LETTER_RANGE = /(?<![\w/-])(\d?X*[SML])\s*-\s*(\d?X*[SML])(?![\w/-])/g;
-/** Chữ trong file có ghi size này không. "M - 2XL" chỉ chắc hai đầu, vì có mã gộp đúng 2 size vào một bộ khung. */
-function namesSize(text: string, size: string): boolean {
-  const t = foldText(text);
-  const both = `${t} | ${t.replace(LETTER_RANGE, '$1 + $2')}`;
-  return foldText(size).split(/[,+]/).map((part) => part.trim()).filter(Boolean).some((part) => {
-    const token = part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    // Size chỉ có số (vd. 46) dễ lẫn với số bảng, số phim: phải đứng ngay sau chữ SIZE.
-    return new RegExp(`${/^\d+$/.test(part) ? 'SIZE[^A-Z\\d]*' : '(?<![\\w/-])'}${token}(?![\\w/-])`).test(both);
-  });
-}
-
-/** "S-2XL" mà kế hoạch có M, L ở giữa: không biết là cả dải hay chỉ hai đầu. */
-const skipsMiddleSize = (text: string, tags: string[]) => [...foldText(text).matchAll(LETTER_RANGE)].some(([, a, b]) => {
-  const order = sortSizesNaturally([...new Set([...tags, a, b])]);
-  return Math.abs(order.indexOf(a) - order.indexOf(b)) > 1;
-});
 
 export interface ScreenShotsBySize {
   total: number;

@@ -143,6 +143,13 @@ function parseFrameSizeFamily(groupSize: string): { baseCode: string; sizeTag: s
   return null;
 }
 
+/** Size ghi trong mã khung; rỗng khi mã khung không ghi size hoặc ghi nhiều size (vd. "SIZE XS+G3 SIZE M+L SIZE XL"); "_S1" là nhóm, không phải size. */
+export function frameCodeSize(frameCode: string): string {
+  if ((frameCode.match(/SIZE/gi) ?? []).length > 1) return '';
+  const tag = parseFrameSizeFamily(frameCode)?.sizeTag.replace(/^SIZE\s*/i, '') ?? '';
+  return /[+/]|^S\d+$/i.test(tag) ? '' : tag;
+}
+
 /** Size của phiếu: theo mã khung (SIZE 2XL → 2XL), mã khung không có size thì theo nhóm size của lệnh; rỗng khi cả hai đều không ghi. */
 export function requestSizeTag(r: Pick<PrepRequest, 'groupSize' | 'nhomSize' | 'sizes'>): string {
   return parseFrameSizeFamily(r.groupSize)?.sizeTag.replace(/^SIZE\s*/i, '') || formatKehoachSizeSummary(r.nhomSize, r.sizes);

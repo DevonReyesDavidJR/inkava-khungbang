@@ -1428,6 +1428,7 @@ export function mergeKehoachRequestProgress(incoming: PrepRequest, previous: Pre
     // Phiếu tồn đã bấm bỏ mà Kế hoạch trả lại thì mở lại.
     orderCancelled: previous.kehoachGone ? undefined : previous.orderCancelled,
     screenTickManual: previous.screenTickManual,
+    screenTickNote: previous.screenTickNote,
     extraShotFrames: previous.extraShotFrames,
     droppedShotKeys: droppedShotKeys.length > 0 ? droppedShotKeys : undefined,
     screenEditedBy: previous.screenEditedBy,
