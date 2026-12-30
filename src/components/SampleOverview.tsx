@@ -63,10 +63,10 @@ export function SampleOverview() {
             key={filter}
             label="Tình trạng chụp từng mẫu"
             requests={shown}
-            lastHead="Đã chụp"
+            lastHead="Đã hoàn thành"
             last={{ cell: (_, l) => l && (
               <span className={`font-medium tabular-nums ${l.done === l.frames ? 'text-emerald-800' : l.done ? 'text-amber-900' : 'text-ink-muted'}`}>
-                {l.done === l.frames ? 'Đã chụp' : l.done ? `${l.done}/${l.frames} khung` : 'Chưa'}
+                {l.done === l.frames ? 'Xong' : l.done ? `${l.done}/${l.frames} khung` : 'Chưa'}
               </span>
             ) }}
           />

@@ -8,7 +8,7 @@ import { dialogBtn } from './Dialog';
 const SHOWN = 50;
 const hour = (t?: string) => (t ?? '').replace(/^0?(\d{1,2}):00$/, '$1H').replace(/^0?(\d{1,2}):(\d{2})$/, '$1H$2');
 
-const HEADS = ['Ref', 'Ngày ĐN', 'Giờ ĐN', 'Ngày cần khung', 'Khung giờ', 'Người đề nghị', 'Khách hàng', 'Mùa', 'Chi tiết, kích thước hình in', 'Số khung', 'Công nghệ', 'Kích thước khung', 'Film', 'Lụa', 'Tiêu chuẩn chụp', 'Độ dày (um)', 'Note', 'Chụp lại'];
+const HEADS = ['Ref', 'Ngày ĐN', 'Giờ ĐN', 'Ngày cần khung', 'Khung giờ', 'Người đề nghị', 'Khách hàng', 'Mùa', 'Chi tiết, kích thước hình in', 'Số khung', 'Công nghệ', 'Kích thước khung', 'Film', 'Lụa', 'Tiêu chuẩn chụp', 'Độ dày (µm)', 'Note', 'Chụp lại', 'Đã xếp KH chụp'];
 
 // Ô bảng bỏ qua max-width, nên giới hạn bề rộng ở lớp trong.
 const Text = ({ className = 'max-w-40', children }: { className?: string; children: ReactNode }) => <div className={`${className} [overflow-wrap:anywhere]`}>{children}</div>;
@@ -73,6 +73,7 @@ export function SampleTable({ label, requests, lastHead, last }: {
                       <td className={`${cell} tabular-nums`}>{l.thickness}</td>
                       <td className={`${cell}`}><Text>{l.note}</Text></td>
                       {i === 0 && <td {...span} className={`${cell} bg-white`}><Text>{r.sampleSheet?.reshoot}</Text></td>}
+                      {i === 0 && <td {...span} className={`${cell} whitespace-nowrap bg-white tabular-nums`}>{r.status !== 'CHO_XEP' && formatVnDateFull(r.plannedDate)}</td>}
                       {(!last.perRequest || i === 0) && (
                         <td {...(last.perRequest ? span : {})} className={`${cell} ${pin} right-0 whitespace-nowrap border-l`}>{last.cell(r, l)}</td>
                       )}

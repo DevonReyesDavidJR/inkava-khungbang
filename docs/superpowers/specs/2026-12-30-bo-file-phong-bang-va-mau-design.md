@@ -59,6 +59,7 @@ Hiện app chưa bỏ file được, vì:
 - Phòng Mẫu có 2 mục: "Đề nghị mẫu" (gửi, sửa, rút) và "Tổng quan" (mẫu nào đã chụp, mẫu nào chưa).
 - Cả hai theo các cột của sheet Mẫu. Một đề nghị có phần chung và nhiều dòng khung (chi tiết, số khung, kích thước khung, film, lụa, tiêu chuẩn chụp, độ dày, note).
 - Bỏ các cột sheet để trống: người chụp, người nhận, note cuối; bỏ thêm cột Kế hoạch Phòng Bảng.
+- Lấy các cột tới "đã hoàn thành". Ngày giờ đề nghị theo hệ thống, người đề nghị theo tài khoản, ngày cần và khung giờ chọn bằng lịch và giờ. Độ dày ghi đơn vị µm.
 - Làm dự phòng, chưa gộp khi chưa chạy chính thức.
 
 Tài khoản Phòng Mẫu đăng nhập là vào thẳng trang "Đề nghị mẫu", chỉ có trang này. Nút "Đề nghị mẫu mới" mở hộp thoại:

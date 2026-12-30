@@ -7,7 +7,6 @@ export interface SampleDraft {
   styleCode: string;
   customer: string;
   season: string;
-  requester: string;
   technology: string;
   neededDate: string;
   neededTime: string;
@@ -15,6 +14,9 @@ export interface SampleDraft {
   reshoot: string;
   lines: SampleLine[];
 }
+
+/** App tự ghi: người đề nghị theo tài khoản, ngày giờ đề nghị theo hệ thống. */
+interface SampleMeta { id: string; by: string; at: string; requester: string }
 
 export const MAX_SAMPLE_FRAMES = 50;
 
@@ -36,7 +38,6 @@ export function sampleProblems(d: SampleDraft, requests: PrepRequest[], now: str
   const out: Record<string, string> = {};
   if (!d.styleCode.trim()) out.styleCode = 'Nhập ref.';
   if (!d.customer.trim()) out.customer = 'Nhập khách hàng.';
-  if (!d.requester.trim()) out.requester = 'Nhập người đề nghị.';
   if (!d.technology) out.technology = 'Chọn công nghệ.';
   if (!d.neededDate) out.neededDate = 'Chọn ngày cần khung.';
   else if (d.neededDate < now.slice(0, 10)) out.neededDate = 'Ngày này đã qua, chọn từ hôm nay trở đi.';
@@ -59,7 +60,7 @@ export function sampleProblems(d: SampleDraft, requests: PrepRequest[], now: str
   return out;
 }
 
-export function buildSampleRequest(d: SampleDraft, meta: { id: string; by: string; at: string }): PrepRequest {
+export function buildSampleRequest(d: SampleDraft, meta: SampleMeta): PrepRequest {
   const lines = d.lines.map((l) => ({
     detail: l.detail.trim(), frames: l.frames, frameSize: l.frameSize.trim(), film: l.film.trim(),
     mesh: l.mesh.trim(), standard: l.standard.trim(), thickness: l.thickness.trim(), note: l.note.trim(),
@@ -92,7 +93,7 @@ export function buildSampleRequest(d: SampleDraft, meta: { id: string; by: strin
     createdBy: meta.by,
     createdAt: meta.at,
     artworkLocked: true,
-    sampleSheet: { requestedAt: meta.at, season, requester: d.requester.trim(), reshoot, lines },
+    sampleSheet: { requestedAt: meta.at, season, requester: meta.requester, reshoot, lines },
   };
 }
 
@@ -100,7 +101,6 @@ export const draftFromSample = (r: PrepRequest): SampleDraft => ({
   styleCode: r.styleCode,
   customer: r.customer,
   season: r.sampleSheet?.season ?? '',
-  requester: r.sampleSheet?.requester ?? '',
   technology: r.machine,
   neededDate: r.neededDate,
   neededTime: r.neededTime ?? '',
@@ -132,12 +132,12 @@ export const sampleState = (r: PrepRequest): SampleState =>
   r.status === 'DA_XONG' ? 'XONG' : r.completedFrameIndices?.length ? 'DANG' : 'CHUA';
 
 /** Danh sách phiếu sau khi gửi hoặc sửa; null khi còn lỗi hoặc phiếu không còn sửa được. */
-export function applySampleDraft(requests: PrepRequest[], draft: SampleDraft, meta: { id: string; by: string; at: string }, now: string, editingId?: string): PrepRequest[] | null {
+export function applySampleDraft(requests: PrepRequest[], draft: SampleDraft, meta: SampleMeta, now: string, editingId?: string): PrepRequest[] | null {
   if (!draft.lines.length || Object.keys(sampleProblems(draft, requests, now, editingId)).length) return null;
   if (!editingId) return [buildSampleRequest(draft, meta), ...requests];
   const old = requests.find((r) => r.id === editingId);
   if (!old || !canChangeSample(old)) return null;
-  const next = { ...old, ...buildSampleRequest(draft, { id: old.id, by: old.createdBy, at: old.createdAt }) };
+  const next = { ...old, ...buildSampleRequest(draft, { id: old.id, by: old.createdBy, at: old.createdAt, requester: old.sampleSheet?.requester ?? old.createdBy }) };
   return requests.map((r) => (r.id === editingId ? next : r));
 }
 

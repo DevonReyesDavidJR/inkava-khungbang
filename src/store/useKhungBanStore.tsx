@@ -1910,7 +1910,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (prev.currentRole !== 'SAMPLE_TEAM') return prev;
       const by = actorLabel(prev.currentRole);
       const id = editingId ?? newRecordId('MAU-TAY');
-      const requests = applySampleDraft(prev.requests, draft, { id, by, at: nowFullStr() }, getVietnamNow(), editingId);
+      const requests = applySampleDraft(prev.requests, draft, { id, by, at: nowFullStr(), requester: currentUser?.displayName ?? by }, getVietnamNow(), editingId);
       const saved = requests?.find((r) => r.id === id);
       if (!requests || !saved) return prev;
       const action = editingId ? 'Sửa đề nghị mẫu' : 'Đề nghị mẫu mới';

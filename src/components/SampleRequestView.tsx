@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { CheckCircle, Plus, X } from '@phosphor-icons/react';
+import { useAuth } from '../auth/authStore';
 import { FACTORY_TECH_LABELS, TODAY } from '../data/seedData';
 import { useKhungBan } from '../store/useKhungBanStore';
 import type { PrepRequest, SampleLine } from '../types/khungban';
@@ -64,7 +65,7 @@ export function SampleRequestView() {
           editing={editing}
           locked={Boolean(form.editingId) && (!editing || !canChangeSample(editing))}
           requests={requests}
-          lists={{ customer: known((r) => r.customer), requester: known((r) => r.sampleSheet?.requester), season: known((r) => r.sampleSheet?.season) }}
+          lists={{ customer: known((r) => r.customer), season: known((r) => r.sampleSheet?.season) }}
           onSave={(draft) => { saveSampleRequest(draft, form.editingId); setNotice(savedText(draft, Boolean(form.editingId))); }}
           onClose={() => setForm(null)}
         />
@@ -90,8 +91,11 @@ const SentNotice = ({ children }: { children: ReactNode }) => (
   </p>
 );
 
+/** Bấm vào bất cứ đâu trong ô là mở lịch hoặc bảng giờ. */
+const openPicker = (e: MouseEvent<HTMLInputElement>) => e.currentTarget.showPicker?.();
+
 const emptyLine = (): SampleLine => ({ detail: '', frames: 1, frameSize: '', film: '', mesh: '', standard: '', thickness: '', note: '' });
-const emptyDraft = (): SampleDraft => ({ styleCode: '', customer: '', season: '', requester: '', technology: '', neededDate: '', neededTime: '08:00', urgent: false, reshoot: '', lines: [emptyLine()] });
+const emptyDraft = (): SampleDraft => ({ styleCode: '', customer: '', season: '', technology: '', neededDate: '', neededTime: '08:00', urgent: false, reshoot: '', lines: [emptyLine()] });
 
 // Gợi ý theo các giá trị hay dùng trong sheet Mẫu; vẫn gõ tự do được.
 const LINE_FIELDS: Array<{ key: Exclude<keyof SampleLine, 'frames'>; label: string; required?: boolean; options?: string[] }> = [
@@ -100,7 +104,7 @@ const LINE_FIELDS: Array<{ key: Exclude<keyof SampleLine, 'frames'>; label: stri
   { key: 'film', label: 'Film', required: true },
   { key: 'mesh', label: 'Lụa', options: ['1000', '1000 XÉO', '1200', '1200 XÉO', '1500', '1500 XÉO', '2000 XÉO'] },
   { key: 'standard', label: 'Tiêu chuẩn chụp', options: ['TPL', 'TPL/HV', 'HD', 'HV', 'CTS', 'CTS2'] },
-  { key: 'thickness', label: 'Độ dày (um)' },
+  { key: 'thickness', label: 'Độ dày (µm)' },
   { key: 'note', label: 'Note', options: ['ĐÃ CỘNG LỤA', 'CHƯA CỘNG LỤA', 'ĐÃ CỘNG LỤA + SAU QUÉT K'] },
 ];
 
@@ -109,11 +113,12 @@ function SampleFormDialog({ editing, locked, requests, lists, onSave, onClose }:
   /** Đang sửa thì Phòng Bảng đã tích khung. */
   locked: boolean;
   requests: PrepRequest[];
-  lists: Record<'customer' | 'requester' | 'season', string[]>;
+  lists: Record<'customer' | 'season', string[]>;
   onSave: (draft: SampleDraft) => void;
   onClose: () => void;
 }) {
   const id = useId();
+  const { currentUser } = useAuth();
   const formRef = useRef<HTMLFormElement>(null);
   const [isEdit] = useState(Boolean(editing));
   const [d, setD] = useState<SampleDraft>(() => (editing ? draftFromSample(editing) : emptyDraft()));
@@ -136,7 +141,7 @@ function SampleFormDialog({ editing, locked, requests, lists, onSave, onClose }:
     if (!another) return onClose();
     setSent(savedText(d, false));
     setChecked(false);
-    setD({ ...emptyDraft(), customer: d.customer, season: d.season, requester: d.requester, technology: d.technology, neededDate: d.neededDate, neededTime: d.neededTime });
+    setD({ ...emptyDraft(), customer: d.customer, season: d.season, technology: d.technology, neededDate: d.neededDate, neededTime: d.neededTime });
     focusOn('[name="styleCode"]');
   };
 
@@ -156,7 +161,7 @@ function SampleFormDialog({ editing, locked, requests, lists, onSave, onClose }:
       {problems[name] && <p id={`${id}-${name}-loi`} className="mt-1 text-sm text-red-700">{problems[name]}</p>}
     </div>
   );
-  const text = (name: 'styleCode' | 'customer' | 'season' | 'requester' | 'reshoot', label: string, required = false) =>
+  const text = (name: 'styleCode' | 'customer' | 'season' | 'reshoot', label: string, required = false) =>
     field(name, label, required, (p) => <input {...p} list={name in lists ? `${id}-ds-${name}` : undefined} maxLength={name === 'reshoot' ? 200 : 80} autoComplete="off" value={d[name]} onChange={(e) => set({ [name]: e.target.value })} />);
 
   const lineField = (i: number) => (f: (typeof LINE_FIELDS)[number]) => (
@@ -171,7 +176,9 @@ function SampleFormDialog({ editing, locked, requests, lists, onSave, onClose }:
     <Dialog
       width="xl"
       title={isEdit ? 'Sửa đề nghị mẫu' : 'Đề nghị mẫu mới'}
-      subtitle="Ngày và giờ đề nghị app tự ghi khi gửi."
+      subtitle={editing?.sampleSheet
+        ? `Người đề nghị: ${editing.sampleSheet.requester}. Gửi lúc ${editing.sampleSheet.requestedAt}.`
+        : `Người đề nghị: ${currentUser?.displayName ?? ''}. Ngày giờ đề nghị là lúc bấm gửi.`}
       onClose={onClose}
       footer={
         <>
@@ -187,9 +194,8 @@ function SampleFormDialog({ editing, locked, requests, lists, onSave, onClose }:
         {locked && <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-950">Phòng Bảng đã bắt đầu chụp hoặc đề nghị đã được rút, nên không sửa được nữa.</p>}
 
         <div className="grid grid-cols-2 gap-x-3 gap-y-4 lg:grid-cols-4">
-          {field('neededDate', 'Ngày cần khung', true, (p) => <input {...p} type="date" min={TODAY} value={d.neededDate} onChange={(e) => set({ neededDate: e.target.value })} />)}
-          {field('neededTime', 'Khung giờ', true, (p) => <input {...p} type="time" value={d.neededTime} onChange={(e) => set({ neededTime: e.target.value })} />)}
-          {text('requester', 'Người đề nghị', true)}
+          {field('neededDate', 'Ngày cần khung', true, (p) => <input {...p} type="date" onClick={openPicker} min={TODAY} value={d.neededDate} onChange={(e) => set({ neededDate: e.target.value })} />)}
+          {field('neededTime', 'Khung giờ', true, (p) => <input {...p} type="time" onClick={openPicker} value={d.neededTime} onChange={(e) => set({ neededTime: e.target.value })} />)}
           {text('customer', 'Khách hàng', true)}
           {text('season', 'Mùa')}
           {text('styleCode', 'Ref', true)}
@@ -199,7 +205,7 @@ function SampleFormDialog({ editing, locked, requests, lists, onSave, onClose }:
               {FACTORY_TECH_LABELS.map((t) => <option key={t}>{t}</option>)}
             </select>
           ))}
-          {text('reshoot', 'Chụp lại, ghi rõ lý do')}
+          <div className="col-span-2">{text('reshoot', 'Chụp lại, ghi rõ lý do')}</div>
         </div>
         <label className="flex min-h-11 w-fit cursor-pointer items-center gap-3 text-sm font-medium text-ink-charcoal">
           <input type="checkbox" className={dialogCheckbox} checked={d.urgent} onChange={(e) => set({ urgent: e.target.checked })} />

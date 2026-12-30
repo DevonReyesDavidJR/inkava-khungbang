@@ -1091,12 +1091,13 @@ const item = (o: Record<string, unknown>) => ({
   const { parseSampleExcelFile } = await import('../src/utils/excelUtils');
   const { resolvePermissions } = await import('../src/auth/permissions');
   const line = { detail: 'AW1', frames: 1, frameSize: '45*65', film: 'BL GIA', mesh: '1200', standard: 'TPL', thickness: '152', note: 'ĐÃ CỘNG LỤA' };
-  const d = { styleCode: ' M01 ', customer: 'ARENA', season: 'SS28', requester: 'NHI', technology: 'K3', neededDate: '2026-12-31', neededTime: '08:00', urgent: true, reshoot: '',
+  const d = { styleCode: ' M01 ', customer: 'ARENA', season: 'SS28', technology: 'K3', neededDate: '2026-12-31', neededTime: '08:00', urgent: true, reshoot: '',
     lines: [line, { ...line, film: '1/1', mesh: '1200 XÉO', frames: 2 }] };
   const now = '2026-12-30T10:00';
-  const r = buildSampleRequest(d, { id: 'MAU-TAY-1', by: 'Lan', at: '30/12/2026 10:00' });
+  const r = buildSampleRequest(d, { id: 'MAU-TAY-1', by: 'Lan (@lan)', at: '30/12/2026 10:00', requester: 'Lan' });
+  assert.deepEqual([r.sampleSheet?.requester, r.sampleSheet?.requestedAt], ['Lan', '30/12/2026 10:00']); // theo tài khoản và giờ hệ thống
   assert.deepEqual([r.type, r.status, r.styleCode, r.machine, r.artworkCode, r.framesCount, r.plannedDate, r.neededTime, r.urgent, r.createdBy, r.note],
-    ['MAU', 'DA_XEP', 'M01', 'K3', 'AW1', 3, '2026-12-31', '08:00', true, 'Lan', 'ĐÃ CỘNG LỤA | Mùa: SS28']);
+    ['MAU', 'DA_XEP', 'M01', 'K3', 'AW1', 3, '2026-12-31', '08:00', true, 'Lan (@lan)', 'ĐÃ CỘNG LỤA | Mùa: SS28']);
   // Nhãn khung giống nhãn đọc từ file, để Phòng Bảng xem như cũ.
   assert.deepEqual(r.selectedLayers, [
     'Film BL GIA · Khung 45*65 · Lụa 1200 · TC TPL · 152',
@@ -1107,15 +1108,15 @@ const item = (o: Record<string, unknown>) => ({
 
   // Ô bắt buộc của phần chung và từng dòng khung.
   assert.deepEqual(sampleProblems(d, [], now), {});
-  assert.deepEqual(Object.keys(sampleProblems({ ...d, styleCode: ' ', customer: '', requester: '', technology: '', neededDate: '', neededTime: '', lines: [line, { ...line, frames: NaN, frameSize: '', film: ' ' }] }, [], now)).sort(),
-    ['customer', 'lines.1.film', 'lines.1.frameSize', 'lines.1.frames', 'neededDate', 'neededTime', 'requester', 'styleCode', 'technology']);
+  assert.deepEqual(Object.keys(sampleProblems({ ...d, styleCode: ' ', customer: '', technology: '', neededDate: '', neededTime: '', lines: [line, { ...line, frames: NaN, frameSize: '', film: ' ' }] }, [], now)).sort(),
+    ['customer', 'lines.1.film', 'lines.1.frameSize', 'lines.1.frames', 'neededDate', 'neededTime', 'styleCode', 'technology']);
   assert.ok(sampleProblems({ ...d, lines: [{ ...line, frames: 1.5 }] }, [], now)['lines.0.frames']);
   assert.match(sampleProblems({ ...d, lines: [{ ...line, frames: 30 }, { ...line, frames: 21 }] }, [], now)['lines.1.frames'], /50/);
   assert.ok(sampleProblems({ ...d, neededDate: '2026-12-29' }, [], now).neededDate);
   assert.ok(sampleProblems({ ...d, neededDate: '2026-12-30', neededTime: '09:00' }, [], now).neededTime);
 
   // Trùng với đề nghị đang mở, không phân biệt hoa thường và khoảng trắng.
-  assert.match(sampleProblems({ ...d, styleCode: 'm01' }, [r], now).styleCode, /NHI/);
+  assert.match(sampleProblems({ ...d, styleCode: 'm01' }, [r], now).styleCode, /của Lan,/);
   assert.deepEqual(sampleProblems(d, [r], now, 'MAU-TAY-1'), {});
   assert.deepEqual(sampleProblems(d, [{ ...r, status: 'DA_XONG' }], now), {});
   assert.deepEqual(sampleProblems({ ...d, technology: 'Oval' }, [r], now), {});
@@ -1130,7 +1131,7 @@ const item = (o: Record<string, unknown>) => ({
 
   // Chụp lần hai không tự xong theo lần một; mẫu khác, và lệnh sản xuất trùng mã, không gộp vào nhau.
   assert.equal(sharesFrameSet({ ...r, id: 'MAU-TAY-2', neededDate: '2027-01-05' }, r), false);
-  const other = buildSampleRequest({ ...d, styleCode: 'M02' }, { id: 'MAU-TAY-3', by: 'Lan', at: '' });
+  const other = buildSampleRequest({ ...d, styleCode: 'M02' }, { id: 'MAU-TAY-3', by: 'Lan', at: '', requester: 'Lan' });
   const production = { ...r, id: 'KCC-REQ:1', type: 'SAN_XUAT' as const, kehoachNoFrameCode: true };
   assert.equal(groupRequestsByStyle([r, other, production], false).length, 3);
   assert.deepEqual(groupRequestsByStyle([r, { ...r, id: 'MAU-TAY-2' }], false).map((g) => g.totalFrames), [6]);
@@ -1158,10 +1159,10 @@ const item = (o: Record<string, unknown>) => ({
   assert.deepEqual([fromFile.added.length, fromFile.updated, fromFile.requests[0]], [0, 0, mine]);
 
   // Gửi, sửa.
-  const meta = { id: 'MAU-TAY-9', by: 'Hoa', at: 'moi' };
+  const meta = { id: 'MAU-TAY-9', by: 'Hoa', at: 'moi', requester: 'Hoa' };
   assert.deepEqual(applySampleDraft([other], d, meta, now)!.map((q) => q.id), ['MAU-TAY-9', 'MAU-TAY-3']);
   const edited = applySampleDraft([other, r], { ...d, lines: [line] }, meta, now, 'MAU-TAY-1')!;
-  assert.deepEqual([edited[1].id, edited[1].createdBy, edited[1].createdAt, edited[1].framesCount, edited[1].selectedLayers.length], ['MAU-TAY-1', 'Lan', '30/12/2026 10:00', 1, 1]);
+  assert.deepEqual([edited[1].id, edited[1].createdBy, edited[1].createdAt, edited[1].framesCount, edited[1].sampleSheet?.requester], ['MAU-TAY-1', 'Lan (@lan)', '30/12/2026 10:00', 1, 'Lan']);
   assert.equal(applySampleDraft([r], d, meta, now), null);
   assert.equal(applySampleDraft([], d, meta, now, 'MAU-TAY-1'), null);
   assert.equal(applySampleDraft([{ ...r, completedFrameIndices: [0] }], { ...d, lines: [line] }, meta, now, 'MAU-TAY-1'), null);
