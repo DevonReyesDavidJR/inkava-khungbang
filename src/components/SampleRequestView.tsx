@@ -8,6 +8,7 @@ import { getVietnamNow } from '../utils/prepSchedule';
 import { canChangeSample, draftFromSample, MAX_SAMPLE_FRAMES, sampleProblems, type SampleDraft } from '../utils/sampleRequests';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Dialog, dialogBtn, dialogCheckbox, dialogInput } from './Dialog';
+import { FeatureIcon } from './FeatureIcon';
 import { PageHeader } from './PageHeader';
 import { SampleTable } from './SampleTable';
 import { EmptyFrameIllustration } from './ScreenMotif';
@@ -34,10 +35,10 @@ export function SampleRequestView() {
 
       {notice && !form && <SentNotice>{notice}</SentNotice>}
 
-      <section className="overflow-hidden rounded-xl border border-ink-border bg-white">
-        <div className="border-b border-ink-border px-4 py-3 sm:px-5">
-          <h2 className="text-lg font-semibold text-ink-charcoal">Đã gửi, chưa chụp ({mine.length})</h2>
-          <p className="text-sm text-ink-muted">Phòng Bảng bắt đầu chụp thì mẫu chỉ còn ở Tổng quan, không sửa hoặc rút được nữa.</p>
+      <section className="overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
+        <div className="border-b border-ink-border px-4 py-3">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-ink-charcoal sm:text-lg"><FeatureIcon name="samples" size="section" /> Đã gửi, chưa chụp ({mine.length})</h2>
+          <p className="text-xs text-ink-muted">Phòng Bảng bắt đầu chụp thì mẫu chỉ còn ở Tổng quan, không sửa hoặc rút được nữa.</p>
         </div>
         {mine.length ? (
           <SampleTable

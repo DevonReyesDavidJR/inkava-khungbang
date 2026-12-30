@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { KpiFilter } from './KpiFilter';
 import { CaretLeft, CaretRight, FileXls, MagnifyingGlass } from '@phosphor-icons/react';
 import { addIsoDays, formatVnDateFull, getWeekMonday, isNextWeek, TODAY } from '../data/seedData';
 import { lookupScreenRoomShotsBetween } from '../services/screenRoomPlan';
@@ -126,27 +127,6 @@ function Progress({ row }: { row: PlanVsShotRow }) {
 }
 
 /** Ô số bấm được để lọc bảng bên dưới; bấm lần nữa để bỏ lọc. */
-function KpiFilter({ label, mark, value, unit, note, tone, active, onClick }: { label: string; mark?: string; value: ReactNode; unit?: string; note: string; tone: string; active: boolean; onClick: () => void }) {
-  const sub = active ? 'text-white' : 'text-ink-muted';
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={`flex flex-col items-start gap-1 px-4 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-4 ${active ? 'bg-ink-accent text-white focus-visible:outline-white' : 'bg-white hover:bg-ink-paper focus-visible:outline-ink-charcoal'}`}
-    >
-      <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${sub}`}>
-        {mark && <span className={`size-2 rounded-sm ${mark}`} aria-hidden="true" />}
-        {label}
-      </span>
-      <span className={`text-3xl font-semibold tabular-nums ${active ? 'text-white' : tone}`}>
-        {value} {unit && <span className={`text-sm font-medium ${sub}`}>{unit}</span>}
-      </span>
-      <span className={`text-xs tabular-nums ${sub}`}>{note}</span>
-    </button>
-  );
-}
-
 /** Đối chiếu mã kế hoạch với mã đã tô xanh trong file Phòng Bảng; % tính trên tổng khung đã chụp. Chỉ admin thấy. */
 export function PlanVsShotPanel() {
   const { requests, kehoachAssignments, nextWeekAssignments, supportRequests, offPlanNotes } = useKhungBan();
