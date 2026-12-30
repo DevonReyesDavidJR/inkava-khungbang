@@ -2,7 +2,7 @@ import { addIsoDays, getMachineTechnologies, TODAY } from '../data/seedData';
 import { sortSizesNaturally } from '../services/kehoachApi';
 import type { ScreenRoomPlanRow } from '../types/khungban';
 
-/** Quy ước: file Phòng Bảng tô xanh lá = đã chụp; mọi màu khác hoặc không có dòng = chưa chụp. */
+/** Quy ước: file Phòng Bảng tô xanh đậm = đã chụp; mọi màu khác (kể cả xanh nhạt) hoặc không có dòng = chưa chụp. */
 export type ShotStatus = 'done' | 'missing' | 'unknown';
 
 export const refKey = (ref: string) => ref.normalize('NFC').trim().replace(/\s+/g, ' ').toUpperCase();
@@ -73,12 +73,11 @@ const sizeNumbers = (text: string) => (text.match(/\d+/g) ?? []).map(Number);
  * Có nhóm size của lệnh (vd. "8A/XS->10A/S") thì chỉ xét dòng có size nằm trong khoảng đó
  * (dòng "SIZE - 8-16A" khớp, "4-7A" không); dòng không ghi số size vẫn xét. Không dòng nào khớp size thì xét cả màu.
  */
-export function colorShotFromPlan(rows: ScreenRoomPlanRow[] | undefined, tech: string, color: string, nhomSize: string[] = []): ColorShot {
+export function colorShotFromPlan(rows: ScreenRoomPlanRow[] | undefined, tech: string, color: string, nhomSize: string[] = [], recentFrom = addIsoDays(TODAY, -30)): ColorShot {
   if (!rows) return { status: 'unknown', general: false, rows: [] };
   const key = colorKey(color);
   const ofTech = rows.filter((row) => row.sheet === 'NANG-LUC-CHUP-BANG' && sameTech(row.technology, tech));
   const exactColor = ofTech.filter((row) => row.color && colorKey(row.color) === key);
-  const recentFrom = addIsoDays(TODAY, -30);
   const sameColor = exactColor.length > 0 ? exactColor
     : ofTech.filter((row) => !row.color.trim() && (ISO_DATE.test(row.date) ? row.date >= recentFrom && (row.shotCompleted || row.date <= TODAY) : !row.shotCompleted));
   const range = sizeNumbers(nhomSize.join(' '));

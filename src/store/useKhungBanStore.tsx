@@ -42,7 +42,7 @@ import {
 import { mergeStates, newRecordId, MAX_AUDIT_LOGS, MAX_NOTIFICATIONS } from '../utils/stateMerge';
 import { registerFrameKey } from '../utils/registerFrame';
 import { retainMissingRequests, withBacklogFlag, backlogSince } from '../utils/backlog';
-import { getOpenShootKeys, isGroupSizeWaitingShoot, pruneFrameWarehouse, pruneOldRecords, styleKey, verifiedFrameKey } from '../utils/demandScope';
+import { getOpenShootKeys, isGroupSizeWaitingShoot, pruneFrameWarehouse, pruneOldRecords, stampIsoDate, styleKey, verifiedFrameKey } from '../utils/demandScope';
 import { SCREEN_ROOM_SHOT_MIN_DATE, type SampleExcelRow, type SampleParseMeta } from '../utils/excelUtils';
 import {
   fetchKhungCanChup,
@@ -68,7 +68,7 @@ import {
 import { refKey as screenRefKey } from '../utils/screenRoomStatus';
 import { shotRecordsFromRequests } from '../utils/shotStatus';
 import { isNoFrameCodeRequest, reopenStripped, sameStyleAndTech, sharesFrameSet, strippedAfterShot } from '../utils/frameSet';
-import { completeRequestByShot, confirmExtraShot as confirmExtraShotRecord, EXTRA_SHOT_CONFIRMER, type ShotNotInPlan, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, multiFrameSizes, shotEntriesFor, shotEntryFrames, tickRequestBySize, tickRequestByScreenColors, withTickNote } from '../utils/screenRoomTick';
+import { completeRequestByShot, confirmExtraShot as confirmExtraShotRecord, EXTRA_SHOT_CONFIRMER, type ShotNotInPlan, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, isFileConfirmer, multiFrameSizes, reopenFileShot, reviewFileShots, shotEntriesFor, shotEntryFrames, tickRequestBySize, tickRequestByScreenColors, withTickNote } from '../utils/screenRoomTick';
 import { getPermissions } from '../auth/permissions';
 import { applySampleDraft, canWithdrawSample, isManualSample, sampleDetail, sampleGroupKey, sampleSheetOf, splitSample, splitSampleLines, type SampleDraft } from '../utils/sampleRequests';
 import { offPlanNoteProblem, saveOffPlanNotes } from '../utils/offPlanNotes';
@@ -1659,7 +1659,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const extra = pushLogAndNotif(prev, {
         action: 'Tự xác nhận chụp ngoài kế hoạch',
         entity: 'NANG-LUC-CHUP-BANG',
-        detail: added.map((item) => `${item.ref} ${item.technology} ${item.frames} khung (${item.kind === 'EXTRA' ? 'chụp thêm' : 'ngoài kế hoạch'})`).join('; '),
+        detail: added.map((item) => `${item.ref} ${item.technology} ${item.frames} khung (${item.kind === 'SUPPORT' ? 'báo in khẩn, hỗ trợ' : item.kind === 'EXTRA' ? 'chụp thêm' : 'ngoài kế hoạch'})`).join('; '),
       });
       return { ...prev, extraShotConfirms, ...extra };
     });
@@ -2314,8 +2314,14 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const applyMatches = (source: PrepRequest[]) => {
       let count = 0;
       let noted = false;
-      const sizesOf = multiFrameSizes(source);
-      const next = source.map((req) => {
+      const reviewed = reviewFileShots(source, rows, cutoffIso);
+      const opened = reviewed.filter((r, i) => r.status !== 'DA_XONG' && source[i].status === 'DA_XONG');
+      // Phiếu đóng nhờ dùng chung bộ khung của phiếu vừa mở lại thì cũng hết căn cứ.
+      const base = !opened.length ? reviewed : reviewed.map((r) =>
+        r.status === 'DA_XONG' && isFileConfirmer(r.completedBy) && opened.some((o) => r.completedBy?.endsWith(`(dùng chung bộ khung ${o.styleCode})`) && sharesFrameSet(o, r))
+          ? reopenFileShot(r) : r);
+      const sizesOf = multiFrameSizes(base);
+      const next = base.map((req) => {
         if (req.status === 'DA_XONG' || req.orderCancelled || isDamagedOrReplacementRequest(req)) return req;
         if (req.screenTickManual) return req;
         const sizes = sizesOf(req);
@@ -2325,7 +2331,33 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         else if (after !== req) noted = true;
         return after;
       });
-      return { next, count, noted };
+      const reopened = next.filter((r, i) => r.status !== 'DA_XONG' && source[i].status === 'DA_XONG');
+      return { next, count, noted: noted || base.some((r, i) => r !== source[i]), reopened };
+    };
+
+    // Lệnh được tự xác nhận đủ khung theo file mà nay không còn dòng xanh, phiếu xong hay bản ghi kho nào làm căn cứ: về chưa kiểm.
+    const oldestRow = rows.reduce((min, row) => (/^\d{4}-/.test(row.date) && row.date < min ? row.date : min), '9999');
+    const dropUnfoundedChecks = (source: DemandOrder[], requests: PrepRequest[], verified: VerifiedFrameRecord[] | undefined) => {
+      const proven = new Set([
+        ...requests.filter((r) => r.status === 'DA_XONG' && !r.orderCancelled).map((r) => verifiedFrameKey(r.styleCode, r.machine, r.groupSize)),
+        ...(verified ?? []).map((v) => v.id),
+      ]);
+      let dropped = 0;
+      const next = source.map((demand) => {
+        const groupSizes = demand.groupSizes.map((g) => {
+          const at = stampIsoDate(g.inspectedAt ?? '');
+          if (g.inspectionStatus !== 'DU_KHUNG' || !isFileConfirmer(g.inspectedBy) || at < addIsoDays(TODAY, -30)) return g;
+          const from = addIsoDays([demand.productionDate || demand.neededDate || at, at].sort()[0], -30);
+          if (oldestRow > from || proven.has(verifiedFrameKey(demand.styleCode, demand.machine, g.groupSize) ?? '')) return g;
+          const tech = getMachineTechnology(demand.machine);
+          const shot = shotEntriesFor(shotEntries, demand.styleCode, demand.customer, from).filter((entry) => entry.tech === tech);
+          if (shot.length && shotEntryFrames(shot) >= g.framesRequired) return g;
+          dropped += 1;
+          return { ...g, inspectionStatus: 'CHUA_KIEM' as const, inspectedAt: undefined, inspectedBy: undefined, inspectionNote: undefined, awaitingFinalConfirm: false };
+        });
+        return groupSizes.some((g, i) => g !== demand.groupSizes[i]) ? { ...demand, groupSizes } : demand;
+      });
+      return { next, dropped };
     };
 
     // Khung mới chụp (tích xanh trong Phòng Bảng) thì tự xác nhận đã kiểm. Cùng mã hàng, cùng công nghệ,
@@ -2366,23 +2398,35 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
 
     const baseState = stateRef.current ?? state;
-    const { count: matchedCount, noted: notesChanged } = applyMatches(baseState.requests);
-    const checkedPreview = applyDemandChecks(baseState.demands).count;
-    if (matchedCount === 0 && checkedPreview === 0 && !notesChanged) return 0;
+    // Bỏ bản ghi kho do file tự ghi cho phiếu vừa mở lại; bản ghi do người xác nhận thì giữ.
+    const reconcile = (prev: KhungBanState) => {
+      const matched = applyMatches(prev.requests);
+      const verifiedFrames = matched.reopened.reduce((list, r) => {
+        const keep = new Set(removeVerifiedForStyleFrame(list, r.styleCode, r.groupSize, r.machine));
+        return list?.filter((v) => keep.has(v) || !isFileConfirmer(v.verifiedBy));
+      }, prev.verifiedFrames);
+      const { next, dropped } = dropUnfoundedChecks(prev.demands, matched.next, verifiedFrames);
+      return { ...matched, verifiedFrames, dropped, checks: applyDemandChecks(next) };
+    };
+    const { count: matchedCount, noted: notesChanged, dropped: droppedPreview, checks: checkedPreview } = reconcile(baseState);
+    if (matchedCount === 0 && checkedPreview.count === 0 && droppedPreview === 0 && !notesChanged) return 0;
 
     setState((prev) => {
-      const { next: requests, count, noted } = applyMatches(prev.requests);
-      const { next: demands, count: checked } = applyDemandChecks(prev.demands);
-      // Chỉ đổi lý do chưa tự tích: lưu, không ghi nhật ký.
-      if (count === 0 && checked === 0) return noted ? { ...prev, requests } : prev;
+      const { next: requests, count, noted, reopened, dropped, verifiedFrames: keptFrames, checks: { next: demands, count: checked } } = reconcile(prev);
+      // Chỉ đổi lý do chưa tự tích hoặc ngày chụp: lưu, không ghi nhật ký.
+      if (count === 0 && checked === 0 && dropped === 0 && reopened.length === 0) return noted ? { ...prev, requests } : prev;
       // Kho chứa khung chỉ ghi "đã chụp" từ phiếu vừa tích xong, không từ dòng xanh của file.
       const wasDone = new Set(prev.requests.filter((r) => r.status === 'DA_XONG').map((r) => r.id));
       const shotAdds = shotRecordsFromRequests(requests.filter((r) => !wasDone.has(r.id)), nowFullStr(), 'Phòng Bảng (tích xanh, tự xác nhận)');
-      const verifiedFrames = shotAdds.length > 0 ? upsertVerifiedFrames(prev.verifiedFrames, shotAdds) : prev.verifiedFrames;
+      const verifiedFrames = shotAdds.length > 0 ? upsertVerifiedFrames(keptFrames, shotAdds) : keptFrames;
       const extra = pushLogAndNotif(prev, {
         action: 'Đối chiếu tích xanh Phòng Bảng',
         entity: 'NANG-LUC-CHUP-BANG',
-        detail: `Chuyển Đã xong cho ${count} lệnh và tự xác nhận đã kiểm cho ${checked} mã khớp các ô tích xanh đã chụp trong file Phòng Bảng.`,
+        detail: [
+          (count > 0 || checked > 0) && `Tích đã chụp cho ${count} lệnh và tự xác nhận đã kiểm cho ${checked} mã khớp các ô tô xanh đậm trong file Phòng Bảng.`,
+          reopened.length > 0 && `Bỏ xác nhận ${reopened.length} lệnh vì file không đủ dòng xanh đậm: ${reopened.map((r) => `${r.styleCode} (${r.groupSize})`).join(', ')}.`,
+          dropped > 0 && `Đưa ${dropped} mã khung về chưa kiểm.`,
+        ].filter(Boolean).join(' '),
       });
       return { ...prev, requests, demands, verifiedFrames, ...extra };
     });

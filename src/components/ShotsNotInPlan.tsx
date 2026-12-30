@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle, Copy, WarningCircle } from '@phosphor-icons/react';
+import { CheckCircle, Copy, Lightning, WarningCircle } from '@phosphor-icons/react';
 import { formatVnDateFull, TODAY } from '../data/seedData';
 import { lookupScreenRoomShotsOn } from '../services/screenRoomPlan';
 import { useKhungBan } from '../store/useKhungBanStore';
@@ -12,7 +12,7 @@ const POLL_MS = 60_000;
 
 /**
  * Mã đã tô xanh (đã chụp) trong file Phòng Bảng ngày `day` mà kế hoạch tuần này không có phiếu:
- * ngoài kế hoạch (nhãn vàng) hoặc chụp thêm cho mã API đã báo đủ khung (nhãn xám).
+ * ngoài kế hoạch (nhãn vàng) hoặc chụp thêm cho mã API đã báo đủ khung (nhãn xám). Dòng hỗ trợ là báo in khẩn, luôn hiện riêng.
  * Ô tô xanh là xác nhận đã chụp: tự ghi lại (nguồn + giờ), không tin riêng trạng thái API.
  */
 export function ShotsNotInPlan({ day, requests, schedule }: { day: string; requests: PrepRequest[]; schedule: { ref: string; day: string }[] }) {
@@ -31,10 +31,11 @@ export function ShotsNotInPlan({ day, requests, schedule }: { day: string; reque
     };
   }, [day]);
 
-  // Ngoài kế hoạch trước, chụp thêm sau, chụp trước cho tuần sau cuối cùng.
-  const items = shotsNotInPlan(rows, requests, day, schedule)
+  const kindOrder = { SUPPORT: 0, NOT_IN_PLAN: 1, EXTRA: 2 };
+  // Báo in khẩn trước, rồi ngoài kế hoạch, chụp thêm sau, chụp trước cho tuần sau cuối cùng.
+  const items = shotsNotInPlan(rows, requests, day, schedule, true)
     .map((item) => ({ ...item, nextWeek: item.kind === 'NOT_IN_PLAN' && isShotForNextWeek(item, nextWeekAssignments) }))
-    .sort((a, b) => Number(a.nextWeek) - Number(b.nextWeek) || (a.kind === b.kind ? 0 : a.kind === 'NOT_IN_PLAN' ? -1 : 1));
+    .sort((a, b) => Number(a.nextWeek) - Number(b.nextWeek) || kindOrder[a.kind] - kindOrder[b.kind]);
   const confirmById = new Map((extraShotConfirms ?? []).map((c) => [c.id, c]));
   const unconfirmed = items.filter((item) => !confirmById.has(item.id));
   const unconfirmedKey = unconfirmed.map((item) => item.id).join('|');
@@ -46,19 +47,23 @@ export function ShotsNotInPlan({ day, requests, schedule }: { day: string; reque
     if (unconfirmedKey) confirmRef.current(pendingRef.current);
   }, [unconfirmedKey]);
   if (items.length === 0) return null;
-  const missingNotes = items.filter((item) => !item.nextWeek && !offPlanNotes?.some((n) => n.id === item.id)).length;
+  const missingNotes = items.filter((item) => !item.nextWeek && item.kind !== 'SUPPORT' && !offPlanNotes?.some((n) => n.id === item.id)).length;
 
   return (
     <section aria-labelledby="not-in-plan-title" className="min-w-0 max-w-full overflow-hidden rounded-xl border border-ink-border bg-white shadow-2xs">
       <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-ink-border bg-ink-paper px-4 py-2">
         <h3 id="not-in-plan-title" className="text-sm font-semibold text-ink-charcoal">
-          {items.every((item) => item.nextWeek) ? 'Đã chụp trước cho tuần sau' : items.some((item) => item.nextWeek) ? 'Đã chụp ngoài kế hoạch và cho tuần sau' : 'Đã chụp ngoài kế hoạch'} {day === TODAY ? 'hôm nay' : `ngày ${formatVnDateFull(day)}`}
+          Đã chụp {[
+            items.some((item) => item.kind === 'SUPPORT') && 'báo in khẩn',
+            items.some((item) => item.kind !== 'SUPPORT' && !item.nextWeek) && 'ngoài kế hoạch',
+            items.some((item) => item.nextWeek) && 'trước cho tuần sau',
+          ].filter(Boolean).join(', ')} {day === TODAY ? 'hôm nay' : `ngày ${formatVnDateFull(day)}`}
           <span className="ml-2 text-xs font-normal text-ink-muted tabular-nums">
             {items.length} mã · {items.reduce((sum, item) => sum + item.frames, 0)} khung
           </span>
           {missingNotes > 0 && <span className="ml-2 text-xs font-medium text-amber-900">{missingNotes} mã chưa ghi chú</span>}
         </h3>
-        <span className="text-xs text-ink-muted">Ô tô xanh trong file Phòng Bảng = đã xác nhận chụp</span>
+        <span className="text-xs text-ink-muted">Ô tô xanh đậm trong file Phòng Bảng = đã xác nhận chụp</span>
       </header>
       <ul className="divide-y divide-ink-border">
         {items.map((item) => {
@@ -67,10 +72,14 @@ export function ShotsNotInPlan({ day, requests, schedule }: { day: string; reque
             <li key={item.id} className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-start">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  {item.nextWeek ? <NextWeekTag /> : item.kind === 'EXTRA' ? (
+                  {item.nextWeek ? <NextWeekTag /> : item.kind === 'SUPPORT' ? (
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-red-50 px-1.5 py-0.5 text-xs font-medium text-red-800 ring-1 ring-red-200">
+                      <Lightning size={11} weight="fill" aria-hidden="true" /> Báo in khẩn · Hỗ trợ
+                    </span>
+                  ) : item.kind === 'EXTRA' ? (
                     <span
                       className="inline-flex items-center gap-1 rounded-lg bg-ink-well px-1.5 py-0.5 text-xs font-medium text-ink-muted ring-1 ring-ink-border"
-                      title="Mã có lịch in tuần này nhưng API Kế hoạch đã báo đủ khung: dòng xanh này là chụp thêm, hỗ trợ hoặc chụp lại."
+                      title="Mã có lịch in tuần này nhưng API Kế hoạch đã báo đủ khung: dòng xanh này là chụp thêm hoặc chụp lại."
                     >
                       <Copy size={11} weight="bold" aria-hidden="true" /> Chụp thêm · Kế hoạch đã báo đủ khung
                     </span>
@@ -101,7 +110,7 @@ export function ShotsNotInPlan({ day, requests, schedule }: { day: string; reque
                     );
                   })}
                 </ul>
-                {!item.nextWeek && <OffPlanNoteControl
+                {!item.nextWeek && item.kind !== 'SUPPORT' && <OffPlanNoteControl
                   ids={[item.id]}
                   code={item.ref}
                   summary={`${item.frames} khung, chụp ngày ${formatVnDateFull(item.date)}`}

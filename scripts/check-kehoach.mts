@@ -323,6 +323,51 @@ const item = (o: Record<string, unknown>) => ({
   assert.deepEqual(rows.map((r) => [r.ref, r.groupSize, r.date]), [['12557', 'SIZE 8-16A', '2026-12-18'], ['8136', '', '2027-01-02'], ['12331', '', '3-Mar']]);
 }
 
+// Chỉ xanh đậm 00B050 là đã chụp; xanh nhạt là màu phân ngày của lịch (12349 ngày 30/12). Soát lại phiếu do file tự đóng.
+{
+  const { default: Xs, ...rest } = await import('xlsx') as any;
+  const X = Xs ?? rest;
+  const { parseScreenRoomWorkbookData } = await import('../server/screenRoomWorkbook.mjs');
+  const fill = (rgb: string) => ({ A2: { t: 's', v: '2026-12-30', s: { patternType: 'solid', fgColor: { rgb } } }, C2: { t: 's', v: '12349', s: { patternType: 'solid', fgColor: { rgb } } } });
+  const heads = ['NGÀY CHỤP', 'KHÁCH HÀNG', 'MÃ HÀNG', 'SỐ KHUNG', 'CÔNG NGHỆ', 'NGÀY CẦN'];
+  const parse = (rgb: string) => parseScreenRoomWorkbookData({ utils: X.utils, read: () => ({ Sheets: { 'NANG-LUC-CHUP-BANG': { ...X.utils.aoa_to_sheet([heads]), ...fill(rgb), '!ref': 'A1:F2' } } }) } as any, null as any)[0].shotCompleted;
+  assert.deepEqual(['00B050', 'FF00B050', '92D050', 'A9D18E', 'FFFF00'].map(parse), [true, true, undefined, undefined, undefined]);
+
+  const t = await import('../src/utils/screenRoomTick');
+  const { addIsoDays, formatVnDateFull, TODAY } = await import('../src/data/seedData');
+  const day = (n: number) => addIsoDays(TODAY, n);
+  const row = (o = {}) => ({ sheet: 'NANG-LUC-CHUP-BANG', ref: '347516', customer: '', technology: 'OVAL', color: '', groupSize: '', note: '', frames: '4', date: day(-1), shotDate: day(-1), shotCompleted: true, ...o }) as any;
+  const old = row({ ref: 'CU', date: '2026-05-01' });
+  const closed = (o = {}) => ({ id: 'KCC-REQ:x', styleCode: '347516', customer: 'DECATHLON', machine: 'Oval (OV18)', groupSize: 'OV1', neededDate: TODAY, plannedDate: TODAY, status: 'DA_XONG', framesCount: 11,
+    selectedLayers: Array.from({ length: 11 }, (_, i) => `Màu 8927301 · ${i}`), completedFrameIndices: Array.from({ length: 11 }, (_, i) => i),
+    completedAt: `${formatVnDateFull(TODAY)} 09:34`, completedBy: 'Phòng Bảng (tô xanh màu 8927301 trong file)', ...o }) as any;
+  const review = (r: any, rows: any[]) => t.reviewFileShots([r], rows, '2026-04-01')[0];
+  const support = [old, row({ note: 'HỖ TRỢ', frames: '2' }), row({ note: 'HỖ TRỢ' })];
+  const opened = review(closed(), support);
+  assert.deepEqual([opened.status, opened.completedFrameIndices, opened.completedAt, opened.screenTickManual], ['DA_XEP', [], undefined, undefined]);
+  assert.equal(review(opened, support), opened);
+  // Đủ khung: giữ, giờ xong là ngày trong file; chạy lại không đổi. Thêm dòng chưa xanh sau đó hay lịch dời ngày vẫn giữ.
+  const enough = [old, row({ frames: '11' })];
+  const kept = review(closed(), enough);
+  assert.deepEqual([kept.status, kept.completedAt], ['DA_XONG', formatVnDateFull(day(-1))]);
+  assert.equal(review(kept, enough), kept);
+  assert.equal(review({ ...kept, neededDate: day(60) }, [...enough, row({ shotCompleted: false, color: '8927301' })]).status, 'DA_XONG');
+  // Người bấm, API xác nhận, đã sửa tay, hoặc file chưa có dòng cũ: không đụng.
+  for (const o of [{ completedBy: 'Phòng Bảng' }, { completedBy: 'API Kế hoạch (Đạt)' }, { screenTickManual: true }]) { const r = closed(o); assert.equal(review(r, support), r); }
+  const fresh = closed(); assert.equal(review(fresh, support.slice(1)), fresh);
+  // Size: dòng xanh của size khác không giữ được phiếu.
+  const s = closed({ groupSize: '72M_G2_SIZE S', framesCount: 4, selectedLayers: ['1', '2', '3', '4'], completedBy: 'Phòng Bảng (tô xanh size S trong file)' });
+  assert.equal(review(s, [old, row({ groupSize: 'M-L', frames: '6' })]).status, 'DA_XEP');
+  assert.equal(review(s, [old, row({ groupSize: 'S', frames: '4' })]).status, 'DA_XONG');
+  const part = closed({ status: 'DA_XEP', completedFrameIndices: [0, 1], completedAt: undefined, completedBy: undefined, partialNote: 'Đã chụp theo file Phòng Bảng: màu 8927301', partialUpdatedAt: `${formatVnDateFull(TODAY)} 09:34` });
+  assert.deepEqual([review(part, support).completedFrameIndices, review(part, support).partialNote], [[], undefined]);
+
+  // Dòng hỗ trợ là báo in khẩn: hiện riêng dù mã có trong kế hoạch, trừ khi phiếu khẩn trên app đã xong ngày đó.
+  const shots = (reqs: any[], split?: boolean) => t.shotsNotInPlan([...support, row({ frames: '11' })], reqs, day(-1), [], split).map((x) => [x.kind, x.frames, x.id.endsWith('|hotro')]);
+  assert.deepEqual(shots([opened], true), [['SUPPORT', 6, true]]);
+  assert.deepEqual(shots([opened]), []);
+  assert.deepEqual(shots([opened, closed({ type: 'AD_HOC', completedAt: formatVnDateFull(day(-1)) })], true), []);
+}
 
 // 13. Dữ liệu chung: phiếu xong/hủy và lệnh cũ hơn 6 tháng bị bỏ; giữ phiếu mở, lệnh gốc của nó và lệnh còn khung đủ trong kho.
 {
