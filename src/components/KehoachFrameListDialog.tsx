@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { FileXls } from '@phosphor-icons/react';
 import { Dialog, dialogBtn, FrameLabel, NextWeekTag } from './Dialog';
-import { fetchKhungByRef, frameSplitText, findKehoachAssignmentsForStyle, type KehoachFrameDetail, formatKehoachSizeSummary, getKehoachAssignedTechnologies, getKehoachTechnology, getPlannedKehoachFrameLists, KEHOACH_FRAME_COLUMNS, sortSizesNaturally, type KehoachKhungResponse } from '../services/kehoachApi';
+import { frameSplitText, findKehoachAssignmentsForStyle, type KehoachFrameDetail, formatKehoachSizeSummary, getKehoachAssignedTechnologies, getKehoachTechnology, getPlannedKehoachFrameLists, KEHOACH_FRAME_COLUMNS, sortSizesNaturally } from '../services/kehoachApi';
 import { lookupScreenRoomPlan, type ScreenRoomPlanLookup, type ScreenRoomSampleContext } from '../services/screenRoomPlan';
+import { useTlkt } from '../utils/useTlkt';
 import { exportKehoachFrameApproval } from '../utils/excelUtils';
 import { addIsoDays, formatVnDateFull, formatVnDateShort, isNextWeek, TODAY } from '../data/seedData';
 import type { PrepRequest } from '../types/khungban';
@@ -197,9 +198,7 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
   onClose: () => void;
 }) {
   const titleId = useId();
-  const [result, setResult] = useState<KehoachKhungResponse | null>(null);
-  const [error, setError] = useState('');
-  const [attempt, setAttempt] = useState(0);
+  const { data: result, error, note: tlktNote, retry } = useTlkt(styleCode);
   const [plan, setPlan] = useState<ScreenRoomPlanLookup | null>(null);
   const [planError, setPlanError] = useState('');
   const [exporting, setExporting] = useState(false);
@@ -216,22 +215,6 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
     });
     return () => { alive = false; };
   }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchKhungByRef(styleCode, undefined, controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) setResult(data);
-      })
-      .catch((reason: unknown) => {
-        if (!controller.signal.aborted) {
-          setError(reason instanceof Error && reason.name !== 'AbortError'
-            ? reason.message
-            : 'Không tải được danh sách khung từ API Kế hoạch.');
-        }
-      });
-    return () => controller.abort();
-  }, [styleCode, attempt]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -402,10 +385,11 @@ export function KehoachFrameListDialog({ styleCode, samples = [], onClose }: {
           )}
           {realtimeSync.error && <p role="status" className="text-xs text-amber-950">Chưa xác minh lại được lịch máy từ API Kế hoạch.</p>}
           {exportError && <p role="alert" className="text-sm text-red-800">{exportError}</p>}
+          {tlktNote && <p role="status" className="text-xs text-ink-muted">{tlktNote}</p>}
           {error && (
             <div className="space-y-2">
               <p role="alert" className="text-sm text-red-800">Tra cứu bổ sung danh sách khung. {error}</p>
-              <button type="button" onClick={() => { setError(''); setAttempt(attempt + 1); }} className={dialogBtn.secondary}>
+              <button type="button" onClick={retry} className={dialogBtn.secondary}>
                 Thử lại
               </button>
             </div>

@@ -2,11 +2,12 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
 import { assertSharePointUrl, getSharePointSourceFile, handleSharePointFile } from './sharepoint.mjs';
 import { MAX_SCREEN_ROOM_ROWS, parseScreenRoomWorkbookData, SCREEN_ROOM_SHEET } from './screenRoomWorkbook.mjs';
 import { applyStateDelta } from './stateDelta.mjs';
-import { createKehoachCache } from './kehoachCache.mjs';
+import { createKehoachCache, planRefs } from './kehoachCache.mjs';
 import { limitSampleTeamChanges } from './sampleGuard.mjs';
 import {
   getBearerToken,
@@ -28,7 +29,90 @@ const RETENTION_DAYS = 180; // Giữ dữ liệu sao lưu & log đồng bộ tro
 
 // Khóa theo tài khoản + IP từ X-Real-IP (Nginx tự ghi đè, người gửi không giả được), để người khác gõ sai không khóa được Admin thật.
 const failedLoginsByUser = new Map();
-const getSharedKehoach = createKehoachCache();
+// Bản TLKT lưu trong SQLite (nén gzip, khoảng 10 KB mỗi mã) để mở lại là có ngay, kể cả sau khi server khởi động lại.
+const TLKT_KEEP_MS = 3 * 24 * 60 * 60_000;
+const TLKT_WARM_MS = 24 * 60 * 60_000;
+const TLKT_WARM_GAP_MS = 10_000; // tối đa 6 lần/phút, chừa phần lớn hạn mức 30 lần/phút cho người dùng
+const getSharedKehoach = createKehoachCache(Date.now, {
+  saved: {
+    get(url) {
+      const row = db.prepare('SELECT body FROM kehoach_tlkt WHERE url = ? AND saved_at > ?').get(url, Date.now() - TLKT_KEEP_MS);
+      return row ? zlib.gunzipSync(row.body).toString('utf8') : null;
+    },
+    set(url, text) {
+      db.prepare('DELETE FROM kehoach_tlkt WHERE saved_at <= ?').run(Date.now() - TLKT_KEEP_MS);
+      db.prepare('INSERT OR REPLACE INTO kehoach_tlkt (url, saved_at, body) VALUES (?, ?, ?)').run(url, Date.now(), zlib.gzipSync(text));
+    },
+  },
+  onNewPlan: (text) => void warmTlkt(text),
+});
+
+function getStoredKehoachSecret() {
+  const row = db
+    .prepare('SELECT secret_value, header_mode, updated_at, updated_by FROM server_secrets WHERE key_name = ?')
+    .get('ke-hoach');
+  if (row && row.secret_value) {
+    return {
+      key: String(row.secret_value).trim(),
+      headerMode: String(row.header_mode || 'X-API-Key'),
+      updatedAt: String(row.updated_at || ''),
+      source: 'db',
+    };
+  }
+  const envKey = String(process.env.KEHOACH_API_KEY || '').trim();
+  if (envKey) {
+    return {
+      key: envKey,
+      headerMode: 'X-API-Key',
+      updatedAt: 'Biến môi trường server (KEHOACH_API_KEY)',
+      source: 'env',
+    };
+  }
+  return null;
+}
+
+const KEHOACH_TLKT_ROUTE = '/kehoach/public/khung';
+
+/** Gọi API Kế hoạch bằng khóa của server, dùng chung kết quả giữa các máy. Khóa nhớ không chứa API key. */
+function askKehoach(route, params, allowOld = false) {
+  const upstreamUrl = new URL(`https://kehoach.inkava.com.vn${route.replace(/^\/kehoach/, '/api')}`);
+  for (const [k, v] of params.entries()) {
+    if (k.toLowerCase() !== 'api_key') upstreamUrl.searchParams.set(k, v);
+  }
+  const cacheKey = upstreamUrl.toString();
+  const headers = { Accept: 'application/json' };
+  const secret = getStoredKehoachSecret();
+  if (secret?.key) {
+    if (secret.headerMode === 'Authorization-Bearer') headers['Authorization'] = `Bearer ${secret.key}`;
+    else if (secret.headerMode === 'Query-api_key') upstreamUrl.searchParams.set('api_key', secret.key);
+    else headers['X-Api-Key'] = secret.key;
+  }
+  return getSharedKehoach(cacheKey, route === KEHOACH_TLKT_ROUTE, async () => {
+    const upstreamResp = await fetch(upstreamUrl, { headers, signal: AbortSignal.timeout(40_000) });
+    return { status: upstreamResp.status, ok: upstreamResp.ok, text: await upstreamResp.text() };
+  }, allowOld);
+}
+
+// Tải sẵn TLKT các mã trong kế hoạch mà một ngày qua chưa tra, lần lượt từng mã. API báo lỗi thì dừng, đợi bản kế hoạch sau.
+let warmingTlkt = false;
+async function warmTlkt(planText) {
+  if (warmingTlkt) return;
+  warmingTlkt = true;
+  try {
+    const today = new Date(Date.now() + 7 * 60 * 60_000).toISOString().slice(0, 10); // giờ Việt Nam
+    for (const ref of planRefs(planText, today)) {
+      const params = new URLSearchParams({ ref });
+      const recent = db.prepare('SELECT 1 FROM kehoach_tlkt WHERE url = ? AND saved_at > ?').get(`https://kehoach.inkava.com.vn/api/public/khung?${params}`, Date.now() - TLKT_WARM_MS);
+      if (recent) continue;
+      await new Promise((resolve) => setTimeout(resolve, TLKT_WARM_GAP_MS).unref());
+      if (!(await askKehoach(KEHOACH_TLKT_ROUTE, params)).ok) break;
+    }
+  } catch (err) {
+    console.error('[tlkt-warm]', err instanceof Error ? err.message : err);
+  } finally {
+    warmingTlkt = false;
+  }
+}
 // Cache trong RAM cho kế hoạch Phòng Bảng (~1,6 MB JSON) để không JSON.parse lại trên mỗi request.
 let cachedScreenRoomPlan = null;
 let sessionSecret = process.env.SESSION_SECRET || '';
@@ -409,6 +493,12 @@ async function initDatabase() {
       file_name TEXT NOT NULL,
       synced_at TEXT NOT NULL,
       data BLOB NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS kehoach_tlkt (
+      url TEXT PRIMARY KEY,
+      saved_at INTEGER NOT NULL,
+      body BLOB NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS screen_room_sync (
@@ -1612,30 +1702,6 @@ const server = http.createServer(async (req, res) => {
       return `${k.slice(0, 4)}••••${k.slice(-4)}`;
     };
 
-    const getStoredKehoachSecret = () => {
-      const row = db
-        .prepare('SELECT secret_value, header_mode, updated_at, updated_by FROM server_secrets WHERE key_name = ?')
-        .get('ke-hoach');
-      if (row && row.secret_value) {
-        return {
-          key: String(row.secret_value).trim(),
-          headerMode: String(row.header_mode || 'X-API-Key'),
-          updatedAt: String(row.updated_at || ''),
-          source: 'db',
-        };
-      }
-      const envKey = String(process.env.KEHOACH_API_KEY || '').trim();
-      if (envKey) {
-        return {
-          key: envKey,
-          headerMode: 'X-API-Key',
-          updatedAt: 'Biến môi trường server (KEHOACH_API_KEY)',
-          source: 'env',
-        };
-      }
-      return null;
-    };
-
     if (route === '/admin/api-key' && method === 'GET') {
       const caller = authenticateRequest(req);
       if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
@@ -1700,33 +1766,15 @@ const server = http.createServer(async (req, res) => {
       const caller = authenticateRequest(req);
       if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
 
-      const upstreamPath = route.replace(/^\/kehoach/, '/api');
-      const upstreamUrl = new URL(`https://kehoach.inkava.com.vn${upstreamPath}`);
-      for (const [k, v] of url.searchParams.entries()) {
-        if (k.toLowerCase() !== 'api_key') upstreamUrl.searchParams.set(k, v);
-      }
-
-      const headers = { Accept: 'application/json' };
-      const secret = getStoredKehoachSecret();
-      if (secret?.key) {
-        if (secret.headerMode === 'Authorization-Bearer') {
-          headers['Authorization'] = `Bearer ${secret.key}`;
-        } else if (secret.headerMode === 'Query-api_key') {
-          upstreamUrl.searchParams.set('api_key', secret.key);
-        } else {
-          headers['X-Api-Key'] = secret.key;
-        }
-      }
-
       try {
-        const { status, text } = await getSharedKehoach(upstreamUrl.toString(), route === '/kehoach/public/khung', async () => {
-          const upstreamResp = await fetch(upstreamUrl, { headers, signal: AbortSignal.timeout(40_000) });
-          return { status: upstreamResp.status, ok: upstreamResp.ok, text: await upstreamResp.text() };
-        });
+        const allowOld = url.searchParams.get('old') === '1';
+        url.searchParams.delete('old');
+        const { status, text, old } = await askKehoach(route, url.searchParams, allowOld);
         res.writeHead(status, {
           'Content-Type': 'application/json; charset=utf-8',
           'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
+          ...(old && { 'X-Tlkt-Old': '1' }),
         });
         res.end(text);
         return;

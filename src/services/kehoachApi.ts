@@ -371,6 +371,7 @@ export interface KehoachKhungItem {
 }
 
 export interface KehoachKhungResponse {
+  builtAt?: string;
   asOf: string;
   syncRun: number;
   ref: string;
@@ -1945,10 +1946,12 @@ function alignTlktToFrameTechnology(response: KehoachKhungResponse): KehoachKhun
   return { ...response, items };
 }
 
+/** `onSaved`: nhận ngay bản server đã lưu (nếu có) trong lúc chờ; kết quả trả về luôn là bản mới. */
 export async function fetchKhungByRef(
   ref: string,
   season?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onSaved?: (saved: KehoachKhungResponse) => void
 ): Promise<KehoachKhungResponse> {
   const cleanRef = ref.trim();
   const cleanSeason = (season ?? '').trim();
@@ -1957,7 +1960,13 @@ export async function fetchKhungByRef(
   }
 
   const params = new URLSearchParams({ ref: cleanRef });
-  if (cleanSeason) params.set('season', cleanSeason);
+  if (onSaved && isServerApiMode()) params.set('old', '1');
+  // Tra cả mã rồi lọc mùa, để mọi nơi dùng chung một bản đã nhớ (API lọc mùa ra đúng các dòng này).
+  const parse = async (res: Response) => {
+    const all = await res.json() as KehoachKhungResponse;
+    const items = cleanSeason ? (all.items ?? []).filter((item) => kehoachRefKey(item.season ?? '') === kehoachRefKey(cleanSeason)) : all.items;
+    return alignTlktToFrameTechnology(normalizeKhungTotals({ ...all, items }));
+  };
 
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -2003,7 +2012,11 @@ export async function fetchKhungByRef(
     if (!res.ok) {
       throw new Error(`API trả về mã lỗi HTTP ${res.status}.`);
     }
-    return alignTlktToFrameTechnology(normalizeKhungTotals(await res.json() as KehoachKhungResponse));
+    const data = await parse(res);
+    if (!res.headers.get('X-Tlkt-Old')) return data;
+    onSaved?.(data);
+    window.clearTimeout(timer);
+    return await fetchKhungByRef(ref, season, signal);
   } finally {
     window.clearTimeout(timer);
     signal?.removeEventListener('abort', abort);
