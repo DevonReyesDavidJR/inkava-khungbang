@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { MagnifyingGlass } from '@phosphor-icons/react';
+import { useRef, useState } from 'react';
+import { CaretDown, MagnifyingGlass } from '@phosphor-icons/react';
 import { TODAY } from '../data/seedData';
 import { useKhungBan } from '../store/useKhungBanStore';
 import type { PrepRequest } from '../types/khungban';
@@ -35,10 +35,13 @@ function LineBadge({ done, frames, due }: { done: number; frames: number; due: b
   );
 }
 
-/** Tổng quan của Phòng Mẫu: mẫu nào đã chụp, mẫu nào chưa, theo các cột của sheet Mẫu. */
+/** Tổng quan của Phòng Mẫu: mẫu chưa chụp xong hiện sẵn, mẫu đã chụp đủ thu gọn, theo các cột của sheet Mẫu. */
 export function SampleOverview() {
   const { requests } = useKhungBan();
   const [filter, setFilter] = useState<SampleState | null>(null);
+  // Mẫu đã chụp đủ thu gọn; tìm kiếm thì tự mở để không sót.
+  const [doneOpen, setDoneOpen] = useState(false);
+  const doneRef = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState('');
 
   const q = styleKey(search);
@@ -51,7 +54,16 @@ export function SampleOverview() {
       ? b.neededDate.localeCompare(a.neededDate)
       : Number(b.urgent) - Number(a.urgent) || a.neededDate.localeCompare(b.neededDate))),
   }));
-  const shown = groups.filter((g) => !filter || g.id === filter).flatMap((g) => g.list);
+  const pending = groups.filter((g) => g.id !== 'XONG');
+  const shot = groups.find((g) => g.id === 'XONG')!.list;
+  const shown = pending.filter((g) => !filter || g.id === filter).flatMap((g) => g.list);
+  const left = pending.reduce((s, g) => s + g.list.length, 0);
+  const find = (text: string) => { setSearch(text); setDoneOpen(Boolean(text)); };
+  const toggleDone = () => {
+    setDoneOpen(!doneOpen);
+    if (!doneOpen) requestAnimationFrame(() => doneRef.current?.scrollIntoView({ block: 'start' }));
+  };
+  const last = { cell: (r: PrepRequest, l: { done: number; frames: number }) => <LineBadge {...l} due={r.neededDate <= TODAY} /> };
   const total = framesOf(found);
   const done = found.reduce((s, r) => s + sampleRows(r).reduce((n, l) => n + l.done, 0), 0);
   const pct = total ? Math.floor((done / total) * 100) : 0;
@@ -76,39 +88,50 @@ export function SampleOverview() {
 
         <div role="group" aria-label="Lọc theo tình trạng chụp" className="grid grid-cols-3 gap-px border-b border-ink-border bg-ink-border">
           {groups.map((g) => (
-            <KpiFilter key={g.id} label={g.label} mark={g.mark} tone={g.tone} value={g.list.length} unit="mẫu" note={`${framesOf(g.list)} khung`} active={filter === g.id} onClick={() => setFilter(filter === g.id ? null : g.id)} />
+            <KpiFilter key={g.id} label={g.label} mark={g.mark} tone={g.tone} value={g.list.length} unit="mẫu" note={`${framesOf(g.list)} khung`} active={g.id === 'XONG' ? doneOpen : filter === g.id} onClick={() => (g.id === 'XONG' ? toggleDone() : setFilter(filter === g.id ? null : g.id))} />
           ))}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 border-b border-ink-border px-4 py-2.5">
           <p role="status" className="text-sm tabular-nums text-ink-charcoal">
-            {shown.length === all.length ? `Tất cả ${all.length} mẫu` : `Đang xem ${shown.length} / ${all.length} mẫu`}
+            {shown.length === left ? `${left} mẫu chưa chụp xong` : `Đang xem ${shown.length} / ${left} mẫu chưa chụp xong`}
           </p>
           {filter || q ? (
-            <button type="button" onClick={() => { setFilter(null); setSearch(''); }} className="min-h-11 rounded-lg border border-ink-border px-3 text-xs font-medium text-ink-charcoal transition-colors hover:bg-ink-paper sm:min-h-9">Xem tất cả</button>
+            <button type="button" onClick={() => { setFilter(null); find(''); }} className="min-h-11 rounded-lg border border-ink-border px-3 text-xs font-medium text-ink-charcoal transition-colors hover:bg-ink-paper sm:min-h-9">Bỏ lọc</button>
           ) : (
             <p className="text-xs text-ink-muted">Bấm một ô số ở trên để lọc</p>
           )}
           <label className="relative ml-auto w-full sm:w-64">
             <span className="sr-only">Tìm ref, khách hàng, người đề nghị</span>
             <MagnifyingGlass size={14} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
-            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tìm ref, khách, người đề nghị" className="min-h-11 w-full rounded-lg border border-ink-border pl-7 pr-2 text-sm text-ink-charcoal placeholder:text-ink-muted sm:min-h-9" />
+            <input type="search" value={search} onChange={(e) => find(e.target.value)} placeholder="Tìm ref, khách, người đề nghị" className="min-h-11 w-full rounded-lg border border-ink-border pl-7 pr-2 text-sm text-ink-charcoal placeholder:text-ink-muted sm:min-h-9" />
           </label>
         </div>
 
         {shown.length ? (
           <SampleTable
             key={filter ?? 'tat-ca'}
-            label="Tình trạng chụp từng mẫu"
+            label="Mẫu chưa chụp xong"
             requests={shown}
             groupOf={(r) => { const g = groups.find((s) => s.id === sampleState(r))!; return { label: g.label, mark: g.mark, count: g.list.length }; }}
             lastHead="Đã hoàn thành"
-            last={{ cell: (r, l) => <LineBadge {...l} due={r.neededDate <= TODAY} /> }}
+            last={last}
           />
         ) : (
           <div className="space-y-2 p-8 text-center text-sm text-ink-muted">
             <EmptyFrameIllustration compact />
-            <p>{q ? 'Không tìm thấy mẫu nào khớp.' : 'Không có mẫu nào.'}</p>
+            <p>{q ? 'Không có mẫu chưa chụp nào khớp.' : 'Không còn mẫu nào chờ chụp.'}</p>
+          </div>
+        )}
+
+        {shot.length > 0 && (
+          <div ref={doneRef} className="scroll-mt-20 border-t border-ink-border">
+            <button type="button" aria-expanded={doneOpen} onClick={() => setDoneOpen(!doneOpen)} className="flex min-h-12 w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold text-ink-charcoal transition-colors hover:bg-ink-paper focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink-charcoal">
+              <span className="size-2.5 shrink-0 rounded-sm bg-emerald-600" aria-hidden="true" />
+              <span className="min-w-0 flex-1">Đã chụp đủ <span className="font-normal tabular-nums text-ink-muted">{shot.length} mẫu, {framesOf(shot)} khung</span></span>
+              <CaretDown size={16} weight="bold" aria-hidden="true" className={`shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${doneOpen ? 'rotate-180' : ''}`} />
+            </button>
+            {doneOpen && <div className="border-t border-ink-border"><SampleTable label="Mẫu đã chụp đủ" requests={shot} lastHead="Đã hoàn thành" last={last} /></div>}
           </div>
         )}
       </section>
