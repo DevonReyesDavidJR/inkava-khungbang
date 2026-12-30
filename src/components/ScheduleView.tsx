@@ -857,6 +857,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         return true;
       })
       .map((request) => {
+      if (request.type === 'MAU') return request; // máy của mẫu theo đề nghị, không theo lệnh sản xuất cùng ref
       const byRequestId = request.id.startsWith('KCC-REQ:')
         ? kehoachAssignments.filter((entry) => entry.requestId === request.id)
         : [];

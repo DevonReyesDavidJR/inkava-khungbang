@@ -474,8 +474,17 @@ export function applySampleRows(
 
   let updated = 0;
   const seenIds = new Set(prev.requests.map((r) => r.id));
-  const held = new Set(prev.requests.filter((r) => r.type === 'MAU' && !r.orderCancelled).map((r) => reqKey(r)));
-  const current = prev.requests.flatMap((req) => {
+  const autoId = (key: string) => `MAU-AUTO-${stableHash(key)}`;
+  // Bản cũ từng đổi máy của mẫu theo lịch sản xuất cùng ref: id tính theo nội dung file nên vẫn tìm lại được dòng gốc.
+  const rowById = new Map((format === 'INKAVA_MAU' ? allRows : []).flatMap((row) => [[autoId(baseOf(row)), row], [autoId(keyOf(row)), row]] as const));
+  const restored = prev.requests.map((req) => {
+    const row = isFileSample(req) ? rowById.get(req.id) : undefined;
+    const machine = row?.congNghe || 'Bàn mẫu';
+    if (!row || req.sampleFileKey || req.machine === machine) return req;
+    updated += 1;
+    return { ...req, machine, productionDate: req.neededDate };
+  });
+  const split = restored.flatMap((req) => {
     const own = isFileSample(req) && !req.sampleFileKey ? fileRows.get(reqBase(req)) : undefined;
     if (!own) return [req];
     // Phiếu nạp trước khi lưu từng dòng: khung khớp đúng file thì lấy hình in của từng dòng theo file.
@@ -483,14 +492,12 @@ export function applySampleRows(
     const parts = splitSample(req, matches ? own.flatMap((row) => row.sampleSheet?.lines ?? []) : sampleSheetOf(req).lines);
     if (parts.length < 2) return [req];
     updated += 1;
-    const ids = parts.map((part) => `MAU-AUTO-${stableHash(reqKey(part))}`);
+    const ids = parts.map((part) => autoId(reqKey(part)));
     const keep = Math.max(0, ids.indexOf(req.id));
-    return parts.flatMap((part, i) => {
-      if (i !== keep && (seenIds.has(ids[i]) || held.has(reqKey(part)))) return [];
-      seenIds.add(ids[i]);
+    return parts.map((part, i) => {
       const row = fileRows.get(reqKey(part))?.[0];
       const byFile = !row || fileDone(row).length >= row.soMau;
-      return [{
+      return {
         ...part,
         id: i === keep ? req.id : ids[i],
         ...(row && { neededTime: row.khungGio, urgent: row.mucUuTien === 'CAO', note: row.note || part.note }),
@@ -498,9 +505,35 @@ export function applySampleRows(
           completedAt: (!byFile && req.partialUpdatedAt) || doneStampOf(req.neededDate),
           completedBy: byFile ? doneBy : req.partialUpdatedBy ?? 'Phòng Bảng',
         }),
-      }];
+      };
     });
   });
+  // Một hình in chỉ giữ một phiếu tự nạp: phiếu có trước, cộng khung đã tích của phiếu trùng.
+  const firstOf = new Map<string, PrepRequest>();
+  for (const req of split) {
+    if (!req.id.startsWith('MAU-AUTO-') || !isFileSample(req) || req.sampleFileKey || !fileRows.has(reqKey(req))) continue;
+    const key = reqKey(req);
+    const other = firstOf.get(key);
+    const [main, twin] = other && req.id !== autoId(key) && other.id === autoId(key) ? [req, other] : [other ?? req, other && req];
+    if (!twin) { firstOf.set(key, main); continue; }
+    updated += 1;
+    const doneOne = [main, twin].find((r) => r.status === 'DA_XONG');
+    const sameFrames = JSON.stringify(main.selectedLayers) === JSON.stringify(twin.selectedLayers);
+    firstOf.set(key, main.screenTickManual || !sameFrames ? main : {
+      ...main,
+      completedFrameIndices: [...new Set([main, twin].flatMap((r) => (r.status === 'DA_XONG' ? r.selectedLayers.map((_, i) => i) : r.completedFrameIndices ?? [])))].sort((a, b) => a - b),
+      ...(doneOne && { status: 'DA_XONG' as const, completedAt: doneOne.completedAt, completedBy: doneOne.completedBy }),
+    });
+  }
+  const placed = new Set<string>();
+  const current = split.flatMap((req) => {
+    const only = req.id.startsWith('MAU-AUTO-') && isFileSample(req) && !req.sampleFileKey ? firstOf.get(reqKey(req)) : undefined;
+    if (!only) return [req];
+    if (placed.has(only.id)) return [];
+    placed.add(only.id);
+    return [only];
+  });
+  for (const r of current) seenIds.add(r.id);
 
   // Dòng file đã có phiếu. Phiếu sửa tay lúc còn gộp giữ khóa chung của ref, nên nhận hết các hình in.
   const wholeRef = (r: PrepRequest) => r.sampleFileKey?.split('","').length === 4;
@@ -527,7 +560,7 @@ export function applySampleRows(
     const allDone = done.length >= row.soMau;
     return {
       id: auto
-        ? `MAU-AUTO-${stableHash(keyOf(row))}`
+        ? autoId(keyOf(row))
         : `MAU-${importId}-${i + 1}`,
       styleCode: row.maMau,
       poNumber: `MẪU-${row.khachHang.slice(0, 3).toUpperCase()}`,
@@ -825,6 +858,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                   completedBy: r.completedBy ?? 'API Kế hoạch (Đạt)',
                 };
               }
+              // Mẫu chạy theo công nghệ trong đề nghị, không theo máy của lệnh sản xuất cùng ref.
+              if (updated.type === 'MAU') return updated;
               const liveForStyle = findKehoachAssignmentsForStyle(assignments, updated.styleCode);
               if (liveForStyle.length > 0) {
                 const currentTech = getKehoachTechnology(updated.machine);
