@@ -1463,4 +1463,30 @@ const item = (o: Record<string, unknown>) => ({
   assert.deepEqual(workOfDay(logs, '9014', '30/12/2026').map((l) => l.id), ['1', '6']);
 }
 
+// Chung mã khung: khác tiêu chuẩn thì chụp bộ khác; khác mã hàng phải biết chắc cùng thông số.
+{
+  const fs_ = await import('../src/utils/frameSet');
+  const { groupRequestsByStyle } = await import('../src/utils/scheduleGrouping');
+  const key = (standard: string, ink = 'RED') => JSON.stringify(['1/1', ink, '1200', '1200', 'false', '', standard, '140', '1', '1']);
+  const q = (styleCode: string, keys: string[], o: Record<string, unknown> = {}) => ({ id: `KCC-REQ:oval:X:${styleCode}`, type: 'SAN_XUAT', styleCode, machine: 'Oval', groupSize: '25OV_G2_OR', frameApprovalKeys: keys, selectedLayers: keys.map(() => 'K'), framesCount: keys.length, status: 'CHO_XEP', neededDate: '2026-12-31', productionDate: '2026-12-31', customer: 'ARENA', ...o }) as any;
+  const a = q('A', [key('TPL')]);
+  assert.equal(fs_.sharesFrameSet(a, q('B', [key('TPL', 'BLUE')])), true);
+  assert.equal(fs_.sharesFrameSet(a, q('B', [key('HV')])), false);
+  assert.equal(fs_.sharesFrameSet(a, q('A', [key('HV')])), false);
+  assert.equal(groupRequestsByStyle([a, q('B', [key('TPL', 'BLUE')])]).length, 1);
+  assert.equal(groupRequestsByStyle([a, q('B', [key('HV')])]).length, 2);
+
+  // Bỏ xác nhận app tự đoán; người kiểm hoặc người bấm thì giữ.
+  const done = (styleCode: string, completedBy: string) => q(styleCode, [key('TPL')], { status: 'DA_XONG', completedBy, plannedDate: '2026-12-31' });
+  const gs = (inspectedBy: string) => ({ id: inspectedBy, groupSize: 'G', inspectionStatus: 'DU_KHUNG', inspectedBy });
+  const out = fs_.dropAssumedConfirmations({
+    requests: [done('B', 'Tổ A (dùng chung bộ khung A)'), done('A', 'Tổ A (dùng chung bộ khung A)'), done('C', 'Tổ A (Dùng chung bộ khung A)'), done('D', 'Tổ A')],
+    demands: [{ styleCode: 'Z', machine: 'Oval', groupSizes: [gs('Đã xác nhận trước tuần này'), gs('Tổ SX')] }] as any,
+    verifiedFrames: [{ id: 'z', verifiedBy: 'Đã xác nhận trước tuần này' }, { id: 'B|OVAL|25OV_G2_OR', verifiedBy: 'Tổ A (dùng chung bộ khung A)' }, { id: 'y', verifiedBy: 'Tổ SX' }] as any,
+  }, '2026-12-31');
+  assert.deepEqual(out.requests.map((r) => r.status), ['DA_XEP', 'DA_XONG', 'DA_XONG', 'DA_XONG']);
+  assert.deepEqual(out.demands[0].groupSizes.map((g) => g.inspectionStatus), ['CHUA_KIEM', 'DU_KHUNG']);
+  assert.deepEqual(out.verifiedFrames!.map((v) => v.id), ['y']);
+}
+
 console.log('check-kehoach: OK');

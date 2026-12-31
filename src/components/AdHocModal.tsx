@@ -165,7 +165,7 @@ export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     <Dialog
       width="lg"
       title="Báo in khẩn"
-      subtitle="Phòng Bảng nhận đề nghị và trả lời có kịp hay không."
+      subtitle="Phòng Bảng nhận đề nghị rồi chụp khung."
       onClose={onClose}
       footer={
         <>
