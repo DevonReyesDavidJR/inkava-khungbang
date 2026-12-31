@@ -1015,6 +1015,8 @@ const server = http.createServer(async (req, res) => {
 
     // External integration API: trả toàn bộ thông tin hệ thống chi tiết theo từng mã hàng (chụp khung, từng khung chi tiết, kiểm kho, hủy khung, khung rập, Phòng Bảng).
     const normPublicRef = (val) => String(val || '').trim().normalize('NFC').toUpperCase();
+    // Khớp khóa khung rập của app: "MÃ|BỘSIZE", bản ghi cũ chỉ có "MÃ".
+    const registerKey = (val) => String(val || '').trim().toUpperCase().replace(/\s+/g, '');
     const parsePublicQuery = () => {
       const refFilter = (url.searchParams.get('ref') || '').trim().toLowerCase();
       const frameFilter = (url.searchParams.get('frameCode') || '').trim().toLowerCase();
@@ -1052,7 +1054,7 @@ const server = http.createServer(async (req, res) => {
 
       const appStateSnapshot = getAppState();
       const registerFrames = Array.isArray(appStateSnapshot.state?.registerFrames) ? appStateSnapshot.state.registerFrames : [];
-      const registerByRef = new Map(registerFrames.map((rf) => [normPublicRef(rf.ref || rf.id), rf]));
+      const registerById = new Map(registerFrames.map((rf) => [rf.id, rf]));
 
       const frames = [];
       const styleSet = new Set();
@@ -1077,7 +1079,7 @@ const server = http.createServer(async (req, res) => {
             : [];
         if (shotIndices.length === 0) continue;
 
-        const registerFrame = registerByRef.get(normPublicRef(r.styleCode)) || null;
+        const registerFrame = registerById.get(`${registerKey(r.styleCode)}|${registerKey(r.groupSize)}`) || registerById.get(registerKey(r.styleCode)) || null;
         const shotBy = isFullDone ? (r.completedBy || r.partialUpdatedBy || null) : (r.partialUpdatedBy || null);
         const shotAt = isFullDone ? (r.completedAt || r.partialUpdatedAt || null) : (r.partialUpdatedAt || null);
         const colors = Object.keys(r.kehoachColorDays || {});
@@ -1173,7 +1175,8 @@ const server = http.createServer(async (req, res) => {
       const normRef = normPublicRef;
       const appStateSnapshot = getAppState();
       const registerFrames = Array.isArray(appStateSnapshot.state?.registerFrames) ? appStateSnapshot.state.registerFrames : [];
-      const registerByRef = new Map(registerFrames.map((rf) => [normRef(rf.ref || rf.id), rf]));
+      const publicRegister = (rf) => ({ size: rf.size || null, status: rf.status, sharedWith: rf.sharedWith || null, updatedBy: rf.updatedBy || null, updatedAt: rf.updatedAt || null });
+      const registerById = new Map(registerFrames.map((rf) => [rf.id, rf]));
 
       loadScreenRoomPlan();
 
@@ -1371,7 +1374,7 @@ const server = http.createServer(async (req, res) => {
         const key = normRef(refRaw);
         let entry = stylesMap.get(key);
         if (!entry) {
-          const rf = registerByRef.get(key) || null;
+          const rf = registerById.get(registerKey(refRaw)) || null;
           const srpRows = Object.hasOwn(cachedScreenRoomPlan.rowsByRef, key) ? cachedScreenRoomPlan.rowsByRef[key] : [];
           entry = {
             ref: String(refRaw || key).trim(),
@@ -1381,9 +1384,8 @@ const server = http.createServer(async (req, res) => {
             framesTotal: 0,
             framesConfirmed: 0,
             confirmedAll: false,
-            registerFrame: rf
-              ? { status: rf.status, sharedWith: rf.sharedWith || null, updatedBy: rf.updatedBy || null, updatedAt: rf.updatedAt || null }
-              : null,
+            registerFrame: rf ? publicRegister(rf) : null,
+            registerFrames: registerFrames.filter((x) => registerKey(x.ref || x.id) === registerKey(refRaw)).map(publicRegister),
             requests: [],
             demands: [],
             disposals: [],
