@@ -37,7 +37,7 @@ import { ErrorReportList } from './ErrorReportList';
 import { SupportRequestPanel, SupportTag } from './SupportRequestPanel';
 import { openSupportLinks } from '../utils/supportRequests';
 import { errorReportText, errorReportsForCodes, openErrorReports, SIDE_LABEL } from '../utils/errorReports';
-import { registerFrameKey } from '../utils/registerFrame';
+import { registerFrameKey, registerSetKey, registerSets } from '../utils/registerFrame';
 import { ShotsNotInPlan } from './ShotsNotInPlan';
 import { BacklogMenu } from './BacklogMenu';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -1286,7 +1286,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {g.requests.some((r) => r.kehoachNoFrameCode) && <NoFrameCodeNote requests={g.requests} />}
-          {g.type !== 'AD_HOC' && <RegisterFrameTag refCodes={g.styleCodes} />}
+          {g.type !== 'AD_HOC' && <RegisterFrameTag sets={registerSets(g.requests)} />}
         </div>
         <OtherMachineFrames requests={g.requests} />
         <div className="flex items-center justify-end gap-2 pt-1.5">
@@ -1464,7 +1464,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         </td>
         <td className="px-3 py-2.5 text-right align-middle">
           {g.requests.some((r) => r.kehoachNoFrameCode) && <div className="mb-1"><NoFrameCodeNote requests={g.requests} /></div>}
-          {g.type !== 'AD_HOC' && <div className="mb-1"><RegisterFrameTag refCodes={g.styleCodes} /></div>}
+          {g.type !== 'AD_HOC' && <div className="mb-1"><RegisterFrameTag sets={registerSets(g.requests)} /></div>}
           {allDone ? (
             <div className="flex flex-wrap items-center justify-end gap-1.5">
             <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-900">
@@ -2193,7 +2193,18 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
           setExtraCode('');
           setExtraNote('');
         };
-        const registerCodes = group.type === 'AD_HOC' ? [] : Array.from(new Set(group.styleCodes.map((c) => c.trim()).filter(Boolean)));
+        const rapSets = group.type === 'AD_HOC' ? [] : registerSets(liveReqs);
+        // Nhiều bộ size thì ô chọn rập nằm ngay dưới từng size.
+        const rapInFooter = sizeVariants.length ? [] : rapSets;
+        const rapPicker = (set: (typeof rapSets)[number]) => (
+          <RegisterFramePicker
+            key={registerSetKey(set.ref, set.size)}
+            refCode={set.ref}
+            size={set.size}
+            readOnly={!canConfirmFrames}
+            title={[sizeVariants.length ? `Rập size ${set.label}` : 'Khung rập', new Set(rapSets.map((s) => s.ref)).size > 1 ? `mã ${set.ref}` : ''].filter(Boolean).join(', ')}
+          />
+        );
         const showExtras = Boolean(extraTarget) && (canConfirmFrames || extras.length > 0);
         const nhomSizes = Array.from(new Set(scopedConfirmRequests.flatMap((r) => r.nhomSize ?? []).filter(Boolean)));
         const allSizes = sortSizesNaturally(scopedConfirmRequests.flatMap((r) => r.sizes ?? []));
@@ -2501,21 +2512,24 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                     <CaretDown size={16} aria-hidden="true" className={`shrink-0 text-ink-muted transition-transform ${isOpen ? 'rotate-180' : ''}`} />
                   </button>
                   </div>
+                  {rapSets.some((s) => s.size === v.frameCode) && (
+                    <div className="space-y-2 border-b border-ink-border px-4 py-1.5 sm:px-5">
+                      {rapSets.filter((s) => s.size === v.frameCode).map(rapPicker)}
+                    </div>
+                  )}
                   {isOpen && <><FrameSpecHeader />{renderFrames(items)}</>}
                 </section>
               );
             }) : <><FrameSpecHeader />{renderFrames(modalAllItems)}</>}
 
-            {(registerCodes.length > 0 || showExtras) && (
+            {(rapInFooter.length > 0 || showExtras) && (
               <details className="border-b border-ink-border">
                 <summary className="min-h-12 cursor-pointer px-4 py-3.5 text-sm font-medium text-ink-charcoal hover:bg-ink-paper sm:px-5">
-                  Khung rập và khung ngoài kế hoạch{extras.length > 0 ? ` (${extras.length} khung)` : ''}
-                  {registerCodes.length > 0 && <span className="ml-3 font-normal"><RegisterFrameTag refCodes={registerCodes} /></span>}
+                  {rapInFooter.length > 0 ? 'Khung rập và khung' : 'Khung'} ngoài kế hoạch{extras.length > 0 ? ` (${extras.length} khung)` : ''}
+                  {rapInFooter.length > 0 && <span className="ml-3 font-normal"><RegisterFrameTag sets={rapInFooter} /></span>}
                 </summary>
                 <div className="space-y-4 px-4 pb-4 sm:px-5">
-                  {registerCodes.map((code) => (
-                    <RegisterFramePicker key={code} refCode={code} readOnly={!canConfirmFrames} title={registerCodes.length > 1 ? `Khung rập mã ${code}` : 'Khung rập'} />
-                  ))}
+                  {rapInFooter.map(rapPicker)}
                   {extras.length > 0 && (
                     <ul className="space-y-2">
                       {extras.map((f) => (

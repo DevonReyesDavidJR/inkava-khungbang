@@ -327,13 +327,15 @@ export interface AppNotification {
   category: 'D3_REMINDER' | 'D1_ALERT' | 'OVERLOAD' | 'AD_HOC' | 'DISPOSAL' | 'KHSX_CHANGE' | 'PROGRESS' | 'DATA_ERROR';
 }
 
-/** Khung rập của một mã hàng: mỗi mã cần 1 khung rập, trừ khi đã có sẵn hoặc dùng chung rập với mã khác. */
+/** Khung rập: mỗi bộ size của mã cần 1 khung rập, trừ khi đã có sẵn hoặc dùng chung rập. */
 export type RegisterFrameStatus = 'CHUA_CO' | 'DA_CO' | 'DUNG_CHUNG';
 
 export interface RegisterFrameRecord {
-  /** Khóa mã hàng (chữ hoa, bỏ khoảng trắng). */
+  /** Khóa "MÃ|BỘSIZE" (chữ hoa, bỏ khoảng trắng); bản ghi cũ chỉ có "MÃ" là áp cho cả mã. */
   id: string;
   ref: string;
+  /** Mã khung của bộ size. */
+  size?: string;
   status: RegisterFrameStatus;
   /** Mã dùng chung rập (khi status = DUNG_CHUNG). */
   sharedWith?: string | null;

@@ -3,16 +3,16 @@ import { useEffect, useId, useState } from 'react';
 import { getPermissions } from '../auth/permissions';
 import { useKhungBan } from '../store/useKhungBanStore';
 import type { RegisterFrameStatus } from '../types/khungban';
-import { getRegisterFrame, registerFrameLabel } from '../utils/registerFrame';
+import { getRegisterFrame, registerFrameLabel, registerSetKey, type RegisterSet } from '../utils/registerFrame';
 
 const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-accent';
 
-/** Khung rập của một mã: Chưa có / Đã có / Dùng chung rập (kèm mã dùng chung). */
-export function RegisterFramePicker({ refCode, readOnly = false, title = 'Khung rập' }: { refCode: string; readOnly?: boolean; title?: string }) {
+/** Khung rập của một bộ size: Chưa có / Đã có / Dùng chung rập (kèm mã dùng chung). */
+export function RegisterFramePicker({ refCode, size = '', readOnly = false, title = 'Khung rập' }: { refCode: string; size?: string; readOnly?: boolean; title?: string }) {
   const { registerFrames, setRegisterFrame, currentRole } = useKhungBan();
   const perms = getPermissions(currentRole);
   const canEdit = !readOnly && (perms.canConfirmPrep || perms.canInspectWarehouse);
-  const rec = getRegisterFrame(registerFrames, refCode);
+  const rec = getRegisterFrame(registerFrames, refCode, size);
   const status: RegisterFrameStatus = rec?.status ?? 'CHUA_CO';
   const [shared, setShared] = useState(rec?.sharedWith ?? '');
   useEffect(() => setShared(rec?.sharedWith ?? ''), [rec?.sharedWith]);
@@ -36,7 +36,7 @@ export function RegisterFramePicker({ refCode, readOnly = false, title = 'Khung 
   }
 
   const toggle = (opt: Exclude<RegisterFrameStatus, 'CHUA_CO'>) =>
-    setRegisterFrame(refCode, status === opt ? 'CHUA_CO' : opt, opt === 'DUNG_CHUNG' ? shared : null);
+    setRegisterFrame(refCode, status === opt ? 'CHUA_CO' : opt, opt === 'DUNG_CHUNG' ? shared : null, size);
   const box = 'size-4 shrink-0 rounded border-ink-border accent-ink-accent';
 
   return (
@@ -57,7 +57,7 @@ export function RegisterFramePicker({ refCode, readOnly = false, title = 'Khung 
           aria-label="Dùng chung rập với mã"
           value={shared}
           onChange={(e) => setShared(e.target.value)}
-          onBlur={() => setRegisterFrame(refCode, 'DUNG_CHUNG', shared)}
+          onBlur={() => setRegisterFrame(refCode, 'DUNG_CHUNG', shared, size)}
           onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
           placeholder="với mã…"
           className={`h-9 w-32 rounded-md border border-ink-border px-2 text-sm ${focus}`}
@@ -73,16 +73,15 @@ export function RegisterFramePicker({ refCode, readOnly = false, title = 'Khung 
   );
 }
 
-/** Nhãn khung rập gọn cho thẻ/bảng: hiện trạng thái đã chọn trong hộp Kiểm & duyệt khung. */
-export function RegisterFrameTag({ refCodes }: { refCodes: string[] }) {
+/** Nhãn khung rập gọn cho thẻ/bảng: còn bao nhiêu bộ size cần khung rập. */
+export function RegisterFrameTag({ sets }: { sets: RegisterSet[] }) {
   const { registerFrames } = useKhungBan();
-  const codes = Array.from(new Set(refCodes.map((c) => c.trim()).filter(Boolean)));
-  if (codes.length === 0) return null;
-  const recs = codes.map((c) => ({ code: c, rec: getRegisterFrame(registerFrames, c) }));
+  if (sets.length === 0) return null;
+  const recs = sets.map((s) => ({ key: registerSetKey(s.ref, s.size), rec: getRegisterFrame(registerFrames, s.ref, s.size) }));
   const need = recs.filter((x) => !x.rec || x.rec.status === 'CHUA_CO').length;
-  const text = codes.length === 1
+  const text = sets.length === 1
     ? (need ? 'Cần 1 khung rập' : registerFrameLabel(recs[0].rec))
-    : need ? `${need}/${codes.length} mã cần khung rập` : 'Đủ khung rập';
+    : need ? `Cần ${need}${need < sets.length ? `/${sets.length}` : ''} khung rập` : 'Đủ khung rập';
   return (
     <span className={`inline-flex items-center gap-1.5 text-xs ${need ? 'text-amber-900' : 'text-ink-muted'}`}>
       <StatusTile status={need ? 'todo' : 'done'} />

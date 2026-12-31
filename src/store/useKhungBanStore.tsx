@@ -40,7 +40,7 @@ import {
   getWeekMonday,
 } from '../data/seedData';
 import { mergeStates, newRecordId, MAX_AUDIT_LOGS, MAX_NOTIFICATIONS } from '../utils/stateMerge';
-import { registerFrameKey } from '../utils/registerFrame';
+import { registerSetKey } from '../utils/registerFrame';
 import { retainMissingRequests, withBacklogFlag, backlogSince } from '../utils/backlog';
 import { getOpenShootKeys, isGroupSizeWaitingShoot, pruneFrameWarehouse, pruneOldRecords, stampIsoDate, styleKey, verifiedFrameKey } from '../utils/demandScope';
 import { SCREEN_ROOM_SHOT_MIN_DATE, type SampleExcelRow, type SampleParseMeta } from '../utils/excelUtils';
@@ -280,7 +280,7 @@ interface KhungBanContextValue extends KhungBanState {
   // KHSX exception simulators (EC-KB-01, EC-KB-02, EC-KB-03, EC-KB-09)
   // Notifications
   markNotificationRead: (id: string) => void;
-  setRegisterFrame: (ref: string, status: RegisterFrameStatus, sharedWith?: string | null) => void;
+  setRegisterFrame: (ref: string, status: RegisterFrameStatus, sharedWith?: string | null, size?: string) => void;
   markAllNotificationsRead: () => void;
   addErrorReport: (draft: ErrorReportDraft) => void;
   resolveErrorReport: (id: string, done: boolean) => void;
@@ -2533,8 +2533,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kehoachAssignments, state.requests, realtimeSync.datasetVersion, realtimeSync.error]);
 
-  const setRegisterFrame = (ref: string, status: RegisterFrameStatus, sharedWith?: string | null) => {
-    const id = registerFrameKey(ref);
+  const setRegisterFrame = (ref: string, status: RegisterFrameStatus, sharedWith?: string | null, size = '') => {
+    const id = registerSetKey(ref, size);
     if (!id) return;
     setState((prev) => {
       const p = getPermissions(prev.currentRole);
@@ -2544,14 +2544,14 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const shared = status === 'DUNG_CHUNG' ? (sharedWith ?? '').trim() || null : null;
       if (old && old.status === status && (old.sharedWith ?? null) === shared) return prev;
       const rec: RegisterFrameRecord = {
-        id, ref: ref.trim(), status, sharedWith: shared,
+        id, ref: ref.trim(), size: size.trim(), status, sharedWith: shared,
         updatedAt: nowFullStr(), updatedBy: actorLabel(prev.currentRole),
       };
       const label = status === 'DA_CO' ? 'Đã có' : status === 'CHUA_CO' ? 'Chưa có' : `Dùng chung rập${shared ? ` với ${shared}` : ''}`;
       return {
         ...prev,
         registerFrames: [rec, ...list.filter((r) => r.id !== id)],
-        ...pushLogAndNotif(prev, { action: 'Ghi khung rập', entity: ref.trim(), detail: `Khung rập: ${label}` }),
+        ...pushLogAndNotif(prev, { action: 'Ghi khung rập', entity: ref.trim(), detail: `Khung rập${size.trim() ? ` bộ ${size.trim()}` : ''}: ${label}` }),
       };
     });
   };

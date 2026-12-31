@@ -24,7 +24,7 @@ import { DayStrip, dayTitle } from './DayStrip';
 import { EmptyFrameIllustration } from './ScreenMotif';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { RegisterFramePicker } from './RegisterFramePicker';
-import { getRegisterFrame } from '../utils/registerFrame';
+import { getRegisterFrame, registerSetKey, registerSets } from '../utils/registerFrame';
 import { KehoachMachineSchedule } from './KehoachMachineSchedule';
 import { KehoachFrameListDialog } from './KehoachFrameListDialog';
 import { findKehoachAssignmentsForStyle, formatKehoachSizeSummary, projectKehoachDemandForSearch, sortSizesNaturally, syncDemandMachineWithKehoach } from '../services/kehoachApi';
@@ -397,7 +397,7 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
   );
 
   const rapStyles = useMemo(() => {
-    const byStyle = new Map<string, { styleCode: string; customers: Set<string>; machines: Set<string>; earliestDate: string }>();
+    const byStyle = new Map<string, { styleCode: string; customers: Set<string>; machines: Set<string>; earliestDate: string; demandIds: Set<string> }>();
     for (const d of scopedAll) {
       if (d.orderCancelled) continue;
       const key = styleKey(d.styleCode);
@@ -406,7 +406,9 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
         customers: new Set<string>(),
         machines: new Set<string>(),
         earliestDate: d.productionDate || d.neededDate || '',
+        demandIds: new Set<string>(),
       };
+      cur.demandIds.add(d.id);
       if (d.customer) cur.customers.add(d.customer);
       if (d.machine) cur.machines.add(d.machine);
       const dt = d.productionDate || d.neededDate || '';
@@ -415,19 +417,21 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
     }
     return Array.from(byStyle.values())
       .map((item) => {
-        const rec = getRegisterFrame(registerFrames, item.styleCode);
-        const needRap = !rec || rec.status === 'CHUA_CO';
+        // Mỗi bộ size một khung rập; mã chưa có phiếu thì tính 1 rập cho cả mã.
+        const found = registerSets(requests.filter((r) => !r.orderCancelled && r.demandOrderId && item.demandIds.has(r.demandOrderId)));
+        const sets = found.length ? found : [{ ref: item.styleCode, size: '', label: '' }];
+        const needRap = sets.some((s) => (getRegisterFrame(registerFrames, s.ref, s.size)?.status ?? 'CHUA_CO') === 'CHUA_CO');
         return {
           styleCode: item.styleCode,
           customers: Array.from(item.customers),
           machines: Array.from(item.machines),
           earliestDate: item.earliestDate,
-          rec,
+          sets,
           needRap,
         };
       })
       .sort((a, b) => (a.earliestDate || '9999').localeCompare(b.earliestDate || '9999') || a.styleCode.localeCompare(b.styleCode));
-  }, [scopedAll, registerFrames]);
+  }, [scopedAll, requests, registerFrames]);
 
   const rapNeedTotal = rapStyles.filter((s) => s.needRap).length;
   const frameNeedTotal = countStyles(scopedAll.filter((d) => isUnchecked(d, openShootKeys)));
@@ -715,8 +719,10 @@ export const InspectionView: React.FC<{ initialTab?: 'FRAMES' | 'RAP' | 'STORE' 
                       {item.customers.join(' / ')} · {item.machines.join(', ')}
                     </div>
                   </div>
-                  <div className="shrink-0">
-                    <RegisterFramePicker refCode={item.styleCode} readOnly={!canInspect} title="Rập" />
+                  <div className="shrink-0 space-y-2">
+                    {item.sets.map((set) => (
+                      <RegisterFramePicker key={registerSetKey(set.ref, set.size)} refCode={set.ref} size={set.size} readOnly={!canInspect} title={set.label ? `Rập ${set.label}` : 'Rập'} />
+                    ))}
                   </div>
                 </div>
               );

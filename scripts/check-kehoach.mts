@@ -1489,4 +1489,21 @@ const item = (o: Record<string, unknown>) => ({
   assert.deepEqual(out.verifiedFrames!.map((v) => v.id), ['y']);
 }
 
+// Khung rập theo bộ size (TE8131: mỗi size 8 khung + 1 rập riêng).
+{
+  const rap = await import('../src/utils/registerFrame');
+  const t = (groupSize: string) => ({ styleCode: 'LCB-TE8131', groupSize, nhomSize: [], sizes: [] });
+  const sets = rap.registerSets([t('318OV_G2_SIZE 4-7A'), t('318OV_G2_SIZE 2-3A'), t('318OV_G2_SIZE 2-3A')]);
+  assert.deepEqual(sets.map((x) => x.size), ['318OV_G2_SIZE 2-3A', '318OV_G2_SIZE 4-7A']);
+  const rec = (id: string, status: 'DA_CO' | 'CHUA_CO') => ({ id, ref: 'LCB-TE8131', status, updatedAt: '', updatedBy: '' });
+  const [a, b] = sets;
+  const own = [rec(rap.registerSetKey(a.ref, a.size), 'DA_CO')];
+  assert.equal(rap.getRegisterFrame(own, a.ref, a.size)?.status, 'DA_CO');
+  assert.equal(rap.getRegisterFrame(own, b.ref, b.size), null);
+  // Bản ghi cũ theo cả mã áp cho bộ size chưa chọn riêng; chọn riêng thì thắng bản cũ.
+  const old = [rec('LCB-TE8131', 'DA_CO'), rec(rap.registerSetKey(b.ref, b.size), 'CHUA_CO')];
+  assert.equal(rap.getRegisterFrame(old, a.ref, a.size)?.status, 'DA_CO');
+  assert.equal(rap.getRegisterFrame(old, b.ref, b.size)?.status, 'CHUA_CO');
+}
+
 console.log('check-kehoach: OK');
