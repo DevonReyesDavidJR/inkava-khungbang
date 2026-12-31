@@ -67,7 +67,7 @@ import {
 } from '../services/kehoachApi';
 import { refKey as screenRefKey } from '../utils/screenRoomStatus';
 import { shotRecordsFromRequests } from '../utils/shotStatus';
-import { isNoFrameCodeRequest, reopenStripped, sameStyleAndTech, sharesFrameSet, strippedAfterShot } from '../utils/frameSet';
+import { dropAssumedConfirmations, frameStandard, isNoFrameCodeRequest, reopenStripped, sameStyleAndTech, sharesFrameSet, strippedAfterShot } from '../utils/frameSet';
 import { completeRequestByShot, confirmExtraShot as confirmExtraShotRecord, EXTRA_SHOT_CONFIRMER, type ShotNotInPlan, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, isFileConfirmer, multiFrameSizes, reopenFileShot, reviewFileShots, shotEntriesFor, shotEntryFrames, tickRequestBySize, tickRequestByScreenColors, withTickNote } from '../utils/screenRoomTick';
 import { getPermissions } from '../auth/permissions';
 import { applySampleDraft, canWithdrawSample, isManualSample, sampleDetail, sampleGroupKey, sampleSheetOf, splitSample, splitSampleLines, type SampleDraft } from '../utils/sampleRequests';
@@ -366,7 +366,7 @@ function getDayLoadSummaries(
     requests.filter((r) => r.status === 'DA_XEP' && !r.orderCancelled).map((r) => [r.id, kehoachRequestDays(assignments, r)])
   );
   const frameKey = (r: PrepRequest) =>
-    r.id.startsWith('KCC-REQ:') && r.type !== 'AD_HOC' && !isNoFrameCodeRequest(r) && r.groupSize.trim() ? r.groupSize.trim().toUpperCase() : r.id;
+    r.id.startsWith('KCC-REQ:') && r.type !== 'AD_HOC' && !isNoFrameCodeRequest(r) && r.groupSize.trim() ? `${r.groupSize.trim().toUpperCase()}|${frameStandard(r)}` : r.id;
   // Cùng mã khung trong ngày chỉ tính một bộ (lấy phiếu còn nhiều khung nhất).
   const framesLeft = (list: PrepRequest[]) => {
     const byFrame = new Map<string, number>();
@@ -388,15 +388,15 @@ function getDayLoadSummaries(
     const dedupedScheduled: PrepRequest[] = [];
     for (const r of scheduled) {
       if (r.id.startsWith('KCC-REQ:') && r.type !== 'AD_HOC' && !isNoFrameCodeRequest(r) && r.groupSize.trim()) {
-        const frameKey = r.groupSize.trim().toUpperCase();
-        const prevIdx = seenSharedFrames.get(frameKey);
+        const key = frameKey(r);
+        const prevIdx = seenSharedFrames.get(key);
         if (prevIdx !== undefined) {
           if (r.framesCount > dedupedScheduled[prevIdx].framesCount) {
             dedupedScheduled[prevIdx] = r;
           }
           continue;
         }
-        seenSharedFrames.set(frameKey, dedupedScheduled.length);
+        seenSharedFrames.set(key, dedupedScheduled.length);
       }
       dedupedScheduled.push(r);
     }
@@ -711,7 +711,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const incomingOrders = mapKhungCanChupToDemandOrders(resp);
         const { pendingRequests, completedIds } = mapKhungCanChupToPrepRequests(resp);
 
-        setState((prev) => {
+        setState((current) => {
+          const prev = { ...current, ...dropAssumedConfirmations(current, TODAY) };
           const existingReqById = new Map(prev.requests.map((request) => [request.id, request]));
           const mergedKccReqs = pendingRequests.map((incoming) => {
             const previous = existingReqById.get(incoming.id);
@@ -732,7 +733,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const notInStock = (sc: string, machine: string, gs: string) =>
             disposedKeys.has(`${styleKey(sc)}|${String(gs || '').trim().normalize('NFC').toUpperCase()}`) || missingKeys.has(verifiedFrameKey(sc, machine, gs));
 
-          // Mọi mã đã chạy trước tuần này hoặc đã có phiếu chụp xong (DA_XONG) được xác nhận đủ sẵn để SX chỉ kiểm từ tuần này trở đi.
+          // Kho chứa khung chỉ ghi khung đã kiểm kho đủ hoặc đã chụp xong, không suy từ việc đơn đã chạy trước tuần này.
           const existingVerifiedIds = new Set((prev.verifiedFrames ?? []).map((v) => v.id));
           const backfillVerified: Array<{ styleCode: string; machine: string; groupSize: string; verifiedAt: string; verifiedBy: string; source: 'INSPECTION' | 'SHOT'; note?: string }> = [];
           for (const d of prev.demands) {
@@ -740,7 +741,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             const target = d.productionDate || d.neededDate || '';
             if (!target || target >= currentWeekStart) continue;
             for (const g of d.groupSizes) {
-              if (notInStock(d.styleCode, d.machine, g.groupSize)) continue;
+              if (g.inspectionStatus !== 'DU_KHUNG' || notInStock(d.styleCode, d.machine, g.groupSize)) continue;
               const fk = verifiedFrameKey(d.styleCode, d.machine, g.groupSize);
               if (!fk || existingVerifiedIds.has(fk)) continue;
               existingVerifiedIds.add(fk);
@@ -749,7 +750,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 machine: d.machine,
                 groupSize: g.groupSize,
                 verifiedAt: g.inspectedAt || formatVnDateFull(target),
-                verifiedBy: g.inspectedBy || 'Đã xác nhận trước tuần này',
+                verifiedBy: g.inspectedBy || 'Đã kiểm kho',
                 source: 'INSPECTION',
               });
             }
@@ -892,7 +893,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             // reuse that confirmation instead of requiring a duplicate confirmation.
             const hasActiveDamage = activeDamagedReqs.some((d) => sharesFrameSet(d, r) || sameStyleAndTech(d, r));
             if (hasActiveDamage) return r;
-            const confirmedMatch = doneNonDamagedReqs.find((done) => done.id !== r.id && sharesFrameSet(done, r));
+            // Khác mã hàng chỉ đề xuất dùng chung: Phòng Bảng bấm xác nhận, app không tự đóng.
+            const confirmedMatch = doneNonDamagedReqs.find((done) => done.id !== r.id && sameStyleAndTech(done, r) && sharesFrameSet(done, r));
             if (!confirmedMatch) return r;
             return {
               ...r,

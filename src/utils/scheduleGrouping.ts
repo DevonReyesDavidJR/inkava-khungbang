@@ -1,5 +1,6 @@
 import { getMachineTechnology } from '../data/seedData';
 import { formatKehoachSizeSummary, frameSplitText, kehoachFrameColors, physicalFrameKey, sortSizesNaturally } from '../services/kehoachApi';
+import { frameStandard } from './frameSet';
 import type { PrepRequest, ShiftType, WorkOrderType } from '../types/khungban';
 import { sampleDetail } from './sampleRequests';
 
@@ -282,16 +283,24 @@ function buildSizeVariants(reqs: PrepRequest[]): SizeVariantBucket[] {
 
 export function groupRequestsByStyle(items: PrepRequest[], includeShift = false): StyleRequestGroup[] {
   const map = new Map<string, StyleRequestGroup>();
+  // Mã khung có phiếu khác thông số (film, lụa, tiêu chuẩn, độ dày): mỗi thông số là một bộ khung riêng.
+  const codeOf = (r: PrepRequest) => `${getMachineTechnology(r.machine)}::${r.groupSize.trim().toUpperCase()}`;
+  const specs = new Map<string, Set<string>>();
+  for (const r of items) {
+    const spec = isSharedCodeKhung(r) ? frameStandard(r) : '';
+    if (spec) specs.set(codeOf(r), (specs.get(codeOf(r)) ?? new Set<string>()).add(spec));
+  }
   for (const r of items) {
     const shift: ShiftType = r.plannedShift === 'CA_2' ? 'CA_2' : 'CA_1';
     const tech = getMachineTechnology(r.machine);
     const useSharedFrame = isSharedCodeKhung(r);
-    const family = useSharedFrame ? parseFrameSizeFamily(r.groupSize) : null;
+    const split = useSharedFrame && (specs.get(codeOf(r))?.size ?? 0) > 1;
+    const family = useSharedFrame && !split ? parseFrameSizeFamily(r.groupSize) : null;
     const frameCodeKey = useSharedFrame ? r.groupSize.trim().toUpperCase() : '';
     const baseKey = family
       ? `${tech}::SIZE_FAMILY::${family.baseCode.toUpperCase()}`
       : useSharedFrame
-        ? `${tech}::FRAME::${frameCodeKey}`
+        ? `${tech}::FRAME::${frameCodeKey}${split ? `::${frameStandard(r)}` : ''}`
         : `${tech}::${r.type === 'MAU' ? `MAU::${sampleDetail(r).toUpperCase()}::` : ''}${r.styleCode}`;
     const key = includeShift ? `${shift}::${baseKey}` : baseKey;
     const doneCount = r.status === 'DA_XONG' ? r.framesCount : (r.completedFrameIndices?.length ?? 0);
