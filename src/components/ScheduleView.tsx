@@ -216,6 +216,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
   };
   const [draftDateByReq, setDraftDateByReq] = useState<Record<string, string>>({});
   const [alertMsg, setAlertMsg] = useState<{ type: 'error' | 'warning' | 'success'; text: string } | null>(null);
+  // Thông báo thành công tự đóng; cảnh báo và lỗi ở lại tới khi bấm Đóng.
+  useEffect(() => {
+    if (alertMsg?.type !== 'success') return;
+    const t = window.setTimeout(() => setAlertMsg(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [alertMsg]);
   const [expandedReqIds, setExpandedReqIds] = useState<Record<string, boolean>>({});
   const [confirmingGroup, setConfirmingGroup] = useState<StyleRequestGroup | null>(null);
   // Mã khung của size đang mở danh sách khung trong hộp duyệt.
@@ -806,7 +812,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       : `mã ${confirmingGroup.styleCode}`;
     setAlertMsg({
       type: skipped > 0 ? 'warning' : 'success',
-      text: `Đã xác nhận hoàn tất thực tế ${actualFrames} khung cho ${label} (cần ${needFrames} khung).` +
+      text: `Đã duyệt hoàn tất thực tế ${actualFrames} khung cho ${label} (cần ${needFrames} khung).` +
         (skipped > 0 ? ` ${skipped} phiếu chưa tích khung nào nên vẫn để mở.` : ''),
     });
     closeApproval();
@@ -824,8 +830,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     setAlertMsg({
       type: 'success',
       text: allFramesChecked
-        ? `Đã xác nhận hoàn tất đủ ${needFrames}/${needFrames} khung cho ${label}.${mergedNote}`
-        : `Đã xác nhận size ${fullSizeTags.join(', ')} (${fullSizeFrames} khung) cho ${label}. Còn size ${openSizeTags.join(', ')} chưa xong.${mergedNote}`,
+        ? `Đã duyệt đủ ${needFrames}/${needFrames} khung cho ${label}.${mergedNote}`
+        : `Đã duyệt size ${fullSizeTags.join(', ')} (${fullSizeFrames} khung) cho ${label}. Còn size ${openSizeTags.join(', ')} chưa xong.${mergedNote}`,
     });
     closeApproval();
   };
@@ -1620,7 +1626,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       {alertMsg && (
         <div
           role="status"
-          className={`flex items-start gap-2.5 rounded-lg border border-l-2 p-3.5 text-sm ${
+          className={`fixed inset-x-3 top-3 z-[100] mx-auto flex max-h-[60vh] max-w-xl items-start gap-2.5 overflow-y-auto rounded-lg border border-l-4 p-3.5 text-sm shadow-lg ${
             alertMsg.type === 'error'
               ? 'border-red-300 border-l-red-700 bg-red-50 text-red-900'
               : alertMsg.type === 'warning'
@@ -1628,9 +1634,11 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 : 'border-emerald-300 border-l-emerald-700 bg-emerald-50 text-emerald-950'
           }`}
         >
-          <Warning size={19} weight="fill" className="mt-0.5 shrink-0" aria-hidden="true" />
-          <div className="flex-1 font-medium">{alertMsg.text}</div>
-          <button type="button" onClick={() => setAlertMsg(null)} className="text-xs font-medium underline">
+          {alertMsg.type === 'success'
+            ? <CheckCircle size={19} weight="fill" className="mt-0.5 shrink-0 text-emerald-700" aria-hidden="true" />
+            : <Warning size={19} weight="fill" className="mt-0.5 shrink-0" aria-hidden="true" />}
+          <div className="min-w-0 flex-1 break-words font-medium">{alertMsg.text}</div>
+          <button type="button" onClick={() => setAlertMsg(null)} className="tap-target text-xs font-medium underline">
             Đóng
           </button>
         </div>
