@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { assertSharePointUrl, getSharePointSourceFile, handleSharePointFile } from './sharepoint.mjs';
 import { MAX_SCREEN_ROOM_ROWS, parseScreenRoomWorkbookData, SCREEN_ROOM_SHEET } from './screenRoomWorkbook.mjs';
 import { applyStateDelta } from './stateDelta.mjs';
+import { createPresence } from './presence.mjs';
 import { createKehoachCache, planRefs } from './kehoachCache.mjs';
 import { limitSampleTeamChanges } from './sampleGuard.mjs';
 import {
@@ -668,6 +669,8 @@ function readBody(req) {
   });
 }
 
+const presence = createPresence();
+
 function authenticateRequest(req) {
   const token = getBearerToken(req);
   const payload = verifyToken(token, sessionSecret);
@@ -791,6 +794,7 @@ const server = http.createServer(async (req, res) => {
       const account = authenticateRequest(req);
       if (!account) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
       db.prepare('UPDATE user_accounts SET token_version = token_version + 1 WHERE id = ?').run(account.id);
+      presence.left(account.id);
       return sendJson(res, 200, { ok: true });
     }
 
@@ -826,6 +830,14 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         accounts: getAllAccounts().map(sanitizeAccountForClient),
       });
+    }
+
+    // Admin: ai đang mở app, ở trang nào
+    if (route === '/accounts/online' && method === 'GET') {
+      const caller = authenticateRequest(req);
+      if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
+      if (caller.role !== 'ADMIN') return sendJson(res, 403, { ok: false, error: 'Chỉ Admin mới xem được ai đang dùng hệ thống.' });
+      return sendJson(res, 200, { ok: true, seen: presence.list() });
     }
 
     // Admin: create account
@@ -900,6 +912,7 @@ const server = http.createServer(async (req, res) => {
           hashPassword(target.username, newPassword),
           target.id
         );
+        presence.left(target.id);
         return sendJson(res, 200, { ok: true, accounts: getAllAccounts().map(sanitizeAccountForClient) });
       }
 
@@ -908,6 +921,7 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 400, { ok: false, error: 'Không thể khóa tài khoản Admin gốc.' });
         }
         db.prepare('UPDATE user_accounts SET active = ?, token_version = token_version + 1 WHERE id = ?').run(target.active ? 0 : 1, target.id);
+        presence.left(target.id);
         return sendJson(res, 200, { ok: true, accounts: getAllAccounts().map(sanitizeAccountForClient) });
       }
 
@@ -1790,6 +1804,7 @@ const server = http.createServer(async (req, res) => {
     if (route === '/state' && method === 'GET') {
       const caller = authenticateRequest(req);
       if (!caller) return sendJson(res, 401, { ok: false, error: 'Chưa đăng nhập.' });
+      presence.seen(caller.id, url.searchParams.get('device'), url.searchParams.get('tab'));
       // Máy đã có đúng phiên bản này thì không gửi lại cả khối dữ liệu (khoảng 1,4 MB).
       const known = url.searchParams.get('v');
       const current = getAppStateVersion();

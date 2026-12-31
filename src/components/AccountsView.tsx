@@ -13,6 +13,7 @@ import { PERMISSIONS_REV, ROLE_PERMISSIONS, resolvePermissions } from '../auth/p
 import { ROLES } from '../data/seedData';
 import type { AccountPermissionOverrides, UserAccount, UserRole } from '../types/khungban';
 import type { NavTab } from './Layout';
+import { ActiveUsersPanel } from './ActiveUsersPanel';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Dialog, dialogBtn, dialogCheckbox, dialogInput } from './Dialog';
 import { PageHeader } from './PageHeader';
@@ -36,6 +37,8 @@ const TAB_LABELS: Array<{ id: Exclude<NavTab, 'accounts'>; label: string }> = [
   { id: 'reports', label: 'Báo cáo & Excel' },
   { id: 'api', label: 'Kết nối API' },
 ];
+
+const PAGE_LABELS: Record<string, string> = { ...Object.fromEntries(TAB_LABELS.map((t) => [t.id, t.label])), accounts: 'Tài khoản' };
 
 type BooleanPermKey = Exclude<keyof AccountPermissionOverrides, 'allowedTabs' | 'canManageAccounts' | 'baseRev'>;
 
@@ -344,6 +347,8 @@ export const AccountsView: React.FC = () => {
         </section>
       )}
 
+      <ActiveUsersPanel tabLabels={PAGE_LABELS} />
+
       {/* Accounts Summary Strip */}
       <section className="grid grid-cols-2 divide-x divide-y divide-ink-border rounded-lg border border-ink-border bg-white sm:grid-cols-4 sm:divide-y-0">
         <div className="border-t-2 border-t-ink-accent p-4">
@@ -351,7 +356,7 @@ export const AccountsView: React.FC = () => {
           <div className="mt-1 text-3xl font-semibold text-ink-charcoal tabular-nums">{accounts.length}</div>
         </div>
         <div className="border-t-2 border-t-emerald-600 p-4">
-          <div className="text-xs font-medium text-ink-muted">Đang hoạt động</div>
+          <div className="text-xs font-medium text-ink-muted">Được đăng nhập</div>
           <div className="mt-1 text-3xl font-semibold text-emerald-800 tabular-nums">
             {accounts.filter((a) => a.active).length}
           </div>

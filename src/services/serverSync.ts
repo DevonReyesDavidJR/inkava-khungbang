@@ -23,6 +23,24 @@ export function setAuthToken(token: string | null): void {
   }
 }
 
+const DEVICE_KEY = 'ink_device_id';
+let deviceId = '';
+
+/** Trang đang xem và mã máy, gửi kèm lần hỏi dữ liệu định kỳ để admin biết ai đang dùng app. */
+export function presenceQuery(): string {
+  if (!deviceId) {
+    // Không dùng crypto.randomUUID: app chạy http trong mạng nội bộ thì không có.
+    const fresh = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    try {
+      deviceId = localStorage.getItem(DEVICE_KEY) || fresh;
+      localStorage.setItem(DEVICE_KEY, deviceId);
+    } catch {
+      deviceId = fresh;
+    }
+  }
+  return `device=${deviceId}&tab=${encodeURIComponent(window.location.hash.slice(1))}`;
+}
+
 interface ApiJsonResult<T = Record<string, unknown>> {
   ok: boolean;
   status: number;

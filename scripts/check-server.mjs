@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { assertSharePointUrl } from '../server/sharepoint.mjs';
+import { createPresence } from '../server/presence.mjs';
 import { createKehoachCache, planRefs } from '../server/kehoachCache.mjs';
 
 const PORT = 18000 + Math.floor(Math.random() * 1000);
@@ -574,4 +575,38 @@ test('TLKT: trả ngay bản đã lưu khi được phép, vẫn tải bản m�
   const item = (firstNeeded, ...refs) => ({ firstNeeded, prints: refs.map((ref) => ({ ref })) });
   assert.deepEqual(planRefs(JSON.stringify({ items: [item('2026-12-28', 'CU'), item('2027-01-02', 'B', 'A'), item('2026-12-30', 'A'), item('2026-12-28', 'B'), {}] }), '2026-12-30'), ['A', 'B', 'CU']);
   assert.deepEqual(planRefs('{}', '2026-12-30'), []);
+});
+
+test('ai đang dùng: 1 phút không tín hiệu là rời đi, đăng xuất thì rời ngay, chỉ admin xem được', async () => {
+  let clock = 0;
+  const p = createPresence(() => clock);
+  p.seen('A', 'may-1', 'dashboard');
+  p.seen('A', 'may-2', 'schedule');
+  p.seen('B', 'may-3', '<script>');
+  p.seen('B', null, null);
+  assert.equal(p.list().length, 2);
+  clock = 60_000;
+  p.seen('A', 'may-2', 'reports');
+  clock = 60_001;
+  assert.deepEqual(p.list().map((s) => [s.device, s.tab, s.online]), [['may-2', 'reports', true], ['may-1', 'dashboard', false]]);
+  p.left('A');
+  assert.ok(p.list().every((s) => !s.online));
+  p.seen('A', 'may-2', 'reports'); // đăng nhập lại
+  assert.equal(p.list()[0].online, true);
+  for (let i = 0; i < 50; i += 1) p.seen('A', `m${i}`, 'reports');
+  assert.equal(p.list().length, 20);
+  clock += 25 * 60 * 60_000;
+  assert.equal(p.list().length, 0);
+
+  const user = { username: 'xem_online', password: 'pw123456', displayName: 'Phòng Bảng', department: 'PB', role: 'CANH_KHUNG_LEAD' };
+  const made = await api('/accounts', { method: 'POST', token: adminToken, body: user });
+  assert.ok(made.status < 300);
+  const { json: { token } } = await api('/auth/login', { method: 'POST', body: user });
+  await api('/state?device=may-x&tab=schedule', { token });
+  assert.equal((await api('/accounts/online')).status, 401);
+  assert.equal((await api('/accounts/online', { token })).status, 403);
+  const find = async () => (await api('/accounts/online', { token: adminToken })).json.seen.find((s) => s.device === 'may-x');
+  assert.deepEqual([(await find()).tab, (await find()).online], ['schedule', true]);
+  await api('/auth/logout', { method: 'POST', token });
+  assert.equal((await find()).online, false);
 });
