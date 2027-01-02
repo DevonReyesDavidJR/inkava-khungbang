@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Trash,
   ShieldCheck,
@@ -22,9 +22,10 @@ import {
   getMachineTechnologies,
   TODAY,
 } from '../data/seedData';
-import { upcomingFrameCheck } from '../utils/demandScope';
+import { nextPrintDay } from '../utils/demandScope';
 import { FeatureIcon } from './FeatureIcon';
 import { PageHeader } from './PageHeader';
+import { StockDisposalPanel } from './StockDisposalPanel';
 import { MachineFilterBar, matchesMachineSelection } from './MachineFilterBar';
 import { FrameShortageAlert } from '../types/khungban';
 import { getPermissions } from '../auth/permissions';
@@ -61,6 +62,8 @@ export const DisposalView: React.FC = () => {
     kehoachAssignments,
     nextWeekAssignments,
   } = useKhungBan();
+
+  const printDayOf = useMemo(() => nextPrintDay(demands, [...kehoachAssignments, ...nextWeekAssignments], TODAY), [demands, kehoachAssignments, nextWeekAssignments]);
 
   const [activeAlertId, setActiveAlertId] = useState<string | null>(null);
   const [selectedCandidateKeys, setSelectedCandidateKeys] = useState<Record<string, boolean>>({});
@@ -127,11 +130,10 @@ export const DisposalView: React.FC = () => {
     const targetTech = alert.machineTech.toLowerCase();
     const targetSize = alert.frameSize.toLowerCase();
     const list: ShortageCandidate[] = [];
-    const isUpcoming = upcomingFrameCheck(demands, [...kehoachAssignments, ...nextWeekAssignments], TODAY);
 
     // 1. Existing pending OK disposals without open POs
     for (const d of disposals) {
-      if (d.status !== 'CHO_DUYET_OK' || d.openPOs.length > 0 || isUpcoming(d.styleCode, d.groupSize)) continue;
+      if (d.status !== 'CHO_DUYET_OK' || d.openPOs.length > 0 || printDayOf(d.styleCode, d.groupSize)) continue;
       const dTech = d.machineTech || 'Chưa phân loại';
       const dSize = d.frameSize || '';
       const techMatch = dTech.toLowerCase().includes(targetTech) || targetTech.includes(dTech.toLowerCase());
@@ -159,7 +161,7 @@ export const DisposalView: React.FC = () => {
       const techs = getMachineTechnologies(dm.machine);
       const techMatch = techs.some((t) => t.toLowerCase() === targetTech || t.toLowerCase().includes(targetTech));
       for (const gs of dm.groupSizes) {
-        if (gs.inspectionStatus !== 'DU_KHUNG' || isUpcoming(dm.styleCode, gs.groupSize)) continue;
+        if (gs.inspectionStatus !== 'DU_KHUNG' || printDayOf(dm.styleCode, gs.groupSize)) continue;
         const alreadyInDisposals = disposals.some(
           (d) => d.styleCode === dm.styleCode && d.groupSize === gs.groupSize && d.status !== 'TU_CHOI_GIU_KHUNG'
         );
@@ -206,9 +208,6 @@ export const DisposalView: React.FC = () => {
     setProposalFeedback(null);
   };
 
-  const autoSuggestedOkList = disposals.filter(
-    (d) => d.condition === 'OK' && d.autoSuggested && d.status === 'CHO_DUYET_OK'
-  );
   const disposalTechCountMap = disposals.reduce((map, d) => {
     getMachineTechnologies(d.machineTech).forEach((tech) => {
       if (tech !== 'Chưa gán máy') map.set(tech, (map.get(tech) ?? 0) + 1);
@@ -442,24 +441,7 @@ export const DisposalView: React.FC = () => {
         </section>
       )}
 
-      {autoSuggestedOkList.length > 0 && (
-        <div className="flex flex-col gap-2 rounded-lg border border-amber-400 border-l-2 border-l-amber-600 bg-amber-50 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-2 text-amber-950">
-            <WarningOctagon size={18} weight="fill" className="mt-0.5 shrink-0 text-amber-700" aria-hidden="true" />
-            <span>
-              <strong>Gợi ý tự động từ KHSX:</strong> Có{' '}
-              <strong className="tabular-nums">{autoSuggestedOkList.length}</strong> bộ khung OK quá 3 tháng không có đơn mới, chờ <strong>Kế hoạch</strong> xác nhận hủy để thu hồi khung nhôm.
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setViewFilter('AUTO_OK')}
-            className="shrink-0 rounded-lg bg-ink-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-ink-accent-hover"
-          >
-            Xem danh sách gợi ý ({autoSuggestedOkList.length})
-          </button>
-        </div>
-      )}
+      {(canCreate || canApproveOK) && <StockDisposalPanel direct={canApproveOK} printDayOf={printDayOf} />}
 
       {/* Filter tabs + P2 Machine Filter */}
       <div className="space-y-3 rounded-xl border border-ink-border bg-white p-4 shadow-2xs">
@@ -467,7 +449,7 @@ export const DisposalView: React.FC = () => {
           {[
             { id: 'ALL', label: `Tất cả (${disposals.length})` },
             { id: 'NG', label: `Khung NG - Hỏng (${disposals.filter((d) => d.condition === 'NG').length})` },
-            { id: 'AUTO_OK', label: `Gợi ý hủy OK 3 tháng (${disposals.filter((d) => d.condition === 'OK').length})` },
+            { id: 'AUTO_OK', label: `Khung OK (${disposals.filter((d) => d.condition === 'OK').length})` },
             { id: 'READY_TO_STRIP', label: `Chờ gỡ bản (${disposals.filter((d) => d.status === 'DA_DUYET_CHO_HUY').length})` },
           ].map((tab) => (
             <button
@@ -642,6 +624,7 @@ export const DisposalView: React.FC = () => {
         )}
         {filteredDisposals.map((d) => {
           const isOver24h = d.status === 'CHO_DUYET_OK' && (d.hoursWaiting ?? 0) >= 24;
+          const printDay = d.status === 'CHO_DUYET_OK' ? printDayOf(d.styleCode, d.groupSize) : '';
           const ngNoteId = `ng-note-${d.id}`;
           const okDateId = `ok-date-${d.id}`;
 
@@ -693,7 +676,7 @@ export const DisposalView: React.FC = () => {
                       </div>
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                         <div>
-                          <span className="text-ink-muted">Chạy gần nhất:</span>{' '}
+                          <span className="text-ink-muted">Chụp hoặc chạy gần nhất:</span>{' '}
                           <strong className="tabular-nums text-ink-charcoal">{formatVnDateFull(d.lastRunDate)}</strong>
                         </div>
                         <div>
@@ -703,8 +686,8 @@ export const DisposalView: React.FC = () => {
                           </strong>
                         </div>
                         <div>
-                          <span className="text-ink-muted">Dự báo:</span>{' '}
-                          <strong className="text-ink-charcoal">{d.reorderForecast3M}</strong>
+                          <span className="text-ink-muted">Lịch in:</span>{' '}
+                          <strong className={printDay ? 'text-red-700' : 'text-ink-charcoal'}>{printDay ? `Còn in ngày ${formatVnDateFull(printDay)}` : d.reorderForecast3M}</strong>
                         </div>
                       </div>
                       {isOver24h && (
@@ -804,10 +787,10 @@ export const DisposalView: React.FC = () => {
                             <button
                               type="button"
                               disabled={d.openPOs.length > 0}
-                              onClick={() => decideOkDisposal(d.id, 'KHONG_REORDER_HUY')}
+                              onClick={() => decideOkDisposal(d.id, 'KHONG_REORDER_HUY', undefined, printDay ? `Đồng ý hủy dù còn lịch in ngày ${formatVnDateFull(printDay)}.` : undefined)}
                               className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-red-700 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-red-800 disabled:bg-slate-300 disabled:text-slate-500"
                             >
-                              <WarningOctagon size={15} weight="fill" aria-hidden="true" /> Không reorder 3T - đồng ý hủy
+                              <WarningOctagon size={15} weight="fill" aria-hidden="true" /> {printDay ? 'Còn lịch in - vẫn đồng ý hủy' : 'Không reorder 3T - đồng ý hủy'}
                             </button>
                             {d.openPOs.length > 0 && (
                               <span className="text-xs font-medium text-red-700">

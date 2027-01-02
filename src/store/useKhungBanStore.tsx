@@ -67,6 +67,7 @@ import {
 } from '../services/kehoachApi';
 import { refKey as screenRefKey } from '../utils/screenRoomStatus';
 import { shotRecordsFromRequests } from '../utils/shotStatus';
+import { disposalCovers, type StockFrameRow } from '../utils/stockDisposal';
 import { dropAssumedConfirmations, frameStandard, isNoFrameCodeRequest, reopenStripped, sameStyleAndTech, sharesFrameSet, strippedAfterShot } from '../utils/frameSet';
 import { completeRequestByShot, confirmExtraShot as confirmExtraShotRecord, EXTRA_SHOT_CONFIRMER, type ShotNotInPlan, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, isFileConfirmer, multiFrameSizes, reopenFileShot, reviewFileShots, shotEntriesFor, shotEntryFrames, tickRequestBySize, tickRequestByScreenColors, withTickNote } from '../utils/screenRoomTick';
 import { getPermissions } from '../auth/permissions';
@@ -250,6 +251,8 @@ interface KhungBanContextValue extends KhungBanState {
     }>
   ) => void;
   resolveShortageAlert: (alertId: string) => void;
+  /** Hủy bộ khung chọn trong kho: người có quyền duyệt thì duyệt luôn, người khác thì gửi Kế hoạch. */
+  disposeStockFrames: (rows: StockFrameRow[], reason: string) => void;
   approveNgDisposal: (disposalId: string, approve: boolean, note?: string) => void;
   decideOkDisposal: (disposalId: string, decision: OkReorderDecision, keepUntilDate?: string, note?: string) => void;
   executeDisposalByWarehouse: (disposalId: string, note?: string) => void;
@@ -2181,7 +2184,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           action: isApprove ? 'Kế hoạch duyệt hủy khung OK' : 'Kế hoạch từ chối hủy khung OK (giữ khung)',
           entity: `${target.id} / ${target.styleCode}`,
           detail: isApprove
-            ? 'Không có reorder trong 3 tháng. Chuyển gỡ bản thu hồi khung nhôm.'
+            ? `${note || 'Không có reorder trong 3 tháng.'} Chuyển gỡ bản thu hồi khung nhôm.`
             : `Giữ khung (${decision === 'CO_REORDER_GIU' ? 'Có reorder' : 'Chưa chắc reorder'})${keepUntilDate ? ` đến ${keepUntilDate}` : ''}.`,
         },
         {
@@ -2197,11 +2200,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
       );
 
-      const verifiedFrames = isApprove
-        ? removeVerifiedForStyleFrame(prev.verifiedFrames, target.styleCode, target.groupSize)
-        : prev.verifiedFrames;
-
-      return { ...prev, disposals, verifiedFrames, ...extra };
+      // Khung tốt còn nằm trong kho tới khi gỡ bản xong (executeDisposalByWarehouse).
+      return { ...prev, disposals, ...extra };
     });
   };
 
@@ -2237,11 +2237,12 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
       );
 
-      const verifiedFrames = removeVerifiedForStyleFrame(prev.verifiedFrames, target.styleCode, target.groupSize);
+      const verifiedFrames = removeVerifiedForStyleFrame(prev.verifiedFrames, target.styleCode, target.groupSize, target.machineTech);
       const tStyle = styleKey(target.styleCode);
       const tGs = String(target.groupSize || '').trim().normalize('NFC').toUpperCase();
       const demands = prev.demands.map((d) => {
         if (styleKey(d.styleCode) !== tStyle) return d;
+        if (target.machineTech && getMachineTechnology(d.machine) !== getMachineTechnology(target.machineTech)) return d;
         let changed = false;
         const groupSizes = d.groupSizes.map((g) => {
           if (g.inspectionStatus !== 'DU_KHUNG') return g;
@@ -2760,6 +2761,61 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
+  const disposeStockFrames: KhungBanContextValue['disposeStockFrames'] = (rows, reason) => {
+    setState((prev) => {
+      const perms = getPermissions(prev.currentRole);
+      const direct = perms.canApproveOkDisposal;
+      if (!direct && !perms.canCreateDisposal) return prev;
+      const inStock = new Set((prev.verifiedFrames ?? []).map((v) => v.id));
+      // Máy khác vừa gửi hủy hoặc vừa gỡ bản bộ này thì bỏ qua.
+      const fresh = rows.filter((r) => inStock.has(r.id)
+        && !prev.disposals.some((d) => d.status !== 'DA_HUY' && d.status !== 'TU_CHOI_GIU_KHUNG' && disposalCovers(d, r)));
+      if (!fresh.length) return prev;
+      const by = actorLabel(prev.currentRole);
+      const at = nowFullStr();
+      const added: DisposalRequest[] = fresh.map((r) => {
+        const forecast = r.printDay ? `Còn in ngày ${formatVnDateFull(r.printDay)}` : 'Không còn lịch in trong kế hoạch đang có';
+        return {
+          id: newRecordId('HUY'),
+          styleCode: r.styleCode,
+          customer: r.customer,
+          artworkCode: r.artworkCode,
+          groupSize: r.groupSize,
+          colorLayer: r.framesCount ? `${r.framesCount} khung` : 'chưa rõ số khung',
+          machineTech: r.machineTech,
+          framesCount: r.framesCount,
+          condition: 'OK',
+          reason: reason || 'Không còn lịch in, thu hồi khung nhôm',
+          requestedBy: by,
+          requestedRole: prev.currentRole,
+          requestedAt: at,
+          status: direct ? 'DA_DUYET_CHO_HUY' : 'CHO_DUYET_OK',
+          lastRunDate: stampIsoDate(r.verifiedAt) || r.verifiedAt,
+          openPOs: [],
+          reorderForecast3M: forecast,
+          ...(direct && { approvedBy: by, approvedAt: at, okDecision: 'KHONG_REORDER_HUY' as const, approvalNote: `Kế hoạch chọn hủy từ kho. ${forecast}.` }),
+        };
+      });
+      const list = fresh.map((r) => `${r.styleCode} (${r.groupSize})`).join(', ');
+      const verb = direct ? 'Duyệt hủy khung trong kho' : 'Đề nghị hủy khung trong kho';
+      return {
+        ...prev,
+        disposals: [...added, ...prev.disposals],
+        ...pushLogAndNotif(
+          prev,
+          { action: verb, entity: `${fresh.length} bộ khung`, detail: `${list}.${reason ? ` Lý do: ${reason}` : ''}` },
+          {
+            title: `${verb}: ${fresh.length} bộ`,
+            message: `${by}: ${list}. ${direct ? 'Gỡ bản và thu hồi khung nhôm.' : 'Kế hoạch xem và duyệt.'}`,
+            severity: 'INFO',
+            targetRoles: direct ? ['SX_LEAD', 'CANH_KHUNG_LEAD'] : ['PLANNER', 'ADMIN'],
+            category: 'DISPOSAL',
+          }
+        ),
+      };
+    });
+  };
+
   const resolveShortageAlert = (alertId: string) => {
     setState((prev) => ({
       ...prev,
@@ -2798,6 +2854,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     withdrawSupportRequest,
     reportFrameShortageToPlanner,
     approveShortageProposal,
+    disposeStockFrames,
     resolveShortageAlert,
     approveNgDisposal,
     decideOkDisposal,

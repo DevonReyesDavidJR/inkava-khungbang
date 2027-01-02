@@ -107,21 +107,25 @@ export function isGroupSizeWaitingShoot(
   return Boolean(fk && openShootKeys.has(fk));
 }
 
-/** Khung của mã còn lịch in từ hôm nay trở đi (cùng mã hàng hoặc cùng mã khung): không được gợi ý hủy. */
-export function upcomingFrameCheck(
+/** Ngày in gần nhất từ hôm nay của mã hàng hoặc mã khung; '' là không còn lịch in, được gợi ý hủy. */
+export function nextPrintDay(
   demands: DemandOrder[],
   assignments: Array<{ day: string; ref: string; frameCode: string | null }>,
   today: string
-): (styleCode: string, frameCode: string) => boolean {
-  const styles = new Set<string>();
-  const codes = new Set<string>();
-  const add = (style: string, frames: (string | null)[]) => {
-    styles.add(styleKey(style));
-    for (const f of frames) if (f && !/^GS\d|^KHÔNG CÓ MÃ KHUNG$/.test(styleKey(f))) codes.add(styleKey(f));
+): (styleCode: string, frameCode: string) => string {
+  const styles = new Map<string, string>();
+  const codes = new Map<string, string>();
+  const put = (map: Map<string, string>, key: string, day: string) => { if (day < (map.get(key) ?? '9999')) map.set(key, day); };
+  const add = (style: string, frames: (string | null)[], day: string) => {
+    put(styles, styleKey(style), day);
+    for (const f of frames) if (f && !/^GS\d|^KHÔNG CÓ MÃ KHUNG$/.test(styleKey(f))) put(codes, styleKey(f), day);
   };
-  for (const d of demands) if (!d.orderCancelled && (d.productionDate || d.neededDate) >= today) add(d.styleCode, d.groupSizes.map((g) => g.groupSize));
-  for (const a of assignments) if (a.day >= today) add(a.ref, [a.frameCode]);
-  return (style, code) => styles.has(styleKey(style)) || codes.has(styleKey(code));
+  for (const d of demands) {
+    const day = d.productionDate || d.neededDate;
+    if (!d.orderCancelled && day >= today) add(d.styleCode, d.groupSizes.map((g) => g.groupSize), day);
+  }
+  for (const a of assignments) if (a.day >= today) add(a.ref, [a.frameCode], a.day);
+  return (style, code) => [styles.get(styleKey(style)), codes.get(styleKey(code))].filter(Boolean).sort()[0] ?? '';
 }
 
 /** Số mã hàng khác nhau. Mọi con số kiểm khung đều đếm theo mã hàng, không đếm theo lệnh hay công nghệ. */
