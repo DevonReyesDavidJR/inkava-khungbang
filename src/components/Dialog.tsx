@@ -92,7 +92,7 @@ export function DialogChoices<T extends string>({ legend, options, labels, value
             type="button"
             aria-pressed={value === o}
             onClick={() => onChange(o)}
-            className={`min-h-11 rounded-lg border px-3 text-sm font-medium transition-colors ${
+            className={`min-h-11 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors ${(labels?.[o] ?? o).length > 30 ? 'col-span-full' : ''} ${
               value === o ? 'border-ink-accent bg-ink-accent text-white' : 'border-ink-border bg-white text-ink-charcoal hover:bg-ink-well'
             }`}
           >

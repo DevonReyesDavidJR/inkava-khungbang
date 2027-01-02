@@ -12,7 +12,7 @@ const POLL_MS = 60_000;
 
 /**
  * Mã đã tô xanh (đã chụp) trong file Phòng Bảng ngày `day` mà kế hoạch tuần này không có phiếu:
- * ngoài kế hoạch (nhãn vàng) hoặc chụp thêm cho mã API đã báo đủ khung (nhãn xám). Dòng hỗ trợ là báo in khẩn, luôn hiện riêng.
+ * ngoài kế hoạch (nhãn vàng) hoặc chụp thêm cho mã API đã báo đủ khung (nhãn xám). Dòng hỗ trợ là báo khung gấp, luôn hiện riêng.
  * Ô tô xanh là xác nhận đã chụp: tự ghi lại (nguồn + giờ), không tin riêng trạng thái API.
  */
 export function ShotsNotInPlan({ day, requests, schedule }: { day: string; requests: PrepRequest[]; schedule: { ref: string; day: string }[] }) {
@@ -32,7 +32,7 @@ export function ShotsNotInPlan({ day, requests, schedule }: { day: string; reque
   }, [day]);
 
   const kindOrder = { SUPPORT: 0, NOT_IN_PLAN: 1, EXTRA: 2 };
-  // Báo in khẩn trước, rồi ngoài kế hoạch, chụp thêm sau, chụp trước cho tuần sau cuối cùng.
+  // Báo khung gấp trước, rồi ngoài kế hoạch, chụp thêm sau, chụp trước cho tuần sau cuối cùng.
   const items = shotsNotInPlan(rows, requests, day, schedule, true)
     .map((item) => ({ ...item, nextWeek: item.kind === 'NOT_IN_PLAN' && isShotForNextWeek(item, nextWeekAssignments) }))
     .sort((a, b) => Number(a.nextWeek) - Number(b.nextWeek) || kindOrder[a.kind] - kindOrder[b.kind]);
@@ -54,7 +54,7 @@ export function ShotsNotInPlan({ day, requests, schedule }: { day: string; reque
       <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-ink-border bg-ink-paper px-4 py-2">
         <h3 id="not-in-plan-title" className="text-sm font-semibold text-ink-charcoal">
           Đã chụp {[
-            items.some((item) => item.kind === 'SUPPORT') && 'báo in khẩn',
+            items.some((item) => item.kind === 'SUPPORT') && 'báo khung gấp',
             items.some((item) => item.kind !== 'SUPPORT' && !item.nextWeek) && 'ngoài kế hoạch',
             items.some((item) => item.nextWeek) && 'trước cho tuần sau',
           ].filter(Boolean).join(', ')} {day === TODAY ? 'hôm nay' : `ngày ${formatVnDateFull(day)}`}
@@ -74,7 +74,7 @@ export function ShotsNotInPlan({ day, requests, schedule }: { day: string; reque
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   {item.nextWeek ? <NextWeekTag /> : item.kind === 'SUPPORT' ? (
                     <span className="inline-flex items-center gap-1 rounded-lg bg-red-50 px-1.5 py-0.5 text-xs font-medium text-red-800 ring-1 ring-red-200">
-                      <Lightning size={11} weight="fill" aria-hidden="true" /> Báo in khẩn · Hỗ trợ
+                      <Lightning size={11} weight="fill" aria-hidden="true" /> Báo khung gấp · Hỗ trợ
                     </span>
                   ) : item.kind === 'EXTRA' ? (
                     <span

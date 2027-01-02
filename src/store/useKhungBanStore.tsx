@@ -1672,7 +1672,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const extra = pushLogAndNotif(prev, {
         action: 'Tự xác nhận chụp ngoài kế hoạch',
         entity: 'NANG-LUC-CHUP-BANG',
-        detail: added.map((item) => `${item.ref} ${item.technology} ${item.frames} khung (${item.kind === 'SUPPORT' ? 'báo in khẩn, hỗ trợ' : item.kind === 'EXTRA' ? 'chụp thêm' : 'ngoài kế hoạch'})`).join('; '),
+        detail: added.map((item) => `${item.ref} ${item.technology} ${item.frames} khung (${item.kind === 'SUPPORT' ? 'báo khung gấp, hỗ trợ' : item.kind === 'EXTRA' ? 'chụp thêm' : 'ngoài kế hoạch'})`).join('; '),
       });
       return { ...prev, extraShotConfirms, ...extra };
     });

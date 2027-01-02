@@ -233,7 +233,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 className="hidden h-9 items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 text-xs font-medium text-red-800 transition-colors hover:bg-red-50 lg:inline-flex whitespace-nowrap"
               >
                 <Siren size={15} weight="fill" aria-hidden="true" />
-                Báo in khẩn
+                Báo khung gấp
               </button>
             )}
 
@@ -496,7 +496,7 @@ export const Layout: React.FC<LayoutProps> = ({
                   className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-red-300 bg-white px-3 py-2 text-sm font-medium text-red-800"
                 >
                   <Siren size={18} weight="fill" aria-hidden="true" />
-                  <span>Báo in khẩn</span>
+                  <span>Báo khung gấp</span>
                 </button>
               )}
 

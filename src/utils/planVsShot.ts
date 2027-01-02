@@ -178,7 +178,7 @@ export function buildPlanVsShot(
   const askedInPeriod = askedSupport.filter((sr) => sr.neededDate >= from && sr.neededDate <= to);
   const adHoc = requests.filter((r) => !r.orderCancelled && r.type === 'AD_HOC' && planDay(r) >= from && planDay(r) <= to);
 
-  // Phiếu báo in khẩn không phải kế hoạch.
+  // Phiếu báo khung gấp không phải kế hoạch.
   const candidates = requests.filter((r) => !r.orderCancelled && r.type !== 'AD_HOC');
   const reqTech = (r: PrepRequest) => getMachineTechnology(r.machine);
   const reqKey = (r: PrepRequest) => `${normalizeStyleKey(r.styleCode)}|${reqTech(r)}`;

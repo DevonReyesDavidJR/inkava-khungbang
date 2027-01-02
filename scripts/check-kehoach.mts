@@ -362,7 +362,7 @@ const item = (o: Record<string, unknown>) => ({
   const part = closed({ status: 'DA_XEP', completedFrameIndices: [0, 1], completedAt: undefined, completedBy: undefined, partialNote: 'Đã chụp theo file Phòng Bảng: màu 8927301', partialUpdatedAt: `${formatVnDateFull(TODAY)} 09:34` });
   assert.deepEqual([review(part, support).completedFrameIndices, review(part, support).partialNote], [[], undefined]);
 
-  // Dòng hỗ trợ là báo in khẩn: hiện riêng dù mã có trong kế hoạch, trừ khi phiếu khẩn trên app đã xong ngày đó.
+  // Dòng hỗ trợ là báo khung gấp: hiện riêng dù mã có trong kế hoạch, trừ khi phiếu khẩn trên app đã xong ngày đó.
   const shots = (reqs: any[], split?: boolean) => t.shotsNotInPlan([...support, row({ frames: '11' })], reqs, day(-1), [], split).map((x) => [x.kind, x.frames, x.id.endsWith('|hotro')]);
   assert.deepEqual(shots([opened], true), [['SUPPORT', 6, true]]);
   assert.deepEqual(shots([opened]), []);
@@ -784,7 +784,7 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(odd.find((r) => r.result === 'HO_TRO')!.detail!.lines[0].text, 'CHÂN');
   const both = run([g({ ref: '820002', note: 'HỖ TRỢ', frames: '1' }), g({ ref: '820002', row: 3 })], [req('820002', 'S')]);
   assert.deepEqual(both.map((r) => r.result).sort(), ['DUNG', 'HO_TRO']);
-  // Mã chỉ có phiếu báo in khẩn: chụp xong là hỗ trợ, không phải theo kế hoạch.
+  // Mã chỉ có phiếu báo khung gấp: chụp xong là hỗ trợ, không phải theo kế hoạch.
   assert.deepEqual(run([g({ ref: '820002' })], [req('820002', 'S', { type: 'AD_HOC' })]).map((r) => r.result), ['HO_TRO']);
   const sr = { id: 's', styleCode: '820003', neededDate: '2026-12-22', items: [{ technology: 'K3' }], status: 'CHO' };
   assert.equal(tag([], [req('820003', 'S')], { requests: [sr] }), true);
@@ -1122,6 +1122,11 @@ const item = (o: Record<string, unknown>) => ({
   ] } as any;
   assert.deepEqual(sup.seasonsOf(resp), ['FW26', 'SS27']);
   assert.deepEqual(sup.colorsOf(resp, 'FW26'), ['C1', 'C2']);
+  // Nút mùa ghi luôn màu đang có lệnh in; lệnh gộp mùa tính cho cả hai mùa.
+  const job = (season: string, ...models: string[]) => ({ season, models: models.map((model) => ({ model, note: null, name: null })) });
+  const jobs = [job('SS27', 'UGW', 'F9W'), job('SS26, SS27', 'UGW', 'GH0'), job('SS25')];
+  assert.deepEqual(['SS27', 'SS26', 'SS25', 'FW26'].map((s) => sup.seasonPlanLabel(s, jobs)),
+    ['SS27 - Đang có lệnh in - Màu F9W, GH0, UGW', 'SS26 - Đang có lệnh in - Màu GH0, UGW', 'SS25 - Đang có lệnh in', 'FW26']);
   const [set, ...rest] = sup.tlktFrameSets(resp, 'FW26', 'C1');
   assert.equal(rest.length, 0); // hình in gộp cùng thông số là một bộ
   assert.deepEqual([set.technology, set.frameCode, set.keys.length, set.print], ['Oval', 'OV1', 3, 'YULEX, YULEX + 2MM']);
