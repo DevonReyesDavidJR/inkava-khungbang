@@ -593,6 +593,26 @@ export function alignOvalFamilyJobs(response: KhungCanChupResponse): KhungCanChu
 const kehoachRefKey = (ref: string) => ref.trim().normalize('NFC').toUpperCase();
 const kehoachPlanDay = (value: string | undefined) => value?.match(/^\d{4}-\d{2}-\d{2}/)?.[0] ?? '';
 
+/** Tách mã khung thành gốc và size, vd. "77M_G2_SIZE S" → "77M_G2" + "SIZE S". */
+export function parseFrameSizeFamily(groupSize: string): { baseCode: string; sizeTag: string } | null {
+  const trimmed = groupSize.trim();
+  const sizeMatch = trimmed.match(/^(.+?)[\s_]+(SIZE\s*[\w+\-/]+)$/i);
+  if (sizeMatch && sizeMatch[1].trim().length >= 3) {
+    return { baseCode: sizeMatch[1].trim(), sizeTag: sizeMatch[2].trim() };
+  }
+  const sNumMatch = trimmed.match(/^(.+?)_(S\d+)$/i);
+  if (sNumMatch && sNumMatch[1].trim().length >= 3) {
+    return { baseCode: sNumMatch[1].trim(), sizeTag: sNumMatch[2].trim().toUpperCase() };
+  }
+  return null;
+}
+
+/** Khóa các size cùng một group size: cùng công nghệ, mã hàng, PO và gốc mã khung. Rỗng nếu mã khung không chia size. */
+export function sizeFamilyKey(machineType: string, ref: string, season: string | null | undefined, khung: string): string {
+  const base = parseFrameSizeFamily(khung)?.baseCode;
+  return base ? [machineType, kehoachRefKey(ref), kehoachRefKey(season ?? ''), kehoachRefKey(base)].join('|') : '';
+}
+
 function buildKehoachRequestId(machineType: string, khung: string, ref: string): string {
   return `KCC-REQ:${encodeURIComponent(machineType)}:${encodeURIComponent(khung)}:${encodeURIComponent(kehoachRefKey(ref))}`;
 }
@@ -1626,6 +1646,28 @@ export function mapKhungCanChupToPrepRequests(resp: KhungCanChupResponse): {
   const pendingRequests: PrepRequest[] = [];
   const completedIds = new Set<string>();
   const todayIso = resp.today;
+  // "Không rõ" (Kế hoạch không có dòng Sẵn sàng) nhưng đã có lệnh chốt/lịch lên máy: vẫn là bộ khung phải chụp theo lịch,
+  // tạo phiếu để khớp với lịch API (file Phòng Bảng tô xanh sẽ tự tích đã chụp).
+  const scheduledUnknown = (item: KhungCanChupItem) => item.chupKhung?.state === 'khong_ro' &&
+    (item.jobs ?? []).some((job) => /^(chot|lich)$/.test(job.source) && Boolean(job.machine) && job.machineType === item.machineType);
+
+  // Group size: còn một size phải chụp thì liệt kê đủ mọi size API trả về.
+  const openFamilies = new Set<string>();
+  const closedSizes = new Map<string, Map<string, string>>();
+  for (const item of resp.items || []) {
+    const state = item.chupKhung?.state;
+    const open = state === 'chua' || scheduledUnknown(item);
+    const closed = state === 'dat' ? 'đã chụp' : state === 'khong_ap_dung' ? 'không cần chụp' : '';
+    for (const { ref, season } of getItemRefEntries(item)) {
+      const key = sizeFamilyKey(item.machineType || 'other', ref, season, item.khung);
+      if (!key) continue;
+      if (open) openFamilies.add(key);
+      if (closed) {
+        const size = parseFrameSizeFamily(item.khung)!.sizeTag.replace(/^SIZE\s*/i, '');
+        closedSizes.set(key, (closedSizes.get(key) ?? new Map<string, string>()).set(size, closed));
+      }
+    }
+  }
 
   for (const item of resp.items || []) {
     const machineType = item.machineType || 'other';
@@ -1638,17 +1680,16 @@ export function mapKhungCanChupToPrepRequests(resp: KhungCanChupResponse): {
       }
       continue;
     }
-    // "Không rõ" (Kế hoạch không có dòng Sẵn sàng) nhưng đã có lệnh chốt/lịch lên máy: vẫn là bộ khung phải chụp theo lịch,
-    // tạo phiếu để khớp với lịch API (file Phòng Bảng tô xanh sẽ tự tích đã chụp).
-    const unknownButScheduled = item.chupKhung?.state === 'khong_ro' &&
-      (item.jobs ?? []).some((job) => /^(chot|lich)$/.test(job.source) && Boolean(job.machine) && job.machineType === item.machineType);
-    if (item.chupKhung?.state !== 'chua' && !unknownButScheduled) {
-      continue;
-    }
+    const unknown = item.chupKhung?.state === 'khong_ro';
+    const listed = item.chupKhung?.state === 'chua' || scheduledUnknown(item);
+    if (!listed && !unknown) continue;
 
     const machineLabel = item.machineLabel || machineType.toUpperCase();
 
     for (const { ref, season } of refEntries) {
+      const family = sizeFamilyKey(machineType, ref, season, item.khung);
+      if (!listed && !openFamilies.has(family)) continue;
+      const closed = closedSizes.get(family);
       const refKey = kehoachRefKey(ref);
       const reqId = buildKehoachRequestId(machineType, item.khung, ref);
       const refJobs = (item.jobs || []).filter((job) => kehoachRefKey(job.ref || '') === refKey);
@@ -1705,6 +1746,7 @@ export function mapKhungCanChupToPrepRequests(resp: KhungCanChupResponse): {
         machine: machineText,
         kehoachSeason: season || undefined,
         kehoachTechnologyCount: technologyCount,
+        kehoachClosedSizes: closed && sortSizesNaturally([...closed.keys()]).map((size) => ({ size, label: closed.get(size)! })),
         kehoachColorDays: (() => {
           const days: Record<string, string> = {};
           for (const j of dayJobs) {
@@ -1727,7 +1769,7 @@ export function mapKhungCanChupToPrepRequests(resp: KhungCanChupResponse): {
         urgent,
         kehoachDueDays: kehoachJobDueDays(machineJobs),
         kehoachLate: isBacklog || undefined,
-        note: `${sourceTag} · ${refJobs.length || item.jobCount} lệnh in${unknownButScheduled ? ` · API: ${item.chupKhung?.label || 'Không rõ trạng thái chụp'}` : ''}${sharedRefs.length ? ` · Chung khung: ${sharedRefs.join(', ')}` : ''}${item.note ? ` · ${item.note}` : ''}`,
+        note: `${sourceTag} · ${refJobs.length || item.jobCount} lệnh in${unknown ? ` · API: ${item.chupKhung?.label || 'Không rõ trạng thái chụp'}` : ''}${sharedRefs.length ? ` · Chung khung: ${sharedRefs.join(', ')}` : ''}${item.note ? ` · ${item.note}` : ''}`,
         status: 'CHO_XEP',
         createdBy: 'API Kế hoạch (tự động)',
         createdAt: resp.asOf?.datasetAsOf || todayIso,

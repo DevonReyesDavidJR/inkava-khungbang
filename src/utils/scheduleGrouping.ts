@@ -1,5 +1,5 @@
 import { getMachineTechnology } from '../data/seedData';
-import { formatKehoachSizeSummary, frameSplitText, kehoachFrameColors, physicalFrameKey, sortSizesNaturally } from '../services/kehoachApi';
+import { formatKehoachSizeSummary, frameSplitText, kehoachFrameColors, parseFrameSizeFamily, physicalFrameKey, sortSizesNaturally } from '../services/kehoachApi';
 import { frameStandard } from './frameSet';
 import type { PrepRequest, ShiftType, WorkOrderType } from '../types/khungban';
 import { sampleDetail } from './sampleRequests';
@@ -129,19 +129,6 @@ export function getFramesByGroupSize(req: PrepRequest): FrameGroup[] {
       })),
     },
   ];
-}
-
-function parseFrameSizeFamily(groupSize: string): { baseCode: string; sizeTag: string } | null {
-  const trimmed = groupSize.trim();
-  const sizeMatch = trimmed.match(/^(.+?)[\s_]+(SIZE\s*[\w+\-/]+)$/i);
-  if (sizeMatch && sizeMatch[1].trim().length >= 3) {
-    return { baseCode: sizeMatch[1].trim(), sizeTag: sizeMatch[2].trim() };
-  }
-  const sNumMatch = trimmed.match(/^(.+?)_(S\d+)$/i);
-  if (sNumMatch && sNumMatch[1].trim().length >= 3) {
-    return { baseCode: sNumMatch[1].trim(), sizeTag: sNumMatch[2].trim().toUpperCase() };
-  }
-  return null;
 }
 
 /** Size ghi trong mã khung; rỗng khi mã khung không ghi size hoặc ghi nhiều size (vd. "SIZE XS+G3 SIZE M+L SIZE XL"); "_S1" là nhóm, không phải size. */

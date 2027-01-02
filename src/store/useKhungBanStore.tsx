@@ -41,7 +41,7 @@ import {
 } from '../data/seedData';
 import { mergeStates, newRecordId, MAX_AUDIT_LOGS, MAX_NOTIFICATIONS } from '../utils/stateMerge';
 import { registerSetKey } from '../utils/registerFrame';
-import { retainMissingRequests, withBacklogFlag, backlogSince } from '../utils/backlog';
+import { missedBacklogRequests, retainMissingRequests, withBacklogFlag, backlogSince } from '../utils/backlog';
 import { getOpenShootKeys, isGroupSizeWaitingShoot, pruneFrameWarehouse, pruneOldRecords, stampIsoDate, styleKey, verifiedFrameKey } from '../utils/demandScope';
 import { SCREEN_ROOM_SHOT_MIN_DATE, type SampleExcelRow, type SampleParseMeta } from '../utils/excelUtils';
 import {
@@ -710,6 +710,13 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setKehoachAssignments(assignments);
         const incomingOrders = mapKhungCanChupToDemandOrders(resp);
         const { pendingRequests, completedIds } = mapKhungCanChupToPrepRequests(resp);
+        // Bù tồn: 31 ngày trước tuần này (API cho tối đa 31 ngày một lần).
+        // shortcut: lỗi thì bỏ qua, lần đồng bộ có dữ liệu mới sau đó thử lại.
+        const past = !from && !to
+          ? await fetchKhungCanChup(addIsoDays(weekStart, -31), addIsoDays(weekStart, -1))
+              .then(mapKhungCanChupToPrepRequests)
+              .catch(() => null)
+          : null;
 
         setState((current) => {
           const prev = { ...current, ...dropAssumedConfirmations(current, TODAY) };
@@ -886,7 +893,11 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             (r) => r.status !== 'DA_XONG' && !r.orderCancelled && isDamagedOrReplacementRequest(r)
           );
 
-          const combinedReqs = [...mergedKccReqs, ...preservedReqs].map((r) => {
+          const missedReqs = past
+            ? missedBacklogRequests(past.pendingRequests, [...prev.requests, ...mergedKccReqs], new Set([...completedIds, ...past.completedIds]), TODAY)
+            : [];
+
+          const combinedReqs = [...mergedKccReqs, ...preservedReqs, ...missedReqs].map((r) => {
             // Phiếu Phòng Bảng vừa sửa duyệt tay thì không tự đóng lại theo phiếu cùng bộ khung.
             if (r.status === 'DA_XONG' || r.orderCancelled || r.screenTickManual || isDamagedOrReplacementRequest(r)) return r;
             // If the same frame set was already confirmed DA_XONG (and SX has NOT reported a damaged frame),

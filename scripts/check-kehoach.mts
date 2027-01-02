@@ -1032,7 +1032,7 @@ const item = (o: Record<string, unknown>) => ({
 
 // Giữ tồn: phiếu chưa chụp không mất khi API thôi trả về, ngày tồn không bị dời, giữ tối đa 1 tháng.
 {
-  const { backlogRequests, retainMissingRequests, withBacklogFlag } = await import('../src/utils/backlog');
+  const { backlogRequests, missedBacklogRequests, retainMissingRequests, withBacklogFlag } = await import('../src/utils/backlog');
   const r = (o: Record<string, unknown> = {}) => ({ id: 'KCC-REQ:M', styleCode: 'VTS001', groupSize: '710M_G2_SIZE M', machine: 'MTĐ (MTD5)', customer: '', demandOrderId: 'D', type: 'SAN_XUAT',
     status: 'DA_XEP', framesCount: 6, selectedLayers: ['1', '2', '3', '4', '5', '6'], frameApprovalKeys: ['1', '2', '3', '4', '5', '6'], completedFrameIndices: [0, 1],
     neededDate: '2026-12-26', plannedDate: '2026-12-26', kehoachDueDays: { '': '2026-12-26' }, ...o }) as any;
@@ -1071,6 +1071,23 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(withBacklogFlag(r({ kehoachLate: true }), none, here, '2026-12-26').kehoachLate, undefined);
   assert.equal(withBacklogFlag(r({ status: 'DA_XONG' }), none, here, '2026-12-27').kehoachLate, undefined);
   assert.equal(withBacklogFlag(kept, none, none, '2026-12-26').kehoachLate, true);
+  // Đồng bộ bù: lấy phiếu tuần trước mà hệ thống không còn bản ghi; không lấy phiếu đã có, đã chụp, chưa từng lên máy, chưa có mã khung, quá 1 tháng.
+  const past = [r({ id: 'KCC-REQ:L' }), r(), r({ id: 'KCC-REQ:XONG' }), r({ id: 'KCC-REQ:BOOK', kehoachDueDays: undefined, plannedDate: undefined, completedFrameIndices: [] }),
+    r({ id: 'KCC-REQ:KOMA', kehoachNoFrameCode: true }), r({ id: 'KCC-REQ:CU', kehoachDueDays: { '': '2026-11-01' } })];
+  const got = missedBacklogRequests(past, [r()], new Set(['KCC-REQ:XONG']), '2026-12-27');
+  assert.deepEqual(got.map((q: any) => [q.id, q.kehoachGone]), [['KCC-REQ:L', true]]);
+  // Group size: đủ mọi size, kể cả 0 pcs, không có lịch máy, hoặc Kế hoạch chưa rõ trạng thái.
+  const sz = (size: string, o = {}) => r({ id: `KCC-REQ:mtd:77M_G2_SIZE%20${size}:VTS001`, groupSize: `77M_G2_SIZE ${size}`, kehoachSeason: 'SCAVT001', completedFrameIndices: [], ...o });
+  const noSchedule = { kehoachDueDays: undefined, plannedDate: undefined, status: 'CHO_XEP' };
+  assert.deepEqual(keep([sz('S'), sz('M', noSchedule), sz('L', { ...noSchedule, kehoachSeason: 'SCAVT009' })]).map((q: any) => q.groupSize), ['77M_G2_SIZE S', '77M_G2_SIZE M']);
+  assert.deepEqual(missedBacklogRequests([sz('S'), sz('M', noSchedule)], [], new Set(), '2026-12-27').map((q: any) => q.groupSize), ['77M_G2_SIZE S', '77M_G2_SIZE M']);
+  const item = (size: string, state: string, jobs: boolean) => ({ machineType: 'mtd', machineLabel: 'MTĐ', khung: `77M_G2_SIZE ${size}`, note: null, firstNeeded: '2026-12-26', firstNeededSource: 'chot', firstMachine: null,
+    nhomSize: [size], chupKhung: { state, label: state, deadline: null }, jobCount: jobs ? 1 : 0, prints: [{ printId: 1, print: 'P', ref: 'VTS001', season: 'SCAVT001' }],
+    jobs: jobs ? [{ source: 'chot', day: '2026-12-26', machine: 'MTD5', machineType: 'mtd', ref: 'VTS001', season: 'SCAVT001', customer: 'C', model: 'White', pcs: 0 }] : [] });
+  const group = api.mapKhungCanChupToPrepRequests({ from: '2026-12-21', to: '2026-12-27', today: '2026-12-27', machines: {},
+    items: [item('S', 'chua', true), item('M', 'khong_ro', false), item('L', 'dat', true), item('XL', 'khong_ap_dung', false)] } as any);
+  assert.deepEqual(group.pendingRequests.map((q) => q.groupSize).sort(), ['77M_G2_SIZE M', '77M_G2_SIZE S']);
+  for (const q of group.pendingRequests) assert.deepEqual(q.kehoachClosedSizes, [{ size: 'L', label: 'đã chụp' }, { size: 'XL', label: 'không cần chụp' }]);
   // Phiếu chưa có mã khung được API bổ sung mã thì phiếu mới thay; đã tích dở thì giữ.
   const noCode = r({ id: 'KCC-REQ:N', groupSize: 'Không có mã khung', kehoachNoFrameCode: true, completedFrameIndices: [] });
   assert.equal(keep([noCode], [r()]).length, 0);

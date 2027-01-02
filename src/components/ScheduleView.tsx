@@ -274,7 +274,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
    */
   const groupColors = (group: StyleRequestGroup) => {
     let list = group.requests.flatMap((r) => assignmentsIndex.byReqId.get(r.id) ?? []);
-    if (!list.length) {
+    // Phiếu Kế hoạch không còn thì không có lịch của chính nó; lấy theo mã hàng sẽ nhầm sang PO khác.
+    if (!list.length && !group.requests.some((r) => r.kehoachGone)) {
       const tech = getKehoachTechnology(group.machineTech);
       list = group.styleCodes
         .flatMap((code) => assignmentsIndex.getByStyle(code))
@@ -422,6 +423,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         Chung bộ {sets.map((set) => set.map(tag).join(' + ')).join('; ')}. Đã chụp {real} khung thật.
       </span>
     );
+  };
+
+  /** Size cùng group không còn phiếu vì Kế hoạch báo đã chụp hoặc không cần chụp: vẫn ghi ra cho đủ. */
+  const renderClosedSizes = (group: StyleRequestGroup) => {
+    const list = [...new Set(group.requests.flatMap((r) => r.kehoachClosedSizes ?? []).map((s) => `${s.size} (${s.label})`))];
+    return list.length ? <p className="mt-0.5 text-xs text-ink-muted">Size cùng group: {list.join(', ')}.</p> : null;
   };
 
   const renderStyleCode = (group: StyleRequestGroup) => {
@@ -1226,6 +1233,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
         {renderColors(g)}
         {renderConfirmationMeta(g)}
         {renderTickNotes(g)}
+        {renderClosedSizes(g)}
 
         <div className="flex flex-wrap gap-1">
           {g.sizeVariants.length > 1 ? (
@@ -1396,6 +1404,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
           {renderColors(g)}
           {renderConfirmationMeta(g)}
           {renderTickNotes(g)}
+          {renderClosedSizes(g)}
         </td>
         <td className="px-3 py-2.5 align-middle">
           <div className="flex flex-wrap items-center gap-1.5 mb-1">
@@ -2495,6 +2504,10 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
                 {step(3)}Kiểm từng khung
                 <span className="block font-normal text-ink-muted">Bỏ tích khung chưa chụp. Size chụp đủ thì bỏ qua bước này.</span>
               </h3>
+            )}
+
+            {group.requests.some((r) => r.kehoachClosedSizes?.length) && (
+              <div className="border-b border-ink-border px-4 py-2 sm:px-5">{renderClosedSizes(group)}</div>
             )}
 
             {sizeVariants.length > 0 ? sizeVariants.map((v) => {

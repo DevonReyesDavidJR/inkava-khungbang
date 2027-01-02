@@ -129,6 +129,8 @@ export interface PrepRequest {
   kehoachNoFrameCode?: boolean;
   /** Phiếu chưa có mã khung: khung của cùng hình in đã có ở công nghệ khác, vd. ["Bàn: 236B_G2_OL_SIZE XS-M"]. */
   kehoachOtherMachineFrames?: string[];
+  /** Size cùng group mà Kế hoạch báo không phải chụp nữa nên không có phiếu; ghi ra để danh sách size không thiếu. */
+  kehoachClosedSizes?: { size: string; label: string }[];
   type: WorkOrderType;
   groupSize: string;
   nhomSize?: string[];
