@@ -235,6 +235,7 @@ export interface KehoachFrameDetail {
   mesh: number | null;
   khungXeo?: boolean | null;
   khungDp: string | null;
+  soKhungDp?: number | null;
   tieuChuanChup: string | null;
   doDayKhung: string | null;
   soLanGat: string | null;

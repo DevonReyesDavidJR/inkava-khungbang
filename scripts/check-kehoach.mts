@@ -1440,11 +1440,11 @@ const item = (o: Record<string, unknown>) => ({
 
   // Khung trong kho chờ hủy: hết lịch in lên trước, bộ có phiếu hủy đang mở thì ẩn, đã gỡ rồi chụp lại thì hiện lại.
   const { stockFrameRows } = await import('../src/utils/stockDisposal');
-  const rec = (styleCode: string, groupSize: string, verifiedAt: string, machineTech = 'Oval') => ({ id: `${styleCode}|${machineTech.toUpperCase()}|${groupSize}`, styleCode, machineTech, groupSize, verifiedAt, verifiedBy: 'x', source: 'SHOT' });
+  const rec = (styleCode: string, groupSize: string, verifiedAt: string, machineTech = 'Oval') => ({ id: `${styleCode}|${machineTech.toUpperCase()}|${groupSize}`, styleCode, machineTech, groupSize, verifiedAt, verifiedBy: 'x', source: 'SHOT', okBy: 'TLKT' });
   const dis = (styleCode: string, groupSize: string, status: string, o = {}) => ({ styleCode, groupSize, status, machineTech: 'Oval', ...o });
   const stock = (disposals: any[]) => stockFrameRows({
     verifiedFrames: [rec('C', 'KH3', '05/12/2026'), rec('M', 'KHM', '20/12/2026'), rec('N', 'KHM', '10/12/2026'), rec('M', 'KHM', '21/12/2026', 'K3')] as any, disposals,
-    requests: [{ styleCode: 'N', machine: 'Oval', groupSize: 'KHM', status: 'DA_XONG', customer: 'KH', artworkCode: 'AW', framesCount: 6 }] as any, demands: [],
+    requests: [{ id: 'R', styleCode: 'N', machine: 'Oval', groupSize: 'KHM', status: 'DA_XONG', customer: 'KH', artworkCode: 'AW', framesCount: 6 }] as any, demands: [],
   }, soon, '2026-12-30');
   assert.deepEqual(stock([]).map((r) => [r.styleCode, r.machineTech, r.printDay, r.framesCount, r.sharedWith.join()]),
     [['N', 'Oval', '', 6, 'M'], ['M', 'Oval', '', undefined, 'N'], ['M', 'K3', '', undefined, ''], ['C', 'Oval', '2027-01-05', undefined, '']]);
@@ -1452,6 +1452,39 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(stock([dis('M', 'KHM', 'DA_HUY')]).length, 4);
   assert.deepEqual(stock([dis('N', 'KHM', 'TU_CHOI_GIU_KHUNG', { keepUntilDate: '2027-01-31' })]).map((r) => r.keptUntil), ['2027-01-31', undefined, undefined, undefined]);
   assert.deepEqual([['2027-03-31', 1], ['2028-03-30', 1], ['2027-05-31', 1], ['2026-12-30', 1], ['2027-01-31', 2]].map(([d, n]) => monthsAgoIso(d as string, n as number)), ['2027-02-28', '2028-02-29', '2027-04-30', '2026-11-30', '2026-11-30']);
+}
+
+// Kho chứa khung: chỉ bộ khớp TLKT hoặc có người kiểm mới tính là có trong kho.
+{
+  const { checkStockRecord, checkTicketTlkt, dropWrongTechStock, inStock, ticketMachine } = await import('../src/utils/stockTlkt');
+  const { stockFrameRows } = await import('../src/utils/stockDisposal');
+  const row = (bangFilm: string, lua: string, soKhung: number, codeMuc = 'M', soKhungDp = 0) => ({ bangFilm, lua, mesh: null, khungDp: soKhungDp ? `${soKhungDp} XÉO` : null, soKhungDp, tieuChuanChup: 'TPL', doDayKhung: '135', soLanGat: '2', soLanIn: 1, soKhung, codeMuc });
+  const item = (color: string, rows: any[], season = 'SS27', code = 'KH1') => ({ ref: 'A', color, season, print: 'P', printId: 1, than: null, sizeGroups: [{ groupSizeId: 1, groupSize: 'S', sizes: ['S'], khung: [{ rowId: 1, khung: { oval: code }, note: null }] }], khungChung: [], khungNhomKhac: [], soKhung: { oval: { soKhung: rows.reduce((n, r) => n + r.soKhung, 0), khungChiTiet: rows } } });
+  const v = { id: 'A|OVAL|KH1', styleCode: 'A', machineTech: 'Oval', groupSize: 'KH1', verifiedAt: '05/12/2026', verifiedBy: 'x', source: 'SHOT' } as any;
+  const check = (framesCount: number, items: any[], customer = 'KH · SS27') => checkTicketTlkt({ framesCount, customer }, v, { items } as any);
+  // RED: 6 khung theo TLKT, 5 khung khi gộp hai dòng mực cùng film 1/1, lụa 1200. BLUE: 6 khung.
+  const red = item('RED', [row('BL', '1000', 1), row('1/1', '1200', 1, 'LÓT'), row('1/1', '1200', 1, 'MÀU'), row('2/2', '1500', 3, 'MÀU', 1)]);
+  const blue = item('BLUE', [row('BL', '1000', 1), row('9/9', '1200', 5)]);
+  assert.deepEqual([6, 12, 5, 7, 8, 13, 4, 1].map((n) => check(n, [red, blue]).ok), [true, true, true, true, false, true, false, false]);
+  assert.equal(check(5, [item('RED', [row('BL', '1000', 2), row('2/2', '1500', 4, 'MÀU', 1)])]).note, 'Thiếu khung dự phòng: phiếu 5, TLKT 6 khung');
+  assert.equal(check(6, [red], 'KH · FW26').note, 'Đúng số khung nhưng TLKT của mùa khác');
+  assert.equal(check(6, [red], 'KH · SS26, SS27').ok, true);
+  assert.equal(check(6, [item('RED', [row('BL', '1000', 6)], 'SS27', 'KHAC')]).note, 'TLKT không có mã khung này');
+  assert.equal(check(6, []).note, 'Chưa có TLKT');
+
+  // Công nghệ lấy từ mã phiếu, không theo cột máy đã bị đổi.
+  const ticket = { id: 'KCC-REQ:oval:KH1:A', type: 'SAN_XUAT', styleCode: 'A', machine: 'Bàn (B1)', groupSize: 'KH1', framesCount: 6, customer: 'KH · SS27', status: 'DA_XONG' } as any;
+  assert.deepEqual([ticketMachine(ticket), ticketMachine({ id: 'MAU-1', machine: 'K3' })], ['Oval', 'K3']);
+  const wrong = { ...v, id: 'A|BÀN IN TAY|KH1', machineTech: 'Bàn in tay' };
+  assert.deepEqual(dropWrongTechStock([v, wrong, { ...wrong, okBy: 'NGUOI' }], [ticket])!.map((x) => [x.machineTech, x.okBy]), [['Oval', undefined], ['Bàn in tay', 'NGUOI']]);
+  assert.equal(checkStockRecord(v, [ticket], null), null);
+  assert.equal(checkStockRecord(v, [{ ...ticket, id: 'HT-1', machine: 'Oval', framesCount: 2 }, ticket], { items: [red] } as any)!.ok, true);
+  assert.equal(checkStockRecord(v, [], null)!.ok, false);
+  assert.equal(checkStockRecord(v, [{ ...ticket, type: 'MAU' }], null)!.ok, false);
+
+  const by = (verifiedBy: string, o = {}) => inStock({ ...v, source: 'INSPECTION', verifiedBy, ...o });
+  assert.deepEqual([by('Tổ trưởng SX (@a)'), by('API Kế hoạch (Đạt)'), by('Phòng Bảng (tích xanh, tự xác nhận)'), by('Đã kiểm kho'), inStock(v), inStock({ ...v, okBy: 'TLKT' })], [true, false, false, false, false, true]);
+  assert.equal(stockFrameRows({ verifiedFrames: [v], disposals: [], requests: [ticket], demands: [] }, () => '', '2026-12-30').length, 0);
 }
 
 // Hai người cùng tích một phiếu: không ai mất khung đã tích.

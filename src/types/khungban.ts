@@ -387,6 +387,11 @@ export interface VerifiedFrameRecord {
   verifiedBy: string;
   source: 'INSPECTION' | 'SHOT';
   note?: string;
+  /** Vì sao bộ đã chụp được tính là có trong kho: khớp TLKT, hoặc người kiểm kho xác nhận. Không có là đang chờ đối chiếu. */
+  okBy?: 'TLKT' | 'NGUOI';
+  /** Kết quả so TLKT gần nhất và ngày so. */
+  tlktNote?: string;
+  tlktAt?: string;
 }
 
 export interface SystemSettings {
