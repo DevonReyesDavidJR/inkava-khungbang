@@ -67,7 +67,7 @@ import {
 } from '../services/kehoachApi';
 import { refKey as screenRefKey } from '../utils/screenRoomStatus';
 import { shotRecordsFromRequests } from '../utils/shotStatus';
-import { dropWrongTechStock, inStock, ticketMachine } from '../utils/stockTlkt';
+import { dropWrongTechStock, inStock, ticketMachine, withLiveMachine } from '../utils/stockTlkt';
 import { disposalCovers, type StockFrameRow } from '../utils/stockDisposal';
 import { dropAssumedConfirmations, frameStandard, isNoFrameCodeRequest, reopenStripped, sameStyleAndTech, sharesFrameSet, strippedAfterShot } from '../utils/frameSet';
 import { completeRequestByShot, confirmExtraShot as confirmExtraShotRecord, EXTRA_SHOT_CONFIRMER, type ShotNotInPlan, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, isFileConfirmer, multiFrameSizes, reopenFileShot, reviewFileShots, shotEntriesFor, shotEntryFrames, tickRequestBySize, tickRequestByScreenColors, withTickNote } from '../utils/screenRoomTick';
@@ -749,7 +749,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             disposedKeys.has(`${styleKey(sc)}|${String(gs || '').trim().normalize('NFC').toUpperCase()}`) || missingKeys.has(verifiedFrameKey(sc, machine, gs));
 
           // Kho chứa khung chỉ ghi khung đã kiểm kho đủ hoặc đã chụp xong, không suy từ việc đơn đã chạy trước tuần này.
-          const storedFrames = dropWrongTechStock(prev.verifiedFrames, prev.requests);
+          const storedFrames = dropWrongTechStock(prev.verifiedFrames && pruneFrameWarehouse(prev.verifiedFrames), prev.requests);
           const existingVerifiedIds = new Set((storedFrames ?? []).map((v) => v.id));
           const backfillVerified: Array<{ styleCode: string; machine: string; groupSize: string; verifiedAt: string; verifiedBy: string; source: 'INSPECTION' | 'SHOT'; note?: string }> = [];
           for (const d of prev.demands) {
@@ -878,22 +878,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               }
               // Mẫu chạy theo công nghệ trong đề nghị, không theo máy của lệnh sản xuất cùng ref.
               if (updated.type === 'MAU') return updated;
-              const liveForStyle = findKehoachAssignmentsForStyle(assignments, updated.styleCode);
-              if (liveForStyle.length > 0) {
-                const currentTech = getKehoachTechnology(updated.machine);
-                const sameTech = currentTech ? liveForStyle.filter((a) => a.technology === currentTech) : [];
-                // Phiếu tồn Kế hoạch không còn: giữ đúng công nghệ cũ, không mượn máy của công nghệ khác.
-                const chosen = sameTech.length ? sameTech : updated.kehoachGone ? [] : liveForStyle;
-                const liveMachine = getKehoachPlannedMachineLabel(chosen);
-                if (liveMachine && liveMachine !== updated.machine) {
-                  updated = {
-                    ...updated,
-                    machine: liveMachine,
-                    productionDate: chosen[0]?.day || updated.productionDate,
-                  };
-                }
-              }
-              return updated;
+              return withLiveMachine(updated, findKehoachAssignmentsForStyle(assignments, updated.styleCode));
             });
 
           const doneNonDamagedReqs = prev.requests.filter(

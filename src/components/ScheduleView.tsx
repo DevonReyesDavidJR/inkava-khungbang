@@ -875,7 +875,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
       const byRequestId = request.id.startsWith('KCC-REQ:')
         ? kehoachAssignments.filter((entry) => entry.requestId === request.id)
         : [];
-      const byStyle = byRequestId.length
+      // Phiếu API chỉ lấy máy của đúng mã khung, không lấy máy của mã khung khác cùng mã hàng.
+      const byStyle = request.id.startsWith('KCC-REQ:')
         ? byRequestId
         : findKehoachAssignmentsForStyle(kehoachAssignments, request.styleCode);
       if (!byStyle.length) return request;
@@ -915,7 +916,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = () => {
     return [{
       ...request,
       styleCode: first.ref || request.styleCode,
-      machine: getKehoachPlannedMachineLabel(assignments) || request.machine || 'Chưa gán máy',
+      machine: (byReqId.length || !request.id.startsWith('KCC-REQ:') ? getKehoachPlannedMachineLabel(assignments) : '') || request.machine || 'Chưa gán máy',
       productionDate: first.day || request.productionDate,
     }];
   }) : syncedRequests;

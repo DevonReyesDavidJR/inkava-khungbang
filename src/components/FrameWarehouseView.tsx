@@ -25,7 +25,7 @@ const shortDate = (stamp: string) => {
 };
 
 /**
- * Kho chứa khung (một tab của trang Kiểm kho khung): bộ đã chụp từ 01/12/2026, giữ 6 tháng gần nhất; mỗi mã một dòng, nhấn để xem từng bộ.
+ * Kho chứa khung (một tab của trang Kiểm kho khung): bộ đã chụp từ 01/01/2027, giữ 6 tháng gần nhất; mỗi mã một dòng, nhấn để xem từng bộ.
  * Bộ chưa khớp TLKT nằm ở "Chờ đối chiếu" tới khi khớp hoặc có người kiểm kho xác nhận.
  */
 export const FrameWarehouseView: React.FC = () => {
