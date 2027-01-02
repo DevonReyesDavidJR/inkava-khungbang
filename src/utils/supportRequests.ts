@@ -1,6 +1,6 @@
 import { FACTORY_MACHINE_GROUPS, formatVnDateShort, getMachineTechnology } from '../data/seedData';
 import type { PrepRequest, SupportItem, SupportRequest } from '../types/khungban';
-import { extractChecklistFromKhungResponse, isSpareFrame, kehoachFrameColors, khungItemChecklist, type KehoachKhungResponse, type KehoachTechnology } from '../services/kehoachApi';
+import { extractChecklistFromKhungResponse, isSpareFrame, kehoachFrameColors, khungItemChecklist, type KehoachKhungResponse, type KehoachScheduledAssignment, type KehoachTechnology } from '../services/kehoachApi';
 import { monthsAgoIso, styleKey } from './demandScope';
 
 export const SUPPORT_REASONS = ['Hỗ trợ sản xuất', 'Khung rách giữa ca', 'Khung hỏng / Tụt độ căng', 'Kiểm phát hiện thiếu', 'Đổi rập phút chót', 'Mẫu gấp', 'Đổi kế hoạch máy'];
@@ -11,6 +11,17 @@ const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))];
 
 export const seasonsOf = (r: KehoachKhungResponse) => uniq(r.items.map((i) => i.season)).sort();
 export const colorsOf = (r: KehoachKhungResponse, season: string) => uniq(r.items.filter((i) => i.season === season).map((i) => i.color)).sort();
+
+/** Nhãn nút mùa: mùa có lệnh in từ hôm nay thì ghi luôn các màu trong kế hoạch. */
+export function seasonPlanLabel(season: string, running: Pick<KehoachScheduledAssignment, 'season' | 'models'>[]): string {
+  const jobs = running.filter((a) => inPlanSeason(a, season));
+  if (!jobs.length) return season;
+  const colors = uniq(jobs.flatMap((a) => (a.models ?? []).map((m) => m.model))).sort();
+  return [season, 'Đang có lệnh in', colors.length && `Màu ${colors.join(', ')}`].filter(Boolean).join(' - ');
+}
+
+/** Lệnh gộp nhiều mùa ghi "SS26, SS27". */
+export const inPlanSeason = (a: Pick<KehoachScheduledAssignment, 'season'>, season: string) => a.season.split(',').some((s) => styleKey(s) === styleKey(season));
 
 /**
  * Các bộ khung TLKT của một mùa và một màu. Hình in có cùng thông số khung (vd. YULEX và Orbit + 2MM + Yulex của 347516)

@@ -250,7 +250,7 @@ export type ShotNotInPlanKind = ExtraShotConfirm['kind'];
 export interface ShotNotInPlan {
   /** Khóa ngày + mã + công nghệ, dùng cho xác nhận đã chụp. */
   id: string;
-  /** NOT_IN_PLAN: không có trên kế hoạch tuần; EXTRA: có lịch in nhưng API đã báo đủ khung (chụp thêm / chụp lại); SUPPORT: dòng hỗ trợ, tức báo in khẩn. */
+  /** NOT_IN_PLAN: không có trên kế hoạch tuần; EXTRA: có lịch in nhưng API đã báo đủ khung (chụp thêm / chụp lại); SUPPORT: dòng hỗ trợ, tức báo khung gấp. */
   kind: ShotNotInPlanKind;
   ref: string;
   customer: string;
@@ -266,7 +266,7 @@ export interface ShotNotInPlan {
 /**
  * Dòng tô xanh trong file Phòng Bảng chụp đúng ngày `day` mà không có phiếu (chưa hủy) nào trong tuần chứa ngày đó.
  * Mã có trên lịch API tuần đó nhưng không có phiếu (API đã báo đủ khung) là "chụp thêm"; còn lại là ngoài kế hoạch.
- * `splitSupport`: dòng hỗ trợ là báo in khẩn, tách mục riêng và hiện cả khi mã có trong kế hoạch, trừ khi phiếu khẩn trên app đã xong ngày đó.
+ * `splitSupport`: dòng hỗ trợ là báo khung gấp, tách mục riêng và hiện cả khi mã có trong kế hoạch, trừ khi phiếu khẩn trên app đã xong ngày đó.
  * Gộp theo mã + công nghệ, giữ từng dòng (màu, nhóm size, số khung, ghi chú).
  */
 export function shotsNotInPlan(

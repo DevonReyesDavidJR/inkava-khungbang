@@ -259,7 +259,7 @@ export const ROLES: Record<UserRole, RoleMeta> = {
     shortLabel: 'Kế hoạch',
     userName: 'Kế hoạch',
     department: 'Phòng Kế hoạch SX',
-    permissionsSummary: 'Duyệt hủy khung (3 tháng), dời lịch chụp khung và báo in khẩn',
+    permissionsSummary: 'Duyệt hủy khung (3 tháng), dời lịch chụp khung và báo khung gấp',
   },
   SAMPLE_TEAM: {
     id: 'SAMPLE_TEAM',

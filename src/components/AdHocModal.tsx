@@ -8,7 +8,7 @@ import { styleKey } from '../utils/demandScope';
 import { useTlkt } from '../utils/useTlkt';
 import { getVietnamNow } from '../utils/prepSchedule';
 import { isDamagedFrameText } from '../utils/screenRoomTick';
-import { colorsOf, MAX_COPIES, seasonsOf, setsNotInPlan, SUPPORT_REASONS, supportFrames, supportProblem, tlktFrameSets, withCopies, type SupportDraft } from '../utils/supportRequests';
+import { colorsOf, inPlanSeason, MAX_COPIES, seasonPlanLabel, seasonsOf, setsNotInPlan, SUPPORT_REASONS, supportFrames, supportProblem, tlktFrameSets, withCopies, type SupportDraft } from '../utils/supportRequests';
 import { NotInPlanNote } from './SupportRequestPanel';
 import { Dialog, dialogBtn, dialogCheckbox, DialogChoices, dialogInput, FrameLabel } from './Dialog';
 
@@ -70,7 +70,7 @@ function CopyStepper({ value, name, onChange }: { value: number; name: string; o
 
 /** Đề nghị Phòng Bảng chụp gấp: mã, mùa, màu, công nghệ, rồi khung theo TLKT. */
 export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
-  const { addSupportRequest, demands, kehoachAssignments, requests, supportRequests } = useKhungBan();
+  const { addSupportRequest, demands, kehoachAssignments, nextWeekAssignments, requests, supportRequests } = useKhungBan();
   const [search, setSearch] = useState('');
   const [listOpen, setListOpen] = useState(false);
   const [code, setCode] = useState('');
@@ -120,10 +120,10 @@ export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   };
 
   const customer = styles.find((s) => styleKey(s.code) === styleKey(code))?.customer ?? tlkt?.items[0]?.customer ?? 'Nội bộ';
-  const running = kehoachAssignments.filter((a) => styleKey(a.ref) === styleKey(code) && a.day >= TODAY);
+  const running = [...kehoachAssignments, ...nextWeekAssignments].filter((a) => styleKey(a.ref) === styleKey(code) && a.day >= TODAY);
   const seasons = tlkt ? seasonsOf(tlkt) : [];
   const season = seasons.length === 1 ? seasons[0] : seasonPick;
-  const inSeason = running.filter((a) => styleKey(a.season) === styleKey(season ?? ''));
+  const inSeason = running.filter((a) => inPlanSeason(a, season ?? ''));
   const allColors = tlkt && season ? colorsOf(tlkt, season) : [];
   const colors = allColors.length === 1 ? allColors : colorPicks;
   const sets = tlkt && season ? colors.flatMap((c) => tlktFrameSets(tlkt, season, c)) : [];
@@ -164,7 +164,7 @@ export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   return (
     <Dialog
       width="lg"
-      title="Báo in khẩn"
+      title="Báo khung gấp"
       subtitle="Phòng Bảng nhận đề nghị rồi chụp khung."
       onClose={onClose}
       footer={
@@ -262,7 +262,7 @@ export const AdHocModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
               <DialogChoices
                 legend="Mùa"
                 options={seasons}
-                labels={Object.fromEntries(seasons.map((s) => [s, `${s}${running.some((a) => styleKey(a.season) === styleKey(s)) ? ', đang có lệnh in' : ''}`]))}
+                labels={Object.fromEntries(seasons.map((s) => [s, seasonPlanLabel(s, running)]))}
                 value={season}
                 onChange={(s) => { if (s === season) return; setSeasonPick(s); setColorPicks([]); setTechPicks([]); setPicked({}); }}
               />
