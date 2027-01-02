@@ -1,4 +1,5 @@
 import type { ExtraShotFrame, PrepRequest } from '../types/khungban';
+import { ticketMachine } from './stockTlkt';
 import { refKey, sameTech, type ShotStatus } from './screenRoomStatus';
 
 interface FrameShotSummary {
@@ -53,5 +54,5 @@ interface ShotRecord {
 export function shotRecordsFromRequests(requests: PrepRequest[], at: string, by: string): ShotRecord[] {
   return requests
     .filter((r) => r.status === 'DA_XONG' && !r.orderCancelled)
-    .map((r) => ({ styleCode: r.styleCode, machine: r.machine, groupSize: r.groupSize, verifiedAt: at, verifiedBy: by, source: 'SHOT' }));
+    .map((r) => ({ styleCode: r.styleCode, machine: ticketMachine(r), groupSize: r.groupSize, verifiedAt: at, verifiedBy: by, source: 'SHOT' }));
 }

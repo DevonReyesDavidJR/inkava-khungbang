@@ -10,6 +10,7 @@ import { ViewStage } from './components/ViewStage';
 import { LoginView } from './components/LoginView';
 import { getPermissions, NAV_TABS } from './auth/permissions';
 import { AutoSampleSync } from './components/AutoSampleSync';
+import { AutoStockTlktCheck } from './components/AutoStockTlktCheck';
 import { AutoScreenRoomTick } from './components/AutoScreenRoomTick';
 
 const InspectionView = lazy(() =>
@@ -138,6 +139,7 @@ const AppContent: React.FC = () => {
         <>
           <AutoSampleSync />
           <AutoScreenRoomTick />
+          <AutoStockTlktCheck />
         </>
       )}
       <Layout

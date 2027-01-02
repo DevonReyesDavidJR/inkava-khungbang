@@ -67,6 +67,7 @@ import {
 } from '../services/kehoachApi';
 import { refKey as screenRefKey } from '../utils/screenRoomStatus';
 import { shotRecordsFromRequests } from '../utils/shotStatus';
+import { dropWrongTechStock, inStock, ticketMachine } from '../utils/stockTlkt';
 import { disposalCovers, type StockFrameRow } from '../utils/stockDisposal';
 import { dropAssumedConfirmations, frameStandard, isNoFrameCodeRequest, reopenStripped, sameStyleAndTech, sharesFrameSet, strippedAfterShot } from '../utils/frameSet';
 import { completeRequestByShot, confirmExtraShot as confirmExtraShotRecord, EXTRA_SHOT_CONFIRMER, type ShotNotInPlan, getShotEntries, isDamagedFrameText, isDamagedOrReplacementRequest, isFileConfirmer, multiFrameSizes, reopenFileShot, reviewFileShots, shotEntriesFor, shotEntryFrames, tickRequestBySize, tickRequestByScreenColors, withTickNote } from '../utils/screenRoomTick';
@@ -253,6 +254,10 @@ interface KhungBanContextValue extends KhungBanState {
   resolveShortageAlert: (alertId: string) => void;
   /** Hủy bộ khung chọn trong kho: người có quyền duyệt thì duyệt luôn, người khác thì gửi Kế hoạch. */
   disposeStockFrames: (rows: StockFrameRow[], reason: string) => void;
+  /** Ghi kết quả so TLKT của các bộ chờ vào kho. */
+  saveStockChecks: (results: Array<{ id: string; verifiedAt: string; ok: boolean; note: string }>) => void;
+  /** Người kiểm kho xác nhận bộ chưa khớp TLKT có thật trong kho. */
+  confirmStockFrame: (id: string) => void;
   approveNgDisposal: (disposalId: string, approve: boolean, note?: string) => void;
   decideOkDisposal: (disposalId: string, decision: OkReorderDecision, keepUntilDate?: string, note?: string) => void;
   executeDisposalByWarehouse: (disposalId: string, note?: string) => void;
@@ -744,7 +749,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             disposedKeys.has(`${styleKey(sc)}|${String(gs || '').trim().normalize('NFC').toUpperCase()}`) || missingKeys.has(verifiedFrameKey(sc, machine, gs));
 
           // Kho chứa khung chỉ ghi khung đã kiểm kho đủ hoặc đã chụp xong, không suy từ việc đơn đã chạy trước tuần này.
-          const existingVerifiedIds = new Set((prev.verifiedFrames ?? []).map((v) => v.id));
+          const storedFrames = dropWrongTechStock(prev.verifiedFrames, prev.requests);
+          const existingVerifiedIds = new Set((storedFrames ?? []).map((v) => v.id));
           const backfillVerified: Array<{ styleCode: string; machine: string; groupSize: string; verifiedAt: string; verifiedBy: string; source: 'INSPECTION' | 'SHOT'; note?: string }> = [];
           for (const d of prev.demands) {
             if (d.orderCancelled) continue;
@@ -767,13 +773,14 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           }
           for (const r of prev.requests) {
             if (r.orderCancelled || r.status !== 'DA_XONG') continue;
-            if (notInStock(r.styleCode, r.machine, r.groupSize)) continue;
-            const fk = verifiedFrameKey(r.styleCode, r.machine, r.groupSize);
+            const machine = ticketMachine(r);
+            if (notInStock(r.styleCode, machine, r.groupSize)) continue;
+            const fk = verifiedFrameKey(r.styleCode, machine, r.groupSize);
             if (!fk || existingVerifiedIds.has(fk)) continue;
             existingVerifiedIds.add(fk);
             backfillVerified.push({
               styleCode: r.styleCode,
-              machine: r.machine,
+              machine,
               groupSize: r.groupSize,
               verifiedAt: r.completedAt || formatVnDateFull(r.plannedDate || r.neededDate || currentWeekStart),
               verifiedBy: r.completedBy || 'Đã chụp trước tuần này',
@@ -783,8 +790,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           // Bản ghi ngoài 6 tháng của Kho chứa khung không nạp lại mỗi lần đồng bộ.
           const freshBackfill = pruneFrameWarehouse(backfillVerified);
           const nextVerifiedFrames =
-            freshBackfill.length > 0 ? upsertVerifiedFrames(prev.verifiedFrames, freshBackfill) : prev.verifiedFrames;
-          const verifiedById = new Map((nextVerifiedFrames ?? []).map((v) => [v.id, v]));
+            freshBackfill.length > 0 ? upsertVerifiedFrames(storedFrames, freshBackfill) : storedFrames;
+          const verifiedById = new Map((nextVerifiedFrames ?? []).filter(inStock).map((v) => [v.id, v]));
 
           const applyVerifiedReorder = (inc: DemandOrder, gs: GroupSizeDemand): GroupSizeDemand => {
             if (gs.inspectionStatus !== 'CHUA_KIEM') return gs;
@@ -1735,7 +1742,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         screenEditedBy: actor,
         screenEditedAt: ts,
       });
-      const verifiedFrames = removeVerifiedForStyleFrame(prev.verifiedFrames, req.styleCode, req.groupSize, req.machine);
+      const verifiedFrames = removeVerifiedForStyleFrame(prev.verifiedFrames, req.styleCode, req.groupSize, ticketMachine(req));
       const demands = req.demandOrderId && req.groupSizeId
         ? prev.demands.map((d) =>
             d.id !== req.demandOrderId
@@ -2354,7 +2361,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const dropUnfoundedChecks = (source: DemandOrder[], requests: PrepRequest[], verified: VerifiedFrameRecord[] | undefined) => {
       const proven = new Set([
         ...requests.filter((r) => r.status === 'DA_XONG' && !r.orderCancelled).map((r) => verifiedFrameKey(r.styleCode, r.machine, r.groupSize)),
-        ...(verified ?? []).map((v) => v.id),
+        ...(verified ?? []).filter(inStock).map((v) => v.id),
       ]);
       let dropped = 0;
       const next = source.map((demand) => {
@@ -2416,7 +2423,7 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const reconcile = (prev: KhungBanState) => {
       const matched = applyMatches(prev.requests);
       const verifiedFrames = matched.reopened.reduce((list, r) => {
-        const keep = new Set(removeVerifiedForStyleFrame(list, r.styleCode, r.groupSize, r.machine));
+        const keep = new Set(removeVerifiedForStyleFrame(list, r.styleCode, r.groupSize, ticketMachine(r)));
         return list?.filter((v) => keep.has(v) || !isFileConfirmer(v.verifiedBy));
       }, prev.verifiedFrames);
       const { next, dropped } = dropUnfoundedChecks(prev.demands, matched.next, verifiedFrames);
@@ -2766,9 +2773,9 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const perms = getPermissions(prev.currentRole);
       const direct = perms.canApproveOkDisposal;
       if (!direct && !perms.canCreateDisposal) return prev;
-      const inStock = new Set((prev.verifiedFrames ?? []).map((v) => v.id));
+      const stockIds = new Set((prev.verifiedFrames ?? []).filter(inStock).map((v) => v.id));
       // Máy khác vừa gửi hủy hoặc vừa gỡ bản bộ này thì bỏ qua.
-      const fresh = rows.filter((r) => inStock.has(r.id)
+      const fresh = rows.filter((r) => stockIds.has(r.id)
         && !prev.disposals.some((d) => d.status !== 'DA_HUY' && d.status !== 'TU_CHOI_GIU_KHUNG' && disposalCovers(d, r)));
       if (!fresh.length) return prev;
       const by = actorLabel(prev.currentRole);
@@ -2816,6 +2823,39 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
+  const saveStockChecks: KhungBanContextValue['saveStockChecks'] = (results) => {
+    setState((prev) => {
+      const byId = new Map(results.map((r) => [r.id, r]));
+      let changed = false;
+      const verifiedFrames = (prev.verifiedFrames ?? []).map((v) => {
+        const r = byId.get(v.id);
+        // Bộ vừa chụp lại hoặc vừa có người xác nhận trong lúc tra TLKT thì bỏ kết quả cũ.
+        if (!r || inStock(v) || v.verifiedAt !== r.verifiedAt) return v;
+        changed = true;
+        return { ...v, okBy: r.ok ? ('TLKT' as const) : undefined, tlktNote: r.note, tlktAt: TODAY };
+      });
+      return changed ? { ...prev, verifiedFrames } : prev;
+    });
+  };
+
+  const confirmStockFrame: KhungBanContextValue['confirmStockFrame'] = (id) => {
+    setState((prev) => {
+      const target = (prev.verifiedFrames ?? []).find((v) => v.id === id);
+      if (!getPermissions(prev.currentRole).canInspectWarehouse || !target || inStock(target)) return prev;
+      const by = actorLabel(prev.currentRole);
+      const note = `${by} đã kiểm thực tế trong kho lúc ${nowFullStr()}`;
+      return {
+        ...prev,
+        verifiedFrames: (prev.verifiedFrames ?? []).map((v) => (v.id === id ? { ...v, okBy: 'NGUOI' as const, note } : v)),
+        ...pushLogAndNotif(prev, {
+          action: 'Xác nhận khung có trong kho',
+          entity: `${target.styleCode} (${target.groupSize})`,
+          detail: `${target.machineTech}. ${target.tlktNote ?? 'Chưa so TLKT'}.`,
+        }),
+      };
+    });
+  };
+
   const resolveShortageAlert = (alertId: string) => {
     setState((prev) => ({
       ...prev,
@@ -2855,6 +2895,8 @@ export const KhungBanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     reportFrameShortageToPlanner,
     approveShortageProposal,
     disposeStockFrames,
+    saveStockChecks,
+    confirmStockFrame,
     resolveShortageAlert,
     approveNgDisposal,
     decideOkDisposal,

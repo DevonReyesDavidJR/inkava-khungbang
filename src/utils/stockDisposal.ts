@@ -1,6 +1,7 @@
 import { getMachineTechnology } from '../data/seedData';
 import type { DemandOrder, DisposalRequest, PrepRequest, VerifiedFrameRecord } from '../types/khungban';
 import { stampIsoDate, styleKey, verifiedFrameKey } from './demandScope';
+import { inStock, ticketMachine } from './stockTlkt';
 
 export interface StockFrameRow extends VerifiedFrameRecord {
   customer: string;
@@ -35,10 +36,10 @@ export function stockFrameRows(
   }
   // Phiếu đã chụp có số khung thật nên ghi đè số của lệnh.
   for (const r of state.requests) {
-    const key = r.status === 'DA_XONG' && !r.orderCancelled ? verifiedFrameKey(r.styleCode, r.machine, r.groupSize) : null;
+    const key = r.status === 'DA_XONG' && !r.orderCancelled ? verifiedFrameKey(r.styleCode, ticketMachine(r), r.groupSize) : null;
     if (key) info.set(key, { customer: r.customer, artworkCode: r.artworkCode, framesCount: r.framesCount || undefined });
   }
-  const stock = state.verifiedFrames ?? [];
+  const stock = (state.verifiedFrames ?? []).filter(inStock);
   const stylesByCode = new Map<string, Set<string>>();
   const codeKey = (v: VerifiedFrameRecord) => `${v.machineTech}|${styleKey(v.groupSize)}`;
   // "GS<số>" chỉ là tên nhóm size, trùng nhau không có nghĩa là chung khung.
