@@ -1,8 +1,8 @@
 import { FACTORY_MACHINE_GROUPS } from '../data/seedData';
-import { extractChecklistFromKhungResponse, getKehoachTechnology, type KehoachKhungItem, type KehoachKhungResponse, type KehoachTechnology } from '../services/kehoachApi';
+import { extractChecklistFromKhungResponse, getKehoachPlannedMachineLabel, getKehoachTechnology, type KehoachKhungItem, type KehoachKhungResponse, type KehoachScheduledAssignment, type KehoachTechnology } from '../services/kehoachApi';
 import type { PrepRequest, VerifiedFrameRecord } from '../types/khungban';
 import { styleKey, verifiedFrameKey } from './demandScope';
-import { isFileConfirmer } from './screenRoomTick';
+import { isFileConfirmer, needsFileReview } from './screenRoomTick';
 
 type Ticket = Pick<PrepRequest, 'id' | 'type' | 'styleCode' | 'machine' | 'groupSize' | 'framesCount' | 'customer' | 'status' | 'orderCancelled'>;
 type TlktResult = { ok: boolean; note: string };
@@ -11,6 +11,18 @@ type TlktResult = { ok: boolean; note: string };
 export function ticketMachine(r: Pick<PrepRequest, 'id' | 'machine'>): string {
   const tech = r.id.match(/^KCC-REQ:(\w+):/)?.[1];
   return FACTORY_MACHINE_GROUPS.find((g) => g.id === tech)?.label ?? r.machine;
+}
+
+/** Máy của phiếu theo lịch đang chạy: phiếu API lấy đúng lệnh của mã khung đó, phiếu khác lấy lệnh cùng công nghệ. Không có lệnh thì chỉ ghi công nghệ, không mượn máy của mã khung khác. */
+export function withLiveMachine(r: PrepRequest, live: KehoachScheduledAssignment[]): PrepRequest {
+  const own = getKehoachTechnology(ticketMachine(r));
+  const wrongTech = own !== getKehoachTechnology(r.machine);
+  // shortcut: phiếu file Phòng Bảng tự đóng khi máy đang ghi sai thì để nguyên tới hết hạn soát file (30 ngày), vì đổi công nghệ lúc này có thể làm phiếu tự mở lại.
+  if (wrongTech && needsFileReview(r)) return r;
+  const chosen = r.id.startsWith('KCC-REQ:') ? live.filter((a) => a.requestId === r.id)
+    : own ? live.filter((a) => a.technology === own) : r.kehoachGone ? [] : live;
+  const machine = getKehoachPlannedMachineLabel(chosen) || (wrongTech ? ticketMachine(r) : r.machine);
+  return machine === r.machine ? r : { ...r, machine, productionDate: chosen[0]?.day || r.productionDate };
 }
 
 const byPerson = (by = '') => Boolean(by.trim()) && !isFileConfirmer(by) && !/^(?:API Kế hoạch|Đã kiểm kho$|Đã xác nhận trước)/.test(by);

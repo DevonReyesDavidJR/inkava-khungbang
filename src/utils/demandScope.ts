@@ -14,8 +14,8 @@ export function verifiedFrameKey(styleCode: string, machine: string, groupSize: 
 
 /** Kho chứa khung giữ bản ghi kiểm/chụp trong 6 tháng gần nhất; bản cũ hơn tự rời kho khi có dữ liệu mới. */
 export const FRAME_WAREHOUSE_MONTHS = 6;
-/** Kho bắt đầu ghi từ 01/12/2026; trước ngày này không tính vào kho. */
-const FRAME_WAREHOUSE_START = '2026-12-01';
+/** Kho bắt đầu ghi từ 01/01/2027: dữ liệu trước đó ghi sai số khung và công nghệ, lần đồng bộ đầu xóa khỏi kho. */
+const FRAME_WAREHOUSE_START = '2027-01-01';
 
 /**
  * Ngày ISO của dấu thời gian "dd/mm/yyyy[ hh:mm]", "yyyy-mm-dd…" hoặc bản cũ không ghi năm "dd/mm hh:mm"

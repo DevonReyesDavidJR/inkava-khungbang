@@ -238,7 +238,7 @@ const item = (o: Record<string, unknown>) => ({
 }
 
 
-// 12. Kho chứa khung: từ 01/12/2026, giữ 6 tháng gần nhất, bản không đọc được ngày vẫn giữ.
+// 12. Kho chứa khung: từ 01/01/2027, giữ 6 tháng gần nhất, bản không đọc được ngày vẫn giữ.
 {
   const ds = await import('../src/utils/demandScope');
   assert.equal(ds.stampIsoDate('05/12/2026 08:30'), '2026-12-05');
@@ -248,9 +248,8 @@ const item = (o: Record<string, unknown>) => ({
   // Mốc không năm là dữ liệu cũ: sang 2027 vẫn đọc ra năm cũ, không quay lại kho.
   assert.equal(ds.stampIsoDate('15/03 09:00', '2027-03-20'), '2026-03-15');
   assert.equal(ds.stampIsoDate('28/12 09:00', '2027-06-01'), '2026-12-28');
-  assert.deepEqual(ds.pruneFrameWarehouse([{ verifiedAt: '10/12 08:23' }, { verifiedAt: '28/11 09:00' }], '2026-12-22').map((v) => v.verifiedAt), ['10/12 08:23']);
-  assert.equal(ds.frameWarehouseCutoff('2026-12-17'), '2026-12-01');
-  assert.deepEqual(ds.pruneFrameWarehouse([{ verifiedAt: '30/11/2026' }, { verifiedAt: '01/12/2026 07:00' }], '2026-12-17').map((v) => v.verifiedAt), ['01/12/2026 07:00']);
+  assert.equal(ds.frameWarehouseCutoff('2027-01-02'), '2027-01-01');
+  assert.deepEqual(ds.pruneFrameWarehouse([{ verifiedAt: '10/12 08:23' }, { verifiedAt: '31/12/2026 23:00' }, { verifiedAt: '01/01/2027 07:00' }], '2027-01-02').map((v) => v.verifiedAt), ['01/01/2027 07:00']);
   assert.equal(ds.frameWarehouseCutoff('2027-08-17'), '2027-02-17');
   const kept = ds.pruneFrameWarehouse(
     [{ verifiedAt: '16/02/2027' }, { verifiedAt: '17/02/2027 07:00' }, { verifiedAt: '2027-08-01' }, { verifiedAt: 'Đã chụp trước' }],
@@ -1475,6 +1474,14 @@ const item = (o: Record<string, unknown>) => ({
   // Công nghệ lấy từ mã phiếu, không theo cột máy đã bị đổi.
   const ticket = { id: 'KCC-REQ:oval:KH1:A', type: 'SAN_XUAT', styleCode: 'A', machine: 'Bàn (B1)', groupSize: 'KH1', framesCount: 6, customer: 'KH · SS27', status: 'DA_XONG' } as any;
   assert.deepEqual([ticketMachine(ticket), ticketMachine({ id: 'MAU-1', machine: 'K3' })], ['Oval', 'K3']);
+  // Máy trên phiếu: đúng công nghệ gốc, không mượn máy của công nghệ khác cùng mã hàng.
+  const { withLiveMachine } = await import('../src/utils/stockTlkt');
+  const { TODAY } = await import('../src/data/seedData');
+  const live = [{ technology: 'ban', technologyLabel: 'Bàn', machine: 'B1', day: '2026-12-29' }, { technology: 'oval', technologyLabel: 'Oval', machine: 'OV18', day: '2026-12-30', requestId: ticket.id }, { technology: 'oval', technologyLabel: 'Oval', machine: 'OV28', day: '2026-12-30', requestId: 'KCC-REQ:oval:KHAC:A' }] as any[];
+  const machineOf = (r: any, l = live) => withLiveMachine({ ...ticket, ...r }, l).machine;
+  assert.deepEqual([machineOf({}), machineOf({}, live.slice(0, 1)), machineOf({}, []), machineOf({ machine: 'Oval (OV24)' }, live.slice(0, 1)), machineOf({}, live.slice(2))], ['Oval (OV18)', 'Oval', 'Oval', 'Oval (OV24)', 'Oval']);
+  assert.equal(machineOf({ id: 'HT-1', machine: '' }, live.slice(0, 1)), 'Bàn (B1)');
+  assert.equal(machineOf({ completedBy: 'Phòng Bảng (tích xanh, tự xác nhận)', completedAt: TODAY.split('-').reverse().join('/') + ' 08:00' }), 'Bàn (B1)');
   const wrong = { ...v, id: 'A|BÀN IN TAY|KH1', machineTech: 'Bàn in tay' };
   assert.deepEqual(dropWrongTechStock([v, wrong, { ...wrong, okBy: 'NGUOI' }], [ticket])!.map((x) => [x.machineTech, x.okBy]), [['Oval', undefined], ['Bàn in tay', 'NGUOI']]);
   assert.equal(checkStockRecord(v, [ticket], null), null);
