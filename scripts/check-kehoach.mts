@@ -1404,7 +1404,7 @@ const item = (o: Record<string, unknown>) => ({
 {
   const t = await import('../src/utils/screenRoomTick');
   const { reopenStripped, strippedAfterShot } = await import('../src/utils/frameSet');
-  const { monthsAgoIso, upcomingFrameCheck } = await import('../src/utils/demandScope');
+  const { monthsAgoIso, nextPrintDay } = await import('../src/utils/demandScope');
   const { sameCustomer } = await import('../src/utils/screenRoomStatus');
   const req = (o = {}) => ({ id: 'KCC-REQ:x', styleCode: 'LCB-TE8136', customer: 'LACOSTE · FW26', machine: 'Oval (OV18)', groupSize: '315OV_G2_OR', neededDate: '2026-12-30', status: 'DA_XEP',
     framesCount: 4, selectedLayers: ['Màu A1 · x', 'Màu A1 · y', 'Màu B1 · x', 'Màu B1 · y'], ...o }) as any;
@@ -1435,8 +1435,22 @@ const item = (o: Record<string, unknown>) => ({
   assert.equal(strippedAfterShot({ ...done, completedAt: '02/12/2026 09:00' }, strip()), undefined);
   for (const o of [{ condition: 'NG' }, { status: 'DA_DUYET_CHO_HUY' }, { machineTech: 'K3' }, { groupSize: 'KHAC' }]) assert.equal(reopenStripped(done, strip(o)), done);
 
-  const soon = upcomingFrameCheck([{ styleCode: 'A', productionDate: '2026-12-31', groupSizes: [{ groupSize: 'KH1' }] }, { styleCode: 'B', productionDate: '2026-12-02', groupSizes: [{ groupSize: 'KH2' }] }] as any, [{ ref: 'C', day: '2027-01-05', frameCode: 'KH3' }], '2026-12-30');
-  assert.deepEqual([soon('A', 'x'), soon('Z', 'KH1'), soon('B', 'KH2'), soon('C', ''), soon('Z', 'KH3')], [true, true, false, true, true]);
+  const soon = nextPrintDay([{ styleCode: 'A', productionDate: '2026-12-31', groupSizes: [{ groupSize: 'KH1' }] }, { styleCode: 'B', productionDate: '2026-12-02', groupSizes: [{ groupSize: 'KH2' }] }] as any, [{ ref: 'C', day: '2027-01-05', frameCode: 'KH3' }], '2026-12-30');
+  assert.deepEqual([soon('A', 'x'), soon('Z', 'KH1'), soon('B', 'KH2'), soon('C', ''), soon('Z', 'KH3')], ['2026-12-31', '2026-12-31', '', '2027-01-05', '2027-01-05']);
+
+  // Khung trong kho chờ hủy: hết lịch in lên trước, bộ có phiếu hủy đang mở thì ẩn, đã gỡ rồi chụp lại thì hiện lại.
+  const { stockFrameRows } = await import('../src/utils/stockDisposal');
+  const rec = (styleCode: string, groupSize: string, verifiedAt: string, machineTech = 'Oval') => ({ id: `${styleCode}|${machineTech.toUpperCase()}|${groupSize}`, styleCode, machineTech, groupSize, verifiedAt, verifiedBy: 'x', source: 'SHOT' });
+  const dis = (styleCode: string, groupSize: string, status: string, o = {}) => ({ styleCode, groupSize, status, machineTech: 'Oval', ...o });
+  const stock = (disposals: any[]) => stockFrameRows({
+    verifiedFrames: [rec('C', 'KH3', '05/12/2026'), rec('M', 'KHM', '20/12/2026'), rec('N', 'KHM', '10/12/2026'), rec('M', 'KHM', '21/12/2026', 'K3')] as any, disposals,
+    requests: [{ styleCode: 'N', machine: 'Oval', groupSize: 'KHM', status: 'DA_XONG', customer: 'KH', artworkCode: 'AW', framesCount: 6 }] as any, demands: [],
+  }, soon, '2026-12-30');
+  assert.deepEqual(stock([]).map((r) => [r.styleCode, r.machineTech, r.printDay, r.framesCount, r.sharedWith.join()]),
+    [['N', 'Oval', '', 6, 'M'], ['M', 'Oval', '', undefined, 'N'], ['M', 'K3', '', undefined, ''], ['C', 'Oval', '2027-01-05', undefined, '']]);
+  for (const st of ['CHO_DUYET_OK', 'CHO_DUYET_NG', 'DA_DUYET_CHO_HUY']) assert.deepEqual(stock([dis('M', 'KHM', st)]).map((r) => r.styleCode + r.machineTech), ['NOval', 'MK3', 'COval']);
+  assert.equal(stock([dis('M', 'KHM', 'DA_HUY')]).length, 4);
+  assert.deepEqual(stock([dis('N', 'KHM', 'TU_CHOI_GIU_KHUNG', { keepUntilDate: '2027-01-31' })]).map((r) => r.keptUntil), ['2027-01-31', undefined, undefined, undefined]);
   assert.deepEqual([['2027-03-31', 1], ['2028-03-30', 1], ['2027-05-31', 1], ['2026-12-30', 1], ['2027-01-31', 2]].map(([d, n]) => monthsAgoIso(d as string, n as number)), ['2027-02-28', '2028-02-29', '2027-04-30', '2026-11-30', '2026-11-30']);
 }
 
